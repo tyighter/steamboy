@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType><AssemblyTitle>SteamBoy Rendering Checks</AssemblyTitle><Product>SteamBoy</Product>
+    <TargetFramework>net10.0-windows10.0.19041.0</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <UseWindowsForms>true</UseWindowsForms>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>disable</ImplicitUsings>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../src/FakeSteam/FakeSteam.csproj"/>
+    <Using Include="System"/><Using Include="System.Collections.Generic"/>
+    <Using Include="System.Linq"/><Using Include="System.IO"/>
+  </ItemGroup>
+</Project>

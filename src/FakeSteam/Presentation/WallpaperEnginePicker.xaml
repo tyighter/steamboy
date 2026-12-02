@@ -1,0 +1,170 @@
+﻿<Window x:Class="FakeSteam.Presentation.WallpaperEnginePicker"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Wallpaper Engine" Icon="/SteamBoy;component/Branding/SteamBoy.ico" Width="1130" Height="730" MinWidth="640" MinHeight="420"
+        WindowStyle="None" ResizeMode="NoResize" WindowStartupLocation="CenterOwner" ShowInTaskbar="False"
+        Background="{DynamicResource DialogSurface}" Foreground="{DynamicResource DialogInk}" FontFamily="Segoe UI" PreviewKeyDown="NavigateKeyboard">
+    <Window.Resources>
+        <ResourceDictionary>
+            <ResourceDictionary.MergedDictionaries>
+                <ResourceDictionary Source="ControllerPrompts.xaml"/>
+            </ResourceDictionary.MergedDictionaries>
+            <Style x:Key="WallpaperOptionToggle" TargetType="CheckBox" BasedOn="{StaticResource ToggleSwitch}"/>
+            <Style x:Key="WallpaperOptionChoice" TargetType="ComboBox">
+                <Setter Property="Foreground" Value="White"/>
+                <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="ComboBox">
+                    <Border Background="{DynamicResource DialogTile}" CornerRadius="6" Padding="14,9">
+                        <DockPanel>
+                            <TextBlock Text="‹" DockPanel.Dock="Left" Margin="0,0,14,0" Foreground="{DynamicResource DialogMuted}"/>
+                            <TextBlock Text="›" DockPanel.Dock="Right" Margin="14,0,0,0" Foreground="{DynamicResource DialogMuted}"/>
+                            <ContentPresenter Content="{TemplateBinding SelectionBoxItem}" VerticalAlignment="Center"/>
+                        </DockPanel>
+                    </Border>
+                </ControlTemplate></Setter.Value></Setter>
+            </Style>
+            <Style x:Key="WallpaperColorSlider" TargetType="Slider">
+                <Setter Property="Template">
+                    <Setter.Value>
+                        <ControlTemplate TargetType="Slider">
+                            <Grid Margin="5,0">
+                                <Border Height="9" CornerRadius="4" Background="{TemplateBinding Background}" VerticalAlignment="Center"/>
+                                <Track x:Name="PART_Track" Minimum="{TemplateBinding Minimum}" Maximum="{TemplateBinding Maximum}" Value="{TemplateBinding Value}">
+                                    <Track.DecreaseRepeatButton><RepeatButton Command="Slider.DecreaseLarge" Opacity="0" Focusable="False"/></Track.DecreaseRepeatButton>
+                                    <Track.Thumb><Thumb Width="16" Height="28"><Thumb.Template><ControlTemplate TargetType="Thumb"><Border Background="White" BorderBrush="{DynamicResource DialogLine}" BorderThickness="1" CornerRadius="4"/></ControlTemplate></Thumb.Template></Thumb></Track.Thumb>
+                                    <Track.IncreaseRepeatButton><RepeatButton Command="Slider.IncreaseLarge" Opacity="0" Focusable="False"/></Track.IncreaseRepeatButton>
+                                </Track>
+                            </Grid>
+                        </ControlTemplate>
+                    </Setter.Value>
+                </Setter>
+            </Style>
+            <Style x:Key="WallpaperTile" TargetType="ListBoxItem">
+                <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+                <Setter Property="VerticalContentAlignment" Value="Stretch"/>
+                <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+                <Setter Property="Cursor" Value="Hand"/>
+                <Setter Property="Template">
+                    <Setter.Value>
+                        <ControlTemplate TargetType="ListBoxItem">
+                            <Border x:Name="Tile" BorderBrush="Transparent" BorderThickness="3" Margin="3"
+                                    Background="{DynamicResource DialogTile}" ClipToBounds="True">
+                                <ContentPresenter/>
+                            </Border>
+                            <ControlTemplate.Triggers>
+                                <Trigger Property="IsMouseOver" Value="True">
+                                    <Setter TargetName="Tile" Property="BorderBrush" Value="{DynamicResource DialogLine}"/>
+                                </Trigger>
+                                <Trigger Property="IsSelected" Value="True">
+                                    <Setter TargetName="Tile" Property="BorderBrush" Value="White"/>
+                                    <Setter TargetName="Tile" Property="Background" Value="{DynamicResource DialogSelection}"/>
+                                </Trigger>
+                            </ControlTemplate.Triggers>
+                        </ControlTemplate>
+                    </Setter.Value>
+                </Setter>
+            </Style>
+        </ResourceDictionary>
+    </Window.Resources>
+    <Grid Margin="34,25,34,21">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="*"/>
+            <RowDefinition Height="Auto"/>
+        </Grid.RowDefinitions>
+        <DockPanel Margin="3,0,3,17">
+            <TextBlock Text="Wallpaper Engine" FontFamily="Segoe UI Light" FontSize="38" DockPanel.Dock="Left"/>
+            <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
+                <TextBlock Text="Search" VerticalAlignment="Center" Margin="0,0,8,0"/>
+                <TextBox x:Name="SearchBox" Width="210" Height="32" TextChanged="SearchChanged" VerticalContentAlignment="Center"
+                         Padding="6,0" AutomationProperties.Name="Search installed wallpapers" Background="{DynamicResource DialogTile}" Foreground="White"/>
+            </StackPanel>
+        </DockPanel>
+        <Grid Grid.Row="1">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="5*"/>
+                <ColumnDefinition Width="3*"/>
+            </Grid.ColumnDefinitions>
+            <ListBox x:Name="Wallpapers" Background="Transparent" Foreground="White" BorderThickness="0"
+                     SelectionChanged="SelectionChanged" ItemContainerStyle="{StaticResource WallpaperTile}"
+                     ScrollViewer.HorizontalScrollBarVisibility="Disabled" ScrollViewer.VerticalScrollBarVisibility="Disabled"
+                     AutomationProperties.Name="Installed Wallpaper Engine wallpapers">
+                <ListBox.ItemsPanel>
+                    <ItemsPanelTemplate><UniformGrid Rows="3" Columns="3"/></ItemsPanelTemplate>
+                </ListBox.ItemsPanel>
+                <ListBox.ItemTemplate>
+                    <DataTemplate>
+                        <Grid>
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="*"/>
+                                <RowDefinition Height="Auto"/>
+                            </Grid.RowDefinitions>
+                            <Border ClipToBounds="True" Background="{DynamicResource DialogInset}">
+                                <Image Source="{Binding Image}" Stretch="UniformToFill"/>
+                            </Border>
+                            <TextBlock Grid.Row="1" Text="{Binding Wallpaper.Title}" TextTrimming="CharacterEllipsis"
+                                       FontSize="16" Padding="8,6" AutomationProperties.Name="{Binding Wallpaper.Title}"/>
+                        </Grid>
+                    </DataTemplate>
+                </ListBox.ItemTemplate>
+            </ListBox>
+            <Grid Grid.Column="1" Margin="23,3,3,3">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="*"/>
+                    <RowDefinition Height="Auto"/>
+                </Grid.RowDefinitions>
+                <Border Background="{DynamicResource DialogInset}" ClipToBounds="True">
+                    <Grid x:Name="PreviewStage" AutomationProperties.Name="Selected wallpaper preview">
+                        <Image x:Name="Preview" Stretch="Uniform"/>
+                    </Grid>
+                </Border>
+                <StackPanel Grid.Row="1">
+                    <TextBlock x:Name="SelectionTitle" TextWrapping="Wrap" FontSize="25" Margin="0,12,0,3"/>
+                    <TextBlock x:Name="SelectionFormat" Foreground="{DynamicResource DialogMuted}" FontSize="15" Margin="0,0,0,11"/>
+                    <StackPanel x:Name="DurationRow" Orientation="Horizontal" Visibility="Collapsed">
+                        <TextBlock Text="Recording length" Margin="0,0,10,0" VerticalAlignment="Center" FontSize="16"/>
+                        <ComboBox x:Name="Duration" Width="108" SelectedIndex="0" AutomationProperties.Name="Recording length">
+                            <ComboBoxItem Content="10 seconds"/>
+                            <ComboBoxItem Content="20 seconds"/>
+                            <ComboBoxItem Content="30 seconds"/>
+                        </ComboBox>
+                    </StackPanel>
+                    <TextBlock x:Name="Message" Foreground="{DynamicResource DialogMuted}" TextWrapping="Wrap" FontSize="16" Margin="0,9,0,0"
+                               AutomationProperties.LiveSetting="Polite"/>
+                </StackPanel>
+            </Grid>
+        </Grid>
+        <DockPanel Grid.Row="2" Margin="3,14,3,0">
+            <WrapPanel DockPanel.Dock="Right" HorizontalAlignment="Right">
+                <WrapPanel.Resources><Style TargetType="Button" BasedOn="{StaticResource XboxPrompt}"/></WrapPanel.Resources>
+                <Button x:Name="ImportButton" Content="Import MP4" Click="ImportClicked"
+                        Tag="A"/>
+                <Button Content="Back" Click="BackClicked" Tag="B"/>
+                <Button x:Name="DurationButton" Content="Recording length" Click="DurationClicked" Visibility="Collapsed"
+                        Tag="X"/>
+                <Button x:Name="FilterButton" Content="All wallpapers" Click="FilterClicked"
+                        Tag="Y"/>
+                <Button x:Name="WallpaperOptionsPrompt" Content="Wallpaper options" Click="WallpaperOptionsClicked" Tag="RB"/>
+            </WrapPanel>
+            <StackPanel VerticalAlignment="Center">
+                <TextBlock Text="D-pad or left stick to browse" Foreground="{DynamicResource DialogMuted}"/>
+                <TextBlock x:Name="Counter" Foreground="{DynamicResource DialogMuted}" Margin="0,3,0,0"/>
+            </StackPanel>
+        </DockPanel>
+        <Border x:Name="WallpaperOptionsPanel" Grid.RowSpan="2" Visibility="Collapsed" Background="{DynamicResource DialogSurface}"
+                BorderBrush="{DynamicResource DialogLine}" BorderThickness="1" CornerRadius="12" Padding="28" Margin="20,15" MaxWidth="820" HorizontalAlignment="Center">
+            <Grid>
+                <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
+                <StackPanel Margin="0,0,0,15">
+                    <TextBlock Text="Wallpaper options" FontSize="30"/>
+                    <TextBlock Text="Up/down to select · Left/right to adjust · A for colors · B to finish" TextWrapping="Wrap"
+                               FontSize="16" Foreground="{DynamicResource DialogMuted}" Margin="0,8,0,0"/>
+                </StackPanel>
+                <ScrollViewer x:Name="WallpaperOptionsScroll" Grid.Row="1" VerticalScrollBarVisibility="Auto"
+                              HorizontalScrollBarVisibility="Disabled" Focusable="False">
+                    <StackPanel x:Name="WallpaperOptions"/>
+                </ScrollViewer>
+            </Grid>
+        </Border>
+        <Grid x:Name="ColorPickerHost" Grid.RowSpan="3" Visibility="Collapsed" Background="{DynamicResource DialogInset}"/>
+    </Grid>
+</Window>

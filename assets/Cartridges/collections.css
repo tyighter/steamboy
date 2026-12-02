@@ -1,0 +1,397 @@
+/* sync_cartridges.py fills in the artwork dimensions and collection members. */
+@property --game-box-disc-clock {
+  syntax: "<angle>";
+  inherits: false;
+  initial-value: 0deg;
+}
+
+@property --game-box-disc-ramp {
+  syntax: "<angle>";
+  inherits: false;
+  initial-value: 0deg;
+}
+
+@keyframes game-box-disc-spin {
+  from { --game-box-disc-clock: 0turn; }
+  to { --game-box-disc-clock: 1turn; }
+}
+
+@keyframes game-box-cartridge-insert {
+  0%, 100% {
+    filter: var(--cartridge-shadow);
+  }
+
+  0% {
+    translate: 0 0;
+    scale: 1;
+    animation-timing-function: cubic-bezier(.2, .65, .44, 1);
+  }
+  32% {
+    translate: 0 -28px;
+    scale: 1.08;
+    animation-timing-function: cubic-bezier(.45, 0, .83, .44);
+  }
+  74% {
+    translate: 0 39px;
+    scale: 1.05;
+    animation-timing-function: cubic-bezier(.15, .8, .2, 1);
+  }
+  100% {
+    translate: 0 var(--cartridge-insert-rest);
+    scale: var(--cartridge-insert-scale);
+  }
+}
+
+:is(.gamepadhome_RecentSection_39tNv, ._39tNvaLedsTrVh0fFsP4Jm)
+  :is(.basicgamecarousel_BasicGameCarousel_3MdH5, ._3MdH5Czolhh5rC_nofUlcQ) {
+  --cartridge-width-factor: 1.742160279;
+
+  & :is([data-id="2633050965"])[aria-posinset="1"] {
+    --cartridge-aspect: 1.678832117;
+    --cartridge-shell: url("/themes_custom/3D%20Game%20Boxes/Cartridges/Ruby.png");
+    --cartridge-right-padding: 0.652173913%;
+    --cartridge-label-inset: 25.73% auto auto 14.67%;
+    --cartridge-label-width: 71.2%;
+    --cartridge-label-height: 61.32%;
+    --cartridge-label-radius: 4.1% / 8.3%;
+    --cartridge-size: 0.68;
+    --cartridge-top: auto;
+    --cartridge-bottom: 0;
+    --cartridge-translate-y: 0%;
+  }
+
+  & :is([data-id="2799784268"])[aria-posinset="1"] {
+    --cartridge-aspect: 1.678832117;
+    --cartridge-shell: url("/themes_custom/3D%20Game%20Boxes/Cartridges/Emerald.png");
+    --cartridge-right-padding: 0.652173913%;
+    --cartridge-label-inset: 25.73% auto auto 14.67%;
+    --cartridge-label-width: 71.2%;
+    --cartridge-label-height: 61.32%;
+    --cartridge-label-radius: 4.1% / 8.3%;
+    --cartridge-size: 0.68;
+    --cartridge-top: auto;
+    --cartridge-bottom: 0;
+    --cartridge-translate-y: 0%;
+  }
+
+  & :is([data-id="3504504340"])[aria-posinset="1"] {
+    --cartridge-aspect: 1.678832117;
+    --cartridge-shell: url("/themes_custom/3D%20Game%20Boxes/Cartridges/fire%20red.png");
+    --cartridge-right-padding: 0.652173913%;
+    --cartridge-label-inset: 25.73% auto auto 14.67%;
+    --cartridge-label-width: 71.2%;
+    --cartridge-label-height: 61.32%;
+    --cartridge-label-radius: 4.1% / 8.3%;
+    --cartridge-size: 0.68;
+    --cartridge-top: auto;
+    --cartridge-bottom: 0;
+    --cartridge-translate-y: 0%;
+  }
+
+  & :is([data-id="2299291453"], [data-id="3547474079"])[aria-posinset="1"] {
+    --cartridge-aspect: 1.546218487;
+    --cartridge-shell: url("/themes_custom/3D%20Game%20Boxes/Cartridges/n64%20zelda.png");
+    --cartridge-right-padding: 2.717391304%;
+    --cartridge-label-inset: 8.2353% auto auto 26.5217%;
+    --cartridge-label-width: 46.9565%;
+    --cartridge-label-height: 83.3613%;
+    --cartridge-label-radius: 0 0 8% 8% / 0 0 7% 7%;
+    --cartridge-label-clip: polygon(0% 11.49%, 0.23% 9.07%, 0.69% 7.26%, 1.62% 5.85%, 3.24% 4.64%, 5.09% 3.63%, 9.95% 2.82%, 16.67% 2.02%, 24.54% 1.21%, 32.41% 0.6%, 40.74% 0.2%, 48.61% 0%, 56.48% 0.2%, 62.96% 0.4%, 70.14% 1.01%, 76.39% 1.41%, 83.56% 2.22%, 89.81% 3.02%, 94.68% 3.83%, 96.99% 4.84%, 98.61% 6.25%, 99.54% 8.27%, 100% 11.29%, 100% 100%, 0% 100%);
+    --cartridge-top: auto;
+    --cartridge-bottom: 0;
+    --cartridge-translate-y: 0%;
+  }
+
+  & :is([data-id="2192376228"], [data-id="2280476044"], [data-id="2567823757"], [data-id="3128637068"], [data-id="3831617083"], [data-id="3845325778"], [data-id="4179453336"], [data-id="4232154478"])[aria-posinset="1"] {
+    --cartridge-aspect: 1.742160279;
+    --cartridge-shell: url("/themes_custom/3D%20Game%20Boxes/Cartridges/gba.png");
+    --cartridge-right-padding: 0.7%;
+    --cartridge-label-inset: 25.78% auto auto 14.7%;
+    --cartridge-label-width: 71.2%;
+    --cartridge-label-height: 61.5%;
+    --cartridge-label-radius: 4.2% / 8.5%;
+    --cartridge-size: 0.68;
+    --cartridge-top: auto;
+    --cartridge-bottom: 0;
+    --cartridge-translate-y: 0%;
+  }
+
+  & :is([data-id="2334750380"], [data-id="2447855342"], [data-id="2757178015"], [data-id="3133673565"], [data-id="3245620015"], [data-id="3751650204"], [data-id="3921588667"])[aria-posinset="1"] {
+    --cartridge-aspect: 1.546218487;
+    --cartridge-shell: url("/themes_custom/3D%20Game%20Boxes/Cartridges/snes.png");
+    --cartridge-right-padding: 0.2173913043%;
+    --cartridge-label-inset: 1% auto auto 19.18%;
+    --cartridge-label-width: 61.63%;
+    --cartridge-label-height: 43.36%;
+    --cartridge-label-radius: 1% 1% 3.3% 3.3% / 2% 2% 8% 8%;
+    --cartridge-size: 0.85;
+    --cartridge-top: auto;
+    --cartridge-bottom: 0;
+    --cartridge-translate-y: 0%;
+  }
+
+  & :is([data-id="2183725313"], [data-id="2250580080"], [data-id="2599620871"], [data-id="2782777806"], [data-id="3005967718"], [data-id="3130686856"], [data-id="3230530405"], [data-id="3587986873"], [data-id="3936523306"], [data-id="4246437551"])[aria-posinset="1"] {
+    --cartridge-aspect: 1.546218487;
+    --cartridge-shell: url("/themes_custom/3D%20Game%20Boxes/Cartridges/n64.png");
+    --cartridge-right-padding: 2.717391304%;
+    --cartridge-label-inset: 8.2353% auto auto 26.5217%;
+    --cartridge-label-width: 46.9565%;
+    --cartridge-label-height: 83.3613%;
+    --cartridge-label-radius: 0 0 8% 8% / 0 0 7% 7%;
+    --cartridge-label-clip: polygon(0% 11.49%, 0.23% 9.07%, 0.69% 7.26%, 1.62% 5.85%, 3.24% 4.64%, 5.09% 3.63%, 9.95% 2.82%, 16.67% 2.02%, 24.54% 1.21%, 32.41% 0.6%, 40.74% 0.2%, 48.61% 0%, 56.48% 0.2%, 62.96% 0.4%, 70.14% 1.01%, 76.39% 1.41%, 83.56% 2.22%, 89.81% 3.02%, 94.68% 3.83%, 96.99% 4.84%, 98.61% 6.25%, 99.54% 8.27%, 100% 11.29%, 100% 100%, 0% 100%);
+    --cartridge-top: auto;
+    --cartridge-bottom: 0;
+    --cartridge-translate-y: 0%;
+  }
+
+  & :is([data-id="2276671077"])[aria-posinset="1"] {
+    --cartridge-aspect: 1.218543046;
+    --cartridge-shell: url("/themes_custom/3D%20Game%20Boxes/Cartridges/XBOX.png");
+    --cartridge-right-padding: 9.130434783%;
+    --cartridge-label-inset: 19.3377% auto auto 10.2174%;
+    --cartridge-label-width: 79.2391%;
+    --cartridge-label-height: 78.5430%;
+    --cartridge-label-radius: 0;
+    --cartridge-label-clip: polygon(47.46% 0.17%, 38.55% 0.67%, 31.82% 1.52%, 27.16% 2.36%, 22.63% 3.37%, 18.11% 4.55%, 13.72% 5.9%, 8.37% 7.76%, 6.31% 9.95%, 4.94% 13.32%, 3.43% 17.54%, 2.06% 22.6%, 0.96% 27.66%, 0.27% 33.56%, 0.14% 38.79%, 0.55% 44.52%, 1.37% 50.42%, 2.61% 56.32%, 4.53% 62.23%, 6.86% 68.13%, 10.01% 74.03%, 13.85% 79.93%, 18.11% 84.99%, 23.59% 90.05%, 29.63% 94.27%, 34.84% 96.8%, 39.92% 98.48%, 44.17% 99.33%, 50.07% 99.83%, 54.46% 99.33%, 59.26% 98.48%, 64.88% 96.8%, 70.37% 94.27%, 76.95% 90.05%, 82.58% 84.99%, 86.97% 79.93%, 90.95% 74.03%, 94.1% 68.13%, 96.3% 62.23%, 98.08% 56.32%, 99.18% 50.42%, 99.73% 44.52%, 99.86% 38.79%, 99.73% 33.56%, 99.04% 27.66%, 98.08% 22.6%, 96.71% 17.54%, 95.34% 13.32%, 93.83% 9.95%, 92.59% 7.76%, 87.93% 5.9%, 84.09% 4.55%, 79.97% 3.37%, 75.45% 2.36%, 70.64% 1.52%, 63.79% 0.67%, 53.64% 0.17%);
+    --cartridge-label-mask: radial-gradient(ellipse 14.4% 17.7% at 50.21% 38.79%, transparent 98%, #000 100%);
+    --cartridge-disc-center-x: 50%;
+    --cartridge-disc-center-y: 49.8%;
+    --cartridge-disc-diameter: 81.73913043%;
+    --cartridge-disc-animation: game-box-disc-spin;
+    --cartridge-disc-idle-ramp: 1turn;
+    --cartridge-size: 0.8;
+    --cartridge-top: auto;
+    --cartridge-bottom: 0;
+    --cartridge-translate-y: 0%;
+  }
+
+  & :is([data-id="2847515408"], [data-id="2878916276"], [data-id="3061087010"], [data-id="3077092763"], [data-id="3162047956"], [data-id="3354493873"], [data-id="3736082565"], [data-id="3870870943"], [data-id="4042962769"], [data-id="4068210880"], [data-id="4071530761"], [data-id="4194573914"])[aria-posinset="1"] {
+    --cartridge-aspect: 1.218543046;
+    --cartridge-shell: url("/themes_custom/3D%20Game%20Boxes/Cartridges/gamecube.png");
+    --cartridge-right-padding: 21.63043478%;
+    --cartridge-label-inset: 32.0530% auto auto 22.5%;
+    --cartridge-label-width: 54.4565%;
+    --cartridge-label-height: 40.3974%;
+    --cartridge-label-radius: 0;
+    --cartridge-label-clip: ellipse(50% 82% at 50% 82.46%);
+    --cartridge-label-mask: radial-gradient(ellipse 15.47% 25.41% at 50.1% 82.62%, transparent 98.7%, #000 100%);
+    --cartridge-disc-center-x: 49.84%;
+    --cartridge-disc-center-y: 65.28%;
+    --cartridge-disc-diameter: 56.84782609%;
+    --cartridge-disc-animation: game-box-disc-spin;
+    --cartridge-disc-idle-ramp: 1turn;
+    --cartridge-size: 0.8;
+    --cartridge-top: auto;
+    --cartridge-bottom: 0;
+    --cartridge-translate-y: 0%;
+  }
+
+  & :is([data-id="2644976026"], [data-id="3730034578"], [data-id="3915813989"])[aria-posinset="1"] {
+    --cartridge-aspect: 1.546218487;
+    --cartridge-shell: url("/themes_custom/3D%20Game%20Boxes/Cartridges/ds.png");
+    --cartridge-right-padding: 29.34782609%;
+    --cartridge-label-inset: 32.9412% auto auto 31.9565%;
+    --cartridge-label-width: 34.2391%;
+    --cartridge-label-height: 57.9832%;
+    --cartridge-label-radius: 5% 5% 5% 0;
+    --cartridge-label-clip: polygon(0 0, 100% 0, 100% 100%, 9.6% 100%, 0 91%);
+    --cartridge-top: auto;
+    --cartridge-bottom: 0;
+    --cartridge-translate-y: 0%;
+  }
+
+  & :is([data-id="2162516713"])[aria-posinset="1"] {
+    --cartridge-aspect: 1.546218487;
+    --cartridge-shell: url("/themes_custom/3D%20Game%20Boxes/Cartridges/Switch%202.png");
+    --cartridge-right-padding: 33.91304348%;
+    --cartridge-label-inset: 45.5462% auto auto 36.1957%;
+    --cartridge-label-width: 27.5%;
+    --cartridge-label-height: 34.9580%;
+    --cartridge-label-radius: 0;
+    --cartridge-top: auto;
+    --cartridge-bottom: 0;
+    --cartridge-translate-y: 0%;
+  }
+
+  & :is([data-id="2165728637"], [data-id="2428776748"], [data-id="2579966251"], [data-id="2604535213"], [data-id="2707616283"], [data-id="2820177398"], [data-id="2947286391"], [data-id="3246816853"], [data-id="3304174735"], [data-id="3390610244"], [data-id="3442648484"], [data-id="3525773547"], [data-id="3650988940"], [data-id="3684350827"], [data-id="3703156373"], [data-id="3716783978"], [data-id="3726871920"], [data-id="4135420230"], [data-id="4137482859"], [data-id="4169951044"], [data-id="4174390287"], [data-id="4179034277"])[aria-posinset="1"] {
+    --cartridge-aspect: 1.546218487;
+    --cartridge-shell: url("/themes_custom/3D%20Game%20Boxes/Cartridges/switch.png");
+    --cartridge-right-padding: 33.91304348%;
+    --cartridge-label-inset: 45.2101% auto auto 36.3043%;
+    --cartridge-label-width: 27.3913%;
+    --cartridge-label-height: 36.6387%;
+    --cartridge-label-radius: 0;
+    --cartridge-top: auto;
+    --cartridge-bottom: 0;
+    --cartridge-translate-y: 0%;
+  }
+
+  & :is([data-id="297860"], [data-id="2742803164"])[aria-posinset="1"] {
+    --cartridge-aspect: 1.218543046;
+    --cartridge-shell: url("/themes_custom/3D%20Game%20Boxes/Cartridges/Xbox%20360.png");
+    --cartridge-right-padding: 8.260869565%;
+    --cartridge-label-inset: 24.9007% auto auto 10.2174%;
+    --cartridge-label-width: 79.6739%;
+    --cartridge-label-height: 73.2450%;
+    --cartridge-label-radius: 0;
+    --cartridge-label-clip: ellipse(50% 66% at 50% 34%);
+    --cartridge-label-mask: radial-gradient(ellipse 14.6% 19.35% at 50.41% 33.91%, transparent 98%, #000 100%);
+    --cartridge-disc-center-x: 50.16%;
+    --cartridge-disc-center-y: 49.91%;
+    --cartridge-disc-diameter: 82.60869565%;
+    --cartridge-disc-animation: game-box-disc-spin;
+    --cartridge-disc-idle-ramp: 1turn;
+    --cartridge-size: 0.8;
+    --cartridge-top: auto;
+    --cartridge-bottom: 0;
+    --cartridge-translate-y: 0%;
+  }
+
+  & :is([data-id="2183725313"], [data-id="2192376228"], [data-id="2250580080"], [data-id="2280476044"], [data-id="2299291453"], [data-id="2334750380"], [data-id="2447855342"], [data-id="2567823757"], [data-id="2599620871"], [data-id="2633050965"], [data-id="2757178015"], [data-id="2782777806"], [data-id="2799784268"], [data-id="3005967718"], [data-id="3128637068"], [data-id="3130686856"], [data-id="3133673565"], [data-id="3230530405"], [data-id="3245620015"], [data-id="3504504340"], [data-id="3547474079"], [data-id="3587986873"], [data-id="3751650204"], [data-id="3831617083"], [data-id="3845325778"], [data-id="3921588667"], [data-id="3936523306"], [data-id="4179453336"], [data-id="4232154478"], [data-id="4246437551"])[aria-posinset] {
+    --game-box-corner-radius: 0px;
+  }
+
+  & :is([data-id="297860"], [data-id="2276671077"], [data-id="2742803164"], [data-id="2847515408"], [data-id="2878916276"], [data-id="3061087010"], [data-id="3077092763"], [data-id="3162047956"], [data-id="3354493873"], [data-id="3736082565"], [data-id="3870870943"], [data-id="4042962769"], [data-id="4068210880"], [data-id="4071530761"], [data-id="4194573914"])[aria-posinset="1"]:is(.gpfocuswithin, :focus-within, :has(.gpfocus, .gpfocuswithin)) {
+    --cartridge-disc-state: running;
+    --cartridge-disc-ramp-target: 0turn;
+    --cartridge-disc-outline: "";
+  }
+
+  & :is([data-id="297860"], [data-id="2162516713"], [data-id="2165728637"], [data-id="2183725313"], [data-id="2192376228"], [data-id="2250580080"], [data-id="2276671077"], [data-id="2280476044"], [data-id="2299291453"], [data-id="2334750380"], [data-id="2428776748"], [data-id="2447855342"], [data-id="2567823757"], [data-id="2579966251"], [data-id="2599620871"], [data-id="2604535213"], [data-id="2633050965"], [data-id="2644976026"], [data-id="2707616283"], [data-id="2742803164"], [data-id="2757178015"], [data-id="2782777806"], [data-id="2799784268"], [data-id="2820177398"], [data-id="2847515408"], [data-id="2878916276"], [data-id="2947286391"], [data-id="3005967718"], [data-id="3061087010"], [data-id="3077092763"], [data-id="3128637068"], [data-id="3130686856"], [data-id="3133673565"], [data-id="3162047956"], [data-id="3230530405"], [data-id="3245620015"], [data-id="3246816853"], [data-id="3304174735"], [data-id="3354493873"], [data-id="3390610244"], [data-id="3442648484"], [data-id="3504504340"], [data-id="3525773547"], [data-id="3547474079"], [data-id="3587986873"], [data-id="3650988940"], [data-id="3684350827"], [data-id="3703156373"], [data-id="3716783978"], [data-id="3726871920"], [data-id="3730034578"], [data-id="3736082565"], [data-id="3751650204"], [data-id="3831617083"], [data-id="3845325778"], [data-id="3870870943"], [data-id="3915813989"], [data-id="3921588667"], [data-id="3936523306"], [data-id="4042962769"], [data-id="4068210880"], [data-id="4071530761"], [data-id="4135420230"], [data-id="4137482859"], [data-id="4169951044"], [data-id="4174390287"], [data-id="4179034277"], [data-id="4179453336"], [data-id="4194573914"], [data-id="4232154478"], [data-id="4246437551"]):not(:is([data-id="297860"], [data-id="2276671077"], [data-id="2742803164"], [data-id="2847515408"], [data-id="2878916276"], [data-id="3061087010"], [data-id="3077092763"], [data-id="3162047956"], [data-id="3354493873"], [data-id="3736082565"], [data-id="3870870943"], [data-id="4042962769"], [data-id="4068210880"], [data-id="4071530761"], [data-id="4194573914"]))[aria-posinset="1"]:is(.gpfocuswithin, :focus-within, :has(.gpfocus, .gpfocuswithin))
+    :is(.basicgamecarousel_Featured_2eJEJ, ._2eJEJmUJveWN1xIBo6qxQ_) {
+    --cartridge-selection-outline: url("/themes_custom/3D%20Game%20Boxes/Cartridges/selection-outline.svg?v=2#outline");
+  }
+
+  & :is([data-id="297860"], [data-id="2162516713"], [data-id="2165728637"], [data-id="2183725313"], [data-id="2192376228"], [data-id="2250580080"], [data-id="2276671077"], [data-id="2280476044"], [data-id="2299291453"], [data-id="2334750380"], [data-id="2428776748"], [data-id="2447855342"], [data-id="2567823757"], [data-id="2579966251"], [data-id="2599620871"], [data-id="2604535213"], [data-id="2633050965"], [data-id="2644976026"], [data-id="2707616283"], [data-id="2742803164"], [data-id="2757178015"], [data-id="2782777806"], [data-id="2799784268"], [data-id="2820177398"], [data-id="2847515408"], [data-id="2878916276"], [data-id="2947286391"], [data-id="3005967718"], [data-id="3061087010"], [data-id="3077092763"], [data-id="3128637068"], [data-id="3130686856"], [data-id="3133673565"], [data-id="3162047956"], [data-id="3230530405"], [data-id="3245620015"], [data-id="3246816853"], [data-id="3304174735"], [data-id="3354493873"], [data-id="3390610244"], [data-id="3442648484"], [data-id="3504504340"], [data-id="3525773547"], [data-id="3547474079"], [data-id="3587986873"], [data-id="3650988940"], [data-id="3684350827"], [data-id="3703156373"], [data-id="3716783978"], [data-id="3726871920"], [data-id="3730034578"], [data-id="3736082565"], [data-id="3751650204"], [data-id="3831617083"], [data-id="3845325778"], [data-id="3870870943"], [data-id="3915813989"], [data-id="3921588667"], [data-id="3936523306"], [data-id="4042962769"], [data-id="4068210880"], [data-id="4071530761"], [data-id="4135420230"], [data-id="4137482859"], [data-id="4169951044"], [data-id="4174390287"], [data-id="4179034277"], [data-id="4179453336"], [data-id="4194573914"], [data-id="4232154478"], [data-id="4246437551"]):not(:is([data-id="297860"], [data-id="2276671077"], [data-id="2742803164"], [data-id="2847515408"], [data-id="2878916276"], [data-id="3061087010"], [data-id="3077092763"], [data-id="3162047956"], [data-id="3354493873"], [data-id="3736082565"], [data-id="3870870943"], [data-id="4042962769"], [data-id="4068210880"], [data-id="4071530761"], [data-id="4194573914"]))[aria-posinset="1"]:is(.gpfocuswithin, :focus-within, :has(.gpfocus, .gpfocuswithin))
+    :is(.basicgamecarousel_Featured_2eJEJ, ._2eJEJmUJveWN1xIBo6qxQ_) {
+    --cartridge-insert-animation: game-box-cartridge-insert;
+    --cartridge-insert-rest: 30px;
+    --cartridge-insert-scale: 1.035;
+    --cartridge-return-duration: 0s;
+  }
+
+  /* Leave clearance for the taller shell above the normal artwork bounds. */
+  &:has(:is([data-id="2183725313"], [data-id="2250580080"], [data-id="2299291453"], [data-id="2599620871"], [data-id="2782777806"], [data-id="3005967718"], [data-id="3130686856"], [data-id="3230530405"], [data-id="3547474079"], [data-id="3587986873"], [data-id="3936523306"], [data-id="4246437551"])[aria-posinset="1"]
+    :is(.basicgamecarousel_Featured_2eJEJ, ._2eJEJmUJveWN1xIBo6qxQ_)
+    :is(.appportrait_PortraitImage_2IYf7, ._2IYf7aM4eYQ2Oh-ntmzHbm) img
+  ) {
+    --game-box-carousel-inset: 28px;
+  }
+
+  /* The disc needs more headroom at the same display width. */
+  &:has(:is([data-id="297860"], [data-id="2276671077"], [data-id="2742803164"])[aria-posinset="1"]
+    :is(.basicgamecarousel_Featured_2eJEJ, ._2eJEJmUJveWN1xIBo6qxQ_)
+    :is(.appportrait_PortraitImage_2IYf7, ._2IYf7aM4eYQ2Oh-ntmzHbm) img
+  ) {
+    --game-box-carousel-inset: 68px;
+  }
+
+  & :is([data-id="297860"], [data-id="2162516713"], [data-id="2165728637"], [data-id="2183725313"], [data-id="2192376228"], [data-id="2250580080"], [data-id="2276671077"], [data-id="2280476044"], [data-id="2299291453"], [data-id="2334750380"], [data-id="2428776748"], [data-id="2447855342"], [data-id="2567823757"], [data-id="2579966251"], [data-id="2599620871"], [data-id="2604535213"], [data-id="2633050965"], [data-id="2644976026"], [data-id="2707616283"], [data-id="2742803164"], [data-id="2757178015"], [data-id="2782777806"], [data-id="2799784268"], [data-id="2820177398"], [data-id="2847515408"], [data-id="2878916276"], [data-id="2947286391"], [data-id="3005967718"], [data-id="3061087010"], [data-id="3077092763"], [data-id="3128637068"], [data-id="3130686856"], [data-id="3133673565"], [data-id="3162047956"], [data-id="3230530405"], [data-id="3245620015"], [data-id="3246816853"], [data-id="3304174735"], [data-id="3354493873"], [data-id="3390610244"], [data-id="3442648484"], [data-id="3504504340"], [data-id="3525773547"], [data-id="3547474079"], [data-id="3587986873"], [data-id="3650988940"], [data-id="3684350827"], [data-id="3703156373"], [data-id="3716783978"], [data-id="3726871920"], [data-id="3730034578"], [data-id="3736082565"], [data-id="3751650204"], [data-id="3831617083"], [data-id="3845325778"], [data-id="3870870943"], [data-id="3915813989"], [data-id="3921588667"], [data-id="3936523306"], [data-id="4042962769"], [data-id="4068210880"], [data-id="4071530761"], [data-id="4135420230"], [data-id="4137482859"], [data-id="4169951044"], [data-id="4174390287"], [data-id="4179034277"], [data-id="4179453336"], [data-id="4194573914"], [data-id="4232154478"], [data-id="4246437551"])[aria-posinset="1"]
+    :is(.basicgamecarousel_Featured_2eJEJ, ._2eJEJmUJveWN1xIBo6qxQ_):has(
+      :is(.appportrait_PortraitImage_2IYf7, ._2IYf7aM4eYQ2Oh-ntmzHbm) img
+    ) {
+    --game-box-mirror: var(--game-box-object-mirror, none);
+
+    & > div > :is(.basicgamecarousel_CarouselCapsuleBackgroundGlow_1H3Kf, ._1H3KfkJV5jxe2CR41DtUi0) {
+      display: none;
+    }
+  }
+
+  & :is([data-id="297860"], [data-id="2162516713"], [data-id="2165728637"], [data-id="2183725313"], [data-id="2192376228"], [data-id="2250580080"], [data-id="2276671077"], [data-id="2280476044"], [data-id="2299291453"], [data-id="2334750380"], [data-id="2428776748"], [data-id="2447855342"], [data-id="2567823757"], [data-id="2579966251"], [data-id="2599620871"], [data-id="2604535213"], [data-id="2633050965"], [data-id="2644976026"], [data-id="2707616283"], [data-id="2742803164"], [data-id="2757178015"], [data-id="2782777806"], [data-id="2799784268"], [data-id="2820177398"], [data-id="2847515408"], [data-id="2878916276"], [data-id="2947286391"], [data-id="3005967718"], [data-id="3061087010"], [data-id="3077092763"], [data-id="3128637068"], [data-id="3130686856"], [data-id="3133673565"], [data-id="3162047956"], [data-id="3230530405"], [data-id="3245620015"], [data-id="3246816853"], [data-id="3304174735"], [data-id="3354493873"], [data-id="3390610244"], [data-id="3442648484"], [data-id="3504504340"], [data-id="3525773547"], [data-id="3547474079"], [data-id="3587986873"], [data-id="3650988940"], [data-id="3684350827"], [data-id="3703156373"], [data-id="3716783978"], [data-id="3726871920"], [data-id="3730034578"], [data-id="3736082565"], [data-id="3751650204"], [data-id="3831617083"], [data-id="3845325778"], [data-id="3870870943"], [data-id="3915813989"], [data-id="3921588667"], [data-id="3936523306"], [data-id="4042962769"], [data-id="4068210880"], [data-id="4071530761"], [data-id="4135420230"], [data-id="4137482859"], [data-id="4169951044"], [data-id="4174390287"], [data-id="4179034277"], [data-id="4179453336"], [data-id="4194573914"], [data-id="4232154478"], [data-id="4246437551"])[aria-posinset="1"]
+    :is(.basicgamecarousel_Featured_2eJEJ, ._2eJEJmUJveWN1xIBo6qxQ_)
+    :is(.appportrait_LibraryItemBox_WYgDg, .WYgDg9NyCcMIVuMyZ_NBC):has(
+      > :is(.appportrait_PortraitImage_2IYf7, ._2IYf7aM4eYQ2Oh-ntmzHbm) img
+    ) {
+    container-type: size;
+    overflow: visible;
+    background: transparent;
+    border: 0;
+    box-shadow: none;
+    outline: none !important;
+    animation: none;
+    transform: none;
+
+    &::after {
+      content: none !important;
+    }
+
+    & > :is(.appportrait_PortraitImage_2IYf7, ._2IYf7aM4eYQ2Oh-ntmzHbm) {
+      position: absolute;
+      inset: var(--cartridge-top, 50%) 0 var(--cartridge-bottom, auto) auto;
+      width: calc(min(100cqw, 100cqh * var(--cartridge-width-factor)) * var(--cartridge-size, 1));
+      height: auto;
+      aspect-ratio: var(--cartridge-aspect);
+      padding: 0;
+      --game-box-disc-ramp: var(--cartridge-disc-ramp-target, var(--cartridge-disc-idle-ramp, 0turn));
+      translate: 0 var(--cartridge-insert-rest, 0px);
+      scale: var(--cartridge-insert-scale, 1);
+      transform:
+        translate(var(--cartridge-right-padding), var(--cartridge-translate-y, -50%))
+        rotate(calc(var(--game-box-disc-clock) + var(--game-box-disc-ramp)));
+      /* Keep the cartridge's visible right edge aligned as it grows. */
+      transform-origin: var(--cartridge-disc-center-x, right) var(--cartridge-disc-center-y, center);
+      animation:
+        var(--cartridge-disc-animation, none) 1s linear infinite var(--cartridge-disc-state, paused),
+        var(--cartridge-insert-animation, none) 640ms 500ms backwards;
+      /* The easing starts at one turn per second and ends at rest. */
+      transition:
+        --game-box-disc-ramp 2s cubic-bezier(.333333, .666667, .666667, 1),
+        translate var(--cartridge-return-duration, 240ms) ease-out,
+        scale var(--cartridge-return-duration, 240ms) ease-out;
+      border-radius: 0;
+      background: var(--cartridge-shell) center / contain no-repeat;
+      --cartridge-shadow: drop-shadow(0 6px 8px #0008);
+      filter: var(--cartridge-selection-outline, ) var(--cartridge-shadow);
+
+      @starting-style {
+        --game-box-disc-ramp: var(--cartridge-disc-idle-ramp, 0turn);
+      }
+
+      @media (prefers-reduced-motion: reduce) {
+        --game-box-disc-ramp: 0turn;
+        translate: none;
+        scale: none;
+        animation: none;
+        transition: none;
+      }
+
+      &::before,
+      & img:is(.libraryassetimage_Image_24_Au, ._24_AuLm54JVe1Zc0AApCDR) {
+        position: absolute;
+        inset: var(--cartridge-label-inset);
+        width: var(--cartridge-label-width);
+        height: var(--cartridge-label-height);
+        padding: 0;
+        border-radius: var(--cartridge-label-radius);
+        clip-path: var(--cartridge-label-clip, none);
+        mask-image: var(--cartridge-label-mask, none);
+      }
+
+      &::before {
+        content: "";
+        background: #282c30;
+      }
+
+      &::after {
+        content: var(--cartridge-disc-outline, none);
+        position: absolute;
+        left: var(--cartridge-disc-center-x);
+        top: var(--cartridge-disc-center-y);
+        width: calc(var(--cartridge-disc-diameter) + 20px);
+        aspect-ratio: 1;
+        translate: -50% -50%;
+        border-radius: 50%;
+        box-shadow: 0 0 0 5px #fff;
+        pointer-events: none;
+        z-index: 2;
+      }
+
+      & img:is(.libraryassetimage_Image_24_Au, ._24_AuLm54JVe1Zc0AApCDR) {
+        z-index: 1;
+        object-fit: cover !important;
+        object-position: center top;
+      }
+    }
+
+  }
+}

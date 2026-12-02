@@ -1,0 +1,133 @@
+<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                    xmlns:local="clr-namespace:FakeSteam.Presentation">
+    <ResourceDictionary.MergedDictionaries><ResourceDictionary Source="Scrollbars.xaml"/><ResourceDictionary Source="ToggleSwitches.xaml"/></ResourceDictionary.MergedDictionaries>
+    <Style x:Key="XboxPrompt" TargetType="Button">
+        <Setter Property="Foreground" Value="White"/>
+        <Setter Property="FontSize" Value="14"/>
+        <Setter Property="Cursor" Value="Hand"/>
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="Button">
+                    <Border x:Name="Prompt" Background="Transparent" CornerRadius="4" Padding="7,2">
+                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                            <Grid x:Name="ControllerGlyph" Height="28" IsHitTestVisible="False">
+                                <Border x:Name="Glyph" Width="22" Height="22" CornerRadius="11" Background="#111111"
+                                        BorderBrush="White" BorderThickness="1.5" VerticalAlignment="Center">
+                                    <TextBlock x:Name="GlyphLabel" Text="{Binding Tag, RelativeSource={RelativeSource TemplatedParent}}" Foreground="White"
+                                               FontFamily="Segoe UI" FontWeight="Bold" FontSize="12"
+                                               HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                </Border>
+                                <Path x:Name="MenuGlyph" Visibility="Collapsed" Stroke="White" StrokeThickness="1.4" Data="M 0,0 H 10 M 0,4 H 10 M 0,8 H 10" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                <Path x:Name="ViewGlyph" Visibility="Collapsed" Stroke="White" StrokeThickness="1.25"
+                                      Data="M 7,3 V 0 H 0 V 6 H 3 M 3,3 H 10 V 9 H 3 Z"
+                                      HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                            </Grid>
+                            <Border x:Name="Keycap" Visibility="Collapsed" VerticalAlignment="Center" MinWidth="24" Padding="5,2"
+                                    CornerRadius="4" Background="#D91B1B1B" BorderBrush="#D9FFFFFF" BorderThickness="1">
+                                <TextBlock Foreground="White" FontSize="11" FontWeight="SemiBold" TextAlignment="Center"
+                                           Text="{Binding Path=(local:PromptInput.KeyLabel), RelativeSource={RelativeSource TemplatedParent}}"/>
+                            </Border>
+                            <ContentPresenter VerticalAlignment="Center" Margin="5,0,0,0"/>
+                        </StackPanel>
+                    </Border>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="local:PromptInput.Keyboard" Value="True">
+                            <Setter TargetName="ControllerGlyph" Property="Visibility" Value="Collapsed"/>
+                            <Setter TargetName="Keycap" Property="Visibility" Value="Visible"/>
+                        </Trigger>
+                        <Trigger Property="Tag" Value="RB">
+                            <Setter TargetName="Glyph" Property="Width" Value="28"/>
+                            <Setter TargetName="Glyph" Property="Height" Value="18"/>
+                            <Setter TargetName="Glyph" Property="CornerRadius" Value="4,4,2,2"/>
+                            <Setter TargetName="GlyphLabel" Property="FontSize" Value="10"/>
+                        </Trigger>
+                        <Trigger Property="Tag" Value="LB">
+                            <Setter TargetName="Glyph" Property="Width" Value="28"/>
+                            <Setter TargetName="Glyph" Property="Height" Value="18"/>
+                            <Setter TargetName="Glyph" Property="CornerRadius" Value="4,4,2,2"/>
+                            <Setter TargetName="GlyphLabel" Property="FontSize" Value="10"/>
+                        </Trigger>
+                        <Trigger Property="Tag" Value="Menu"><Setter TargetName="GlyphLabel" Property="Visibility" Value="Collapsed"/><Setter TargetName="MenuGlyph" Property="Visibility" Value="Visible"/></Trigger>
+                        <Trigger Property="Tag" Value="View">
+                            <Setter TargetName="GlyphLabel" Property="Visibility" Value="Collapsed"/>
+                            <Setter TargetName="ViewGlyph" Property="Visibility" Value="Visible"/>
+                        </Trigger>
+                        <Trigger Property="IsMouseOver" Value="True">
+                            <Setter TargetName="Prompt" Property="Background" Value="#30FFFFFF"/>
+                        </Trigger>
+                        <Trigger Property="IsKeyboardFocused" Value="True">
+                            <Setter TargetName="Prompt" Property="Background" Value="#30FFFFFF"/>
+                        </Trigger>
+                        <Trigger Property="IsEnabled" Value="False">
+                            <Setter TargetName="Prompt" Property="Opacity" Value=".38"/>
+                        </Trigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+<Style x:Key="BladesPrompt" TargetType="Button" BasedOn="{StaticResource XboxPrompt}"><Setter Property="Foreground" Value="White"/><Setter Property="Template"><Setter.Value>                <ControlTemplate TargetType="Button">
+                    <Border x:Name="Prompt" Background="Transparent" CornerRadius="4" Padding="7,2">
+                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                            <Grid x:Name="ControllerGlyph" Height="28" IsHitTestVisible="False">
+                                <Border x:Name="Glyph" Width="22" Height="22" CornerRadius="11" Background="#66756A"
+                                        BorderBrush="#BAE4EACF" BorderThickness="1" VerticalAlignment="Center">
+                                    <TextBlock x:Name="GlyphLabel" Text="{Binding Tag, RelativeSource={RelativeSource TemplatedParent}}" Foreground="White"
+                                               FontFamily="Segoe UI" FontWeight="Bold" FontSize="12"
+                                               HorizontalAlignment="Center" VerticalAlignment="Center">
+                                        <TextBlock.Effect><DropShadowEffect Color="Black" ShadowDepth="0" BlurRadius="2" Opacity="1"/></TextBlock.Effect>
+                                    </TextBlock>
+                                </Border>
+                                <Ellipse Width="18" Height="9" Margin="0,4,0,0" VerticalAlignment="Top" IsHitTestVisible="False"><Ellipse.Fill><LinearGradientBrush StartPoint="0,0" EndPoint="0,1"><GradientStop Color="#CFFFFFFF" Offset="0"/><GradientStop Color="#00FFFFFF" Offset="1"/></LinearGradientBrush></Ellipse.Fill></Ellipse>
+                                <Path x:Name="MenuGlyph" Visibility="Collapsed" Stroke="White" StrokeThickness="1.4" Data="M 0,0 H 10 M 0,4 H 10 M 0,8 H 10" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                <Path x:Name="ViewGlyph" Visibility="Collapsed" Stroke="White" StrokeThickness="1.25"
+                                      Data="M 7,3 V 0 H 0 V 6 H 3 M 3,3 H 10 V 9 H 3 Z"
+                                      HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                            </Grid>
+                            <Border x:Name="Keycap" Visibility="Collapsed" VerticalAlignment="Center" MinWidth="24" Padding="5,2"
+                                    CornerRadius="4" Background="#D91B1B1B" BorderBrush="#D9FFFFFF" BorderThickness="1">
+                                <TextBlock Foreground="White" FontSize="11" FontWeight="SemiBold" TextAlignment="Center"
+                                           Text="{Binding Path=(local:PromptInput.KeyLabel), RelativeSource={RelativeSource TemplatedParent}}"/>
+                            </Border>
+                            <ContentPresenter VerticalAlignment="Center" Margin="5,0,0,0"/>
+                        </StackPanel>
+                    </Border>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="local:PromptInput.Keyboard" Value="True">
+                            <Setter TargetName="ControllerGlyph" Property="Visibility" Value="Collapsed"/>
+                            <Setter TargetName="Keycap" Property="Visibility" Value="Visible"/>
+                        </Trigger><Trigger Property="Tag" Value="A"><Setter TargetName="Glyph" Property="Background"><Setter.Value><RadialGradientBrush Center=".4,.3" GradientOrigin=".3,.2" RadiusX=".8" RadiusY=".8"><GradientStop Color="#C1E893" Offset="0"/><GradientStop Color="#448F17" Offset="1"/></RadialGradientBrush></Setter.Value></Setter></Trigger>
+<Trigger Property="Tag" Value="B"><Setter TargetName="Glyph" Property="Background"><Setter.Value><RadialGradientBrush Center=".4,.3" GradientOrigin=".3,.2" RadiusX=".8" RadiusY=".8"><GradientStop Color="#FFAC9B" Offset="0"/><GradientStop Color="#BF2118" Offset="1"/></RadialGradientBrush></Setter.Value></Setter></Trigger>
+<Trigger Property="Tag" Value="X"><Setter TargetName="Glyph" Property="Background"><Setter.Value><RadialGradientBrush Center=".4,.3" GradientOrigin=".3,.2" RadiusX=".8" RadiusY=".8"><GradientStop Color="#A5DCFA" Offset="0"/><GradientStop Color="#1473AC" Offset="1"/></RadialGradientBrush></Setter.Value></Setter></Trigger>
+<Trigger Property="Tag" Value="Y"><Setter TargetName="Glyph" Property="Background"><Setter.Value><RadialGradientBrush Center=".4,.3" GradientOrigin=".3,.2" RadiusX=".8" RadiusY=".8"><GradientStop Color="#FFF4A0" Offset="0"/><GradientStop Color="#CEAC14" Offset="1"/></RadialGradientBrush></Setter.Value></Setter></Trigger>
+
+                        <Trigger Property="Tag" Value="RB">
+                            <Setter TargetName="Glyph" Property="Width" Value="28"/>
+                            <Setter TargetName="Glyph" Property="Height" Value="18"/>
+                            <Setter TargetName="Glyph" Property="CornerRadius" Value="4,4,2,2"/>
+                            <Setter TargetName="GlyphLabel" Property="FontSize" Value="10"/>
+                        </Trigger>
+                        <Trigger Property="Tag" Value="LB">
+                            <Setter TargetName="Glyph" Property="Width" Value="28"/>
+                            <Setter TargetName="Glyph" Property="Height" Value="18"/>
+                            <Setter TargetName="Glyph" Property="CornerRadius" Value="4,4,2,2"/>
+                            <Setter TargetName="GlyphLabel" Property="FontSize" Value="10"/>
+                        </Trigger>
+                        <Trigger Property="Tag" Value="Menu"><Setter TargetName="GlyphLabel" Property="Visibility" Value="Collapsed"/><Setter TargetName="MenuGlyph" Property="Visibility" Value="Visible"/></Trigger>
+                        <Trigger Property="Tag" Value="View">
+                            <Setter TargetName="GlyphLabel" Property="Visibility" Value="Collapsed"/>
+                            <Setter TargetName="ViewGlyph" Property="Visibility" Value="Visible"/>
+                        </Trigger>
+                        <Trigger Property="IsMouseOver" Value="True">
+                            <Setter TargetName="Prompt" Property="Background" Value="#30FFFFFF"/>
+                        </Trigger>
+                        <Trigger Property="IsKeyboardFocused" Value="True">
+                            <Setter TargetName="Prompt" Property="Background" Value="#30FFFFFF"/>
+                        </Trigger>
+                        <Trigger Property="IsEnabled" Value="False">
+                            <Setter TargetName="Prompt" Property="Opacity" Value=".38"/>
+                        </Trigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate></Setter.Value></Setter></Style>
+</ResourceDictionary>

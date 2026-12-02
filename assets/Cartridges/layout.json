@@ -1,0 +1,1162 @@
+{
+  "gba": {
+    "File": "gba.png",
+    "DepthToHeight": 0.214,
+    "Bounds": [
+      0.147,
+      0.25780000000000003,
+      0.7120000000000001,
+      0.615
+    ],
+    "Points": [],
+    "Ellipse": [],
+    "Hole": [],
+    "Pivot": [
+      0.5,
+      0.5
+    ],
+    "Disc": false,
+    "Tall": false,
+    "Scale": 0.68,
+    "DiscDiameter": 0
+  },
+  "snes": {
+    "File": "snes.png",
+    "DepthToHeight": 0.227,
+    "Bounds": [
+      0.1918,
+      0.01,
+      0.6163000000000001,
+      0.4336
+    ],
+    "Points": [],
+    "Ellipse": [],
+    "Hole": [],
+    "Pivot": [
+      0.5,
+      0.5
+    ],
+    "Disc": false,
+    "Tall": true,
+    "Scale": 0.85,
+    "DiscDiameter": 0
+  },
+  "Ruby": {
+    "File": "Ruby.png",
+    "DepthToHeight": 0.214,
+    "Bounds": [
+      0.1467,
+      0.25730000000000003,
+      0.7120000000000001,
+      0.6132
+    ],
+    "Points": [],
+    "Ellipse": [],
+    "Hole": [],
+    "Pivot": [
+      0.5,
+      0.5
+    ],
+    "Disc": false,
+    "Tall": false,
+    "Scale": 0.68,
+    "DiscDiameter": 0
+  },
+  "Emerald": {
+    "File": "Emerald.png",
+    "DepthToHeight": 0.214,
+    "Bounds": [
+      0.1467,
+      0.25730000000000003,
+      0.7120000000000001,
+      0.6132
+    ],
+    "Points": [],
+    "Ellipse": [],
+    "Hole": [],
+    "Pivot": [
+      0.5,
+      0.5
+    ],
+    "Disc": false,
+    "Tall": false,
+    "Scale": 0.68,
+    "DiscDiameter": 0
+  },
+  "FireRed": {
+    "File": "fire red.png",
+    "DepthToHeight": 0.214,
+    "Bounds": [
+      0.1467,
+      0.25730000000000003,
+      0.7120000000000001,
+      0.6132
+    ],
+    "Points": [],
+    "Ellipse": [],
+    "Hole": [],
+    "Pivot": [
+      0.5,
+      0.5
+    ],
+    "Disc": false,
+    "Tall": false,
+    "Scale": 0.68,
+    "DiscDiameter": 0
+  },
+  "n64": {
+    "File": "n64.png",
+    "DepthToHeight": 0.24,
+    "Bounds": [
+      0.265217,
+      0.08235300000000001,
+      0.469565,
+      0.833613
+    ],
+    "Points": [
+      [
+        0.0,
+        0.1149
+      ],
+      [
+        0.0023,
+        0.0907
+      ],
+      [
+        0.0069,
+        0.0726
+      ],
+      [
+        0.016200000000000003,
+        0.058499999999999996
+      ],
+      [
+        0.032400000000000005,
+        0.0464
+      ],
+      [
+        0.0509,
+        0.0363
+      ],
+      [
+        0.09949999999999999,
+        0.0282
+      ],
+      [
+        0.16670000000000001,
+        0.0202
+      ],
+      [
+        0.24539999999999998,
+        0.0121
+      ],
+      [
+        0.32409999999999994,
+        0.006
+      ],
+      [
+        0.40740000000000004,
+        0.002
+      ],
+      [
+        0.4861,
+        0.0
+      ],
+      [
+        0.5648,
+        0.002
+      ],
+      [
+        0.6296,
+        0.004
+      ],
+      [
+        0.7014,
+        0.0101
+      ],
+      [
+        0.7639,
+        0.0141
+      ],
+      [
+        0.8356,
+        0.0222
+      ],
+      [
+        0.8981,
+        0.0302
+      ],
+      [
+        0.9468000000000001,
+        0.0383
+      ],
+      [
+        0.9699,
+        0.0484
+      ],
+      [
+        0.9861,
+        0.0625
+      ],
+      [
+        0.9954000000000001,
+        0.0827
+      ],
+      [
+        1.0,
+        0.11289999999999999
+      ],
+      [
+        1.0,
+        1.0
+      ],
+      [
+        0.0,
+        1.0
+      ]
+    ],
+    "Ellipse": [],
+    "Hole": [],
+    "Pivot": [
+      0.5,
+      0.5
+    ],
+    "Disc": false,
+    "Tall": true,
+    "Scale": 1,
+    "DiscDiameter": 0
+  },
+  "n64 zelda": {
+    "File": "n64 zelda.png",
+    "DepthToHeight": 0.24,
+    "Bounds": [
+      0.265217,
+      0.08235300000000001,
+      0.469565,
+      0.833613
+    ],
+    "Points": [
+      [
+        0.0,
+        0.1149
+      ],
+      [
+        0.0023,
+        0.0907
+      ],
+      [
+        0.0069,
+        0.0726
+      ],
+      [
+        0.016200000000000003,
+        0.058499999999999996
+      ],
+      [
+        0.032400000000000005,
+        0.0464
+      ],
+      [
+        0.0509,
+        0.0363
+      ],
+      [
+        0.09949999999999999,
+        0.0282
+      ],
+      [
+        0.16670000000000001,
+        0.0202
+      ],
+      [
+        0.24539999999999998,
+        0.0121
+      ],
+      [
+        0.32409999999999994,
+        0.006
+      ],
+      [
+        0.40740000000000004,
+        0.002
+      ],
+      [
+        0.4861,
+        0.0
+      ],
+      [
+        0.5648,
+        0.002
+      ],
+      [
+        0.6296,
+        0.004
+      ],
+      [
+        0.7014,
+        0.0101
+      ],
+      [
+        0.7639,
+        0.0141
+      ],
+      [
+        0.8356,
+        0.0222
+      ],
+      [
+        0.8981,
+        0.0302
+      ],
+      [
+        0.9468000000000001,
+        0.0383
+      ],
+      [
+        0.9699,
+        0.0484
+      ],
+      [
+        0.9861,
+        0.0625
+      ],
+      [
+        0.9954000000000001,
+        0.0827
+      ],
+      [
+        1.0,
+        0.11289999999999999
+      ],
+      [
+        1.0,
+        1.0
+      ],
+      [
+        0.0,
+        1.0
+      ]
+    ],
+    "Ellipse": [],
+    "Hole": [],
+    "Pivot": [
+      0.5,
+      0.5
+    ],
+    "Disc": false,
+    "Tall": true,
+    "Scale": 1,
+    "DiscDiameter": 0
+  },
+  "xbox": {
+    "File": "XBOX.png",
+    "Bounds": [
+      0.102174,
+      0.19337700000000002,
+      0.792391,
+      0.7854300000000001
+    ],
+    "Points": [
+      [
+        0.4746,
+        0.0017000000000000001
+      ],
+      [
+        0.38549999999999995,
+        0.0067
+      ],
+      [
+        0.3182,
+        0.0152
+      ],
+      [
+        0.2716,
+        0.0236
+      ],
+      [
+        0.2263,
+        0.0337
+      ],
+      [
+        0.18109999999999998,
+        0.0455
+      ],
+      [
+        0.13720000000000002,
+        0.059000000000000004
+      ],
+      [
+        0.0837,
+        0.0776
+      ],
+      [
+        0.06309999999999999,
+        0.09949999999999999
+      ],
+      [
+        0.049400000000000006,
+        0.1332
+      ],
+      [
+        0.034300000000000004,
+        0.1754
+      ],
+      [
+        0.0206,
+        0.226
+      ],
+      [
+        0.0096,
+        0.2766
+      ],
+      [
+        0.0027,
+        0.3356
+      ],
+      [
+        0.0014000000000000002,
+        0.38789999999999997
+      ],
+      [
+        0.0055000000000000005,
+        0.44520000000000004
+      ],
+      [
+        0.0137,
+        0.5042
+      ],
+      [
+        0.026099999999999998,
+        0.5632
+      ],
+      [
+        0.0453,
+        0.6223
+      ],
+      [
+        0.06860000000000001,
+        0.6812999999999999
+      ],
+      [
+        0.1001,
+        0.7403
+      ],
+      [
+        0.13849999999999998,
+        0.7993000000000001
+      ],
+      [
+        0.18109999999999998,
+        0.8499
+      ],
+      [
+        0.2359,
+        0.9005
+      ],
+      [
+        0.2963,
+        0.9427
+      ],
+      [
+        0.34840000000000004,
+        0.968
+      ],
+      [
+        0.3992,
+        0.9848
+      ],
+      [
+        0.44170000000000004,
+        0.9933
+      ],
+      [
+        0.5007,
+        0.9983
+      ],
+      [
+        0.5446,
+        0.9933
+      ],
+      [
+        0.5926,
+        0.9848
+      ],
+      [
+        0.6487999999999999,
+        0.968
+      ],
+      [
+        0.7037,
+        0.9427
+      ],
+      [
+        0.7695000000000001,
+        0.9005
+      ],
+      [
+        0.8258,
+        0.8499
+      ],
+      [
+        0.8697,
+        0.7993000000000001
+      ],
+      [
+        0.9095,
+        0.7403
+      ],
+      [
+        0.941,
+        0.6812999999999999
+      ],
+      [
+        0.963,
+        0.6223
+      ],
+      [
+        0.9808,
+        0.5632
+      ],
+      [
+        0.9918,
+        0.5042
+      ],
+      [
+        0.9973000000000001,
+        0.44520000000000004
+      ],
+      [
+        0.9986,
+        0.38789999999999997
+      ],
+      [
+        0.9973000000000001,
+        0.3356
+      ],
+      [
+        0.9904000000000001,
+        0.2766
+      ],
+      [
+        0.9808,
+        0.226
+      ],
+      [
+        0.9671,
+        0.1754
+      ],
+      [
+        0.9534,
+        0.1332
+      ],
+      [
+        0.9383,
+        0.09949999999999999
+      ],
+      [
+        0.9259000000000001,
+        0.0776
+      ],
+      [
+        0.8793000000000001,
+        0.059000000000000004
+      ],
+      [
+        0.8409,
+        0.0455
+      ],
+      [
+        0.7997,
+        0.0337
+      ],
+      [
+        0.7545000000000001,
+        0.0236
+      ],
+      [
+        0.7064,
+        0.0152
+      ],
+      [
+        0.6379,
+        0.0067
+      ],
+      [
+        0.5364,
+        0.0017000000000000001
+      ]
+    ],
+    "Ellipse": [],
+    "Hole": [
+      0.14400000000000002,
+      0.177,
+      0.5021,
+      0.38789999999999997
+    ],
+    "Pivot": [
+      0.5,
+      0.498
+    ],
+    "Disc": true,
+    "Tall": false,
+    "Scale": 0.8,
+    "DiscDiameter": 0.8173913043478261
+  },
+  "gamecube": {
+    "File": "gamecube.png",
+    "Bounds": [
+      0.225,
+      0.32053,
+      0.544565,
+      0.403974
+    ],
+    "Points": [],
+    "Ellipse": [
+      0.5,
+      0.82,
+      0.5,
+      0.8245999999999999
+    ],
+    "Hole": [
+      0.1547,
+      0.2541,
+      0.501,
+      0.8262
+    ],
+    "Pivot": [
+      0.4984,
+      0.6528
+    ],
+    "Disc": true,
+    "Tall": false,
+    "Scale": 0.8,
+    "DiscDiameter": 0.5684782608695652
+  },
+  "ds": {
+    "File": "ds.png",
+    "DepthToHeight": 0.108,
+    "Bounds": [
+      0.319565,
+      0.32941200000000004,
+      0.342391,
+      0.579832
+    ],
+    "Points": [
+      [
+        0.0,
+        0.0
+      ],
+      [
+        1.0,
+        0.0
+      ],
+      [
+        1.0,
+        1.0
+      ],
+      [
+        0.096,
+        1.0
+      ],
+      [
+        0.0,
+        0.91
+      ]
+    ],
+    "Ellipse": [],
+    "Hole": [],
+    "Pivot": [
+      0.5,
+      0.5
+    ],
+    "Disc": false,
+    "Tall": false,
+    "Scale": 1,
+    "DiscDiameter": 0
+  },
+  "switch": {
+    "File": "switch.png",
+    "DepthToHeight": 0.1,
+    "Bounds": [
+      0.363043,
+      0.452101,
+      0.273913,
+      0.366387
+    ],
+    "Points": [],
+    "Ellipse": [],
+    "Hole": [],
+    "Pivot": [
+      0.5,
+      0.5
+    ],
+    "Disc": false,
+    "Tall": false,
+    "Scale": 1,
+    "DiscDiameter": 0
+  },
+  "switch 2": {
+    "File": "Switch 2.png",
+    "DepthToHeight": 0.1,
+    "Bounds": [
+      0.36195700000000003,
+      0.455462,
+      0.275,
+      0.34958
+    ],
+    "Points": [],
+    "Ellipse": [],
+    "Hole": [],
+    "Pivot": [
+      0.5,
+      0.5
+    ],
+    "Disc": false,
+    "Tall": false,
+    "Scale": 1,
+    "DiscDiameter": 0
+  },
+  "xbox360": {
+    "File": "Xbox 360.png",
+    "Bounds": [
+      0.102174,
+      0.249007,
+      0.7967390000000001,
+      0.73245
+    ],
+    "Points": [],
+    "Ellipse": [
+      0.5,
+      0.66,
+      0.5,
+      0.34
+    ],
+    "Hole": [
+      0.146,
+      0.1935,
+      0.5041,
+      0.33909999999999996
+    ],
+    "Pivot": [
+      0.5015999999999999,
+      0.4991
+    ],
+    "Disc": true,
+    "Tall": false,
+    "Scale": 0.8,
+    "DiscDiameter": 0.8260869565217391
+  },
+  "3ds": {
+    "File": "3ds.png",
+    "DepthToHeight": 0.108,
+    "Bounds": [
+      0.32608695652173914,
+      0.43025210084033616,
+      0.3347826086956522,
+      0.46218487394957986
+    ],
+    "Points": [
+      [
+        0,
+        0
+      ],
+      [
+        1,
+        0
+      ],
+      [
+        1,
+        0.94
+      ],
+      [
+        0.97,
+        1
+      ],
+      [
+        0.07,
+        1
+      ],
+      [
+        0,
+        0.91
+      ]
+    ],
+    "Ellipse": [],
+    "Hole": [],
+    "Pivot": [
+      0.5,
+      0.5
+    ],
+    "Disc": false,
+    "Tall": false,
+    "Scale": 1,
+    "DiscDiameter": 0
+  },
+  "gbc": {
+    "File": "gbc.png",
+    "DepthToHeight": 0.115,
+    "Bounds": [],
+    "Points": [],
+    "Ellipse": [],
+    "Hole": [],
+    "Pivot": [
+      0.5,
+      0.5
+    ],
+    "Disc": false,
+    "Tall": false,
+    "Scale": 0.7,
+    "DiscDiameter": 0
+  },
+  "default": {
+    "File": "default.png",
+    "Bounds": [
+      0.09,
+      0.275,
+      0.83,
+      0.725
+    ],
+    "Points": [],
+    "Ellipse": [],
+    "Hole": [],
+    "Pivot": [
+      0.5,
+      0.5
+    ],
+    "Disc": true,
+    "Tall": false,
+    "Scale": 0.8,
+    "DiscDiameter": 0.817,
+    "AutoDiscGeometry": true
+  },
+  "epic": {
+    "File": "epic.png",
+    "Bounds": [0.09, 0.275, 0.83, 0.725],
+    "Points": [],
+    "Ellipse": [],
+    "Hole": [],
+    "Pivot": [0.5, 0.5],
+    "Disc": true,
+    "Tall": false,
+    "Scale": 0.8,
+    "DiscDiameter": 0.817,
+    "AutoDiscGeometry": true
+  },
+  "nonsteam": {
+    "File": "Non-steam.png",
+    "Bounds": [
+      0.2,
+      0.71,
+      0.6,
+      0.16
+    ],
+    "Points": [],
+    "Ellipse": [],
+    "Hole": [],
+    "Pivot": [
+      0.501,
+      0.494
+    ],
+    "Disc": true,
+    "Tall": false,
+    "Scale": 0.8,
+    "DiscDiameter": 0.817,
+    "AutoDiscGeometry": true
+  },
+  "ps5": {
+    "File": "PS5.png",
+    "Bounds": [
+      0.09782608695652174,
+      0.02119205298013245,
+      0.8043478260869565,
+      0.7152317880794702
+    ],
+    "Points": [],
+    "Ellipse": [],
+    "Hole": [],
+    "Pivot": [
+      0.5005434782608695,
+      0.49933774834437084
+    ],
+    "Disc": true,
+    "Tall": false,
+    "Scale": 0.8,
+    "DiscDiameter": 0.8081521739130435,
+    "AutoDiscGeometry": true
+  },
+  "ps1": {
+    "File": "ps1.png",
+    "Bounds": [],
+    "Points": [],
+    "Ellipse": [],
+    "Hole": [],
+    "Pivot": [
+      0.5,
+      0.5
+    ],
+    "Disc": true,
+    "Tall": false,
+    "Scale": 0.8,
+    "DiscDiameter": 1,
+    "AutoDiscGeometry": true
+  },
+  "ps2": {
+    "File": "ps2.png",
+    "Bounds": [],
+    "Points": [],
+    "Ellipse": [],
+    "Hole": [],
+    "Pivot": [
+      0.5,
+      0.5
+    ],
+    "Disc": true,
+    "Tall": false,
+    "Scale": 0.8,
+    "DiscDiameter": 1,
+    "AutoDiscGeometry": true
+  },
+  "ps3": {
+    "File": "ps3.png",
+    "Bounds": [],
+    "Points": [],
+    "Ellipse": [],
+    "Hole": [],
+    "Pivot": [
+      0.5,
+      0.5
+    ],
+    "Disc": true,
+    "Tall": false,
+    "Scale": 0.8,
+    "DiscDiameter": 1,
+    "AutoDiscGeometry": true,
+    "GreenLabel": true
+  },
+  "ps4": {
+    "File": "ps4.png",
+    "Bounds": [],
+    "Points": [],
+    "Ellipse": [],
+    "Hole": [],
+    "Pivot": [
+      0.5,
+      0.5
+    ],
+    "Disc": true,
+    "Tall": false,
+    "Scale": 0.8,
+    "DiscDiameter": 1,
+    "AutoDiscGeometry": true,
+    "GreenLabel": true
+  },
+  "gb": {
+    "File": "gameboy.png",
+    "DepthToHeight": 0.115,
+    "Bounds": [0.285, 0.309, 0.424, 0.416],
+    "Points": [],
+    "Ellipse": [],
+    "Hole": [],
+    "Pivot": [0.5, 0.5],
+    "Disc": false,
+    "Tall": false,
+    "Scale": 0.9,
+    "DiscDiameter": 0,
+    "GreenLabel": true
+  },
+  "gbc black": {
+    "File": "GBC-Black.png",
+    "DepthToHeight": 0.115,
+    "Bounds": [0.285, 0.309, 0.424, 0.416],
+    "Points": [],
+    "Ellipse": [],
+    "Hole": [],
+    "Pivot": [0.5, 0.5],
+    "Disc": false,
+    "Tall": false,
+    "Scale": 0.9,
+    "DiscDiameter": 0,
+    "GreenLabel": true
+  },
+  "psp": {
+    "File": "PSP.png",
+    "DepthToHeight": 0.065,
+    "Bounds": [0.097, 0.249, 0.802, 0.706],
+    "Points": [],
+    "Ellipse": [],
+    "Hole": [],
+    "Pivot": [0.5, 0.5],
+    "Disc": false,
+    "Tall": false,
+    "Scale": 0.88,
+    "DiscDiameter": 0,
+    "GreenLabel": true
+  },
+  "nes": {
+    "File": "NES.png",
+    "Bounds": [],
+    "Points": [],
+    "Ellipse": [],
+    "Hole": [],
+    "Pivot": [0.5, 0.5],
+    "Disc": false,
+    "Tall": true,
+    "Scale": 0.9,
+    "DiscDiameter": 0,
+    "GreenLabel": true
+  },
+  "wii": {
+    "File": "wii.png",
+    "Bounds": [0.1, 0.01, 0.8, 0.98],
+    "Points": [],
+    "Ellipse": [],
+    "Hole": [],
+    "Pivot": [0.5, 0.5],
+    "Disc": true,
+    "Tall": false,
+    "Scale": 0.8,
+    "DiscDiameter": 0.81,
+    "AutoDiscGeometry": true,
+    "GreenLabel": true
+  },
+  "wiiu": {
+    "File": "wiiu.png",
+    "Bounds": [0.1, 0.18, 0.8, 0.82],
+    "Points": [],
+    "Ellipse": [],
+    "Hole": [],
+    "Pivot": [0.5, 0.505],
+    "Disc": true,
+    "Tall": false,
+    "Scale": 0.8,
+    "DiscDiameter": 0.81,
+    "AutoDiscGeometry": true,
+    "GreenLabel": true
+  },
+  "psvita": {
+    "File": "vita.png",
+    "DepthToHeight": 0.126,
+    "Bounds": [0.228, 0.383, 0.502, 0.434],
+    "Points": [],
+    "Ellipse": [],
+    "Hole": [],
+    "Pivot": [0.5, 0.5],
+    "Disc": false,
+    "Tall": false,
+    "Scale": 0.9,
+    "DiscDiameter": 0,
+    "GreenLabel": true
+  },
+  "Pokemon Red": {
+    "File": "Pokemon Red.png",
+    "DepthToHeight": 0.115,
+    "Bounds": [0.285, 0.309, 0.424, 0.416],
+    "Points": [],
+    "Ellipse": [],
+    "Hole": [],
+    "Pivot": [0.5, 0.5],
+    "Disc": false,
+    "Tall": false,
+    "Scale": 0.9,
+    "DiscDiameter": 0,
+    "GreenLabel": true
+  },
+  "Pokemon Blue": {
+    "File": "pokemon blue.png",
+    "DepthToHeight": 0.115,
+    "Bounds": [0.285, 0.309, 0.424, 0.416],
+    "Points": [],
+    "Ellipse": [],
+    "Hole": [],
+    "Pivot": [0.5, 0.5],
+    "Disc": false,
+    "Tall": false,
+    "Scale": 0.9,
+    "DiscDiameter": 0,
+    "GreenLabel": true
+  },
+  "Pokemon Yellow": {
+    "File": "pokemon yellow.png",
+    "DepthToHeight": 0.115,
+    "Bounds": [0.285, 0.309, 0.424, 0.416],
+    "Points": [],
+    "Ellipse": [],
+    "Hole": [],
+    "Pivot": [0.5, 0.5],
+    "Disc": false,
+    "Tall": false,
+    "Scale": 0.9,
+    "DiscDiameter": 0,
+    "GreenLabel": true
+  },
+  "Pokemon Gold": {
+    "File": "pokemon gold.png",
+    "DepthToHeight": 0.115,
+    "Bounds": [0.285, 0.309, 0.424, 0.416],
+    "Points": [],
+    "Ellipse": [],
+    "Hole": [],
+    "Pivot": [0.5, 0.5],
+    "Disc": false,
+    "Tall": false,
+    "Scale": 0.9,
+    "DiscDiameter": 0,
+    "GreenLabel": true
+  },
+  "Pokemon Silver": {
+    "File": "pokemon silver.png",
+    "DepthToHeight": 0.115,
+    "Bounds": [0.285, 0.309, 0.424, 0.416],
+    "Points": [],
+    "Ellipse": [],
+    "Hole": [],
+    "Pivot": [0.5, 0.5],
+    "Disc": false,
+    "Tall": false,
+    "Scale": 0.9,
+    "DiscDiameter": 0,
+    "GreenLabel": true
+  },
+  "Pokemon Crystal": {
+    "File": "pokemon crystal.png",
+    "DepthToHeight": 0.115,
+    "Bounds": [0.285, 0.309, 0.424, 0.416],
+    "Points": [],
+    "Ellipse": [],
+    "Hole": [],
+    "Pivot": [0.5, 0.5],
+    "Disc": false,
+    "Tall": false,
+    "Scale": 0.9,
+    "DiscDiameter": 0,
+    "GreenLabel": true
+  },
+  "Pokemon Sapphire": {
+    "File": "pokemon sapphire.png",
+    "DepthToHeight": 0.214,
+    "Bounds": [0.1467, 0.2573, 0.712, 0.6132],
+    "Points": [],
+    "Ellipse": [],
+    "Hole": [],
+    "Pivot": [0.5, 0.5],
+    "Disc": false,
+    "Tall": false,
+    "Scale": 0.68,
+    "DiscDiameter": 0,
+    "GreenLabel": true
+  },
+  "Pokemon LeafGreen": {
+    "File": "pokemon leaf green.png",
+    "DepthToHeight": 0.214,
+    "Bounds": [0.1467, 0.2573, 0.712, 0.6132],
+    "Points": [],
+    "Ellipse": [],
+    "Hole": [],
+    "Pivot": [0.5, 0.5],
+    "Disc": false,
+    "Tall": false,
+    "Scale": 0.68,
+    "DiscDiameter": 0,
+    "GreenLabel": true
+  }
+}

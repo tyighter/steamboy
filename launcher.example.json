@@ -1,0 +1,10 @@
+{
+  "AnimateWallpaper": true,
+  "Input": "gamepad",
+  "StartupTimeoutSeconds": 75,
+  "Games": {
+    "steam:620": {
+      "Description": "An example of a local metadata override."
+    }
+  }
+}

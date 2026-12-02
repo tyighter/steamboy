@@ -1,0 +1,335 @@
+using System.Text.Json;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Documents;
+using System.Windows.Media;
+using FakeSteam.Windows;
+
+namespace FakeSteam.Presentation;
+
+public partial class LauncherWindow
+{
+    private sealed record SettingsGroup(string Name, (SettingsRow Row, Border Control)[] Rows);
+    private SettingsGroup[] settingsGroups = [];
+    private readonly List<Button> settingsCategoryButtons = [];
+    private int settingsCategory;
+    private bool settingsRailFocused;
+    private bool settingsQuitFocused;
+    private SettingsControlOutline? settingsOutline;
+    private AdornerLayer? settingsOutlineLayer;
+    private bool fullscreen = true;
+    private string WindowModePath => Path.Combine(settings.BaseDirectory, "fullscreen.json");
+
+    private void LoadWindowMode()
+    {
+        try
+        {
+            if (File.Exists(WindowModePath))
+                fullscreen = JsonSerializer.Deserialize<bool>(File.ReadAllText(WindowModePath));
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)
+        {
+            log.Write($"Could not read fullscreen preference: {ex.Message}");
+        }
+        ApplyWindowMode();
+    }
+
+    private void FullscreenClicked(object sender, RoutedEventArgs e) => SetFullscreen(FullscreenCheck.IsChecked == true);
+
+    private void SetFullscreen(bool enabled)
+    {
+        if (fullscreen == enabled) return;
+        fullscreen = enabled;
+        ApplyWindowMode();
+        try
+        {
+            Directory.CreateDirectory(settings.BaseDirectory);
+            File.WriteAllText(WindowModePath + ".pending", JsonSerializer.Serialize(fullscreen));
+            File.Move(WindowModePath + ".pending", WindowModePath, overwrite: true);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            log.Write($"Could not save fullscreen preference: {ex.Message}");
+        }
+    }
+
+    private void ApplyWindowMode()
+    {
+        FullscreenCheck.IsChecked = fullscreen;
+        WindowState = WindowState.Normal;
+        WindowStyle = fullscreen ? WindowStyle.None : WindowStyle.SingleBorderWindow;
+        ResizeMode = fullscreen ? ResizeMode.NoResize : ResizeMode.CanResize;
+        Topmost = fullscreen && startupComplete;
+        Desktop.Fit(this, settings.Monitor, fullscreen);
+    }
+
+    private void SetupSettingsCategories()
+    {
+        settingsGroups =
+        [
+            new("Appearance", [(SettingsRow.Theme, ThemeSettingsRow), (SettingsRow.StandardAngles, StandardAnglesRow),
+                (SettingsRow.StandardBoxes, StandardBoxesRow), (SettingsRow.StandardSelector, StandardSelectorRow),
+                (SettingsRow.CoverSpacing, CoverSpacingRow),
+                (SettingsRow.XmbBoxes, XmbBoxesRow), (SettingsRow.XmbSpacing, XmbSpacingRow), (SettingsRow.BladesGem, BladesGemRow),
+                (SettingsRow.BladesOpaqueSides, BladesOpaqueSidesRow), (SettingsRow.BladesWhiteText, BladesWhiteTextRow),
+                (SettingsRow.BladesOpacity, BladesOpacityRow), (SettingsRow.AdventureHD2D, AdventureHD2DRow),
+                (SettingsRow.AdventurePixelDetail, AdventurePixelDetailRow), (SettingsRow.CoverOverlays, CoverOverlaysRow),
+                (SettingsRow.DiscStrength, DiscStrengthRow), (SettingsRow.CartridgeStrength, CartridgeStrengthRow),
+                (SettingsRow.CartridgeTilt, CartridgeTiltRow)]),
+            new("Wallpaper & trailers", [(SettingsRow.StaticWallpaper, StaticWallpaperRow), (SettingsRow.Wallpaper, WallpaperSettingsRow),
+                (SettingsRow.WallpaperRandomStart, WallpaperRandomStartRow), (SettingsRow.WallpaperAudio, WallpaperAudioRow),
+                (SettingsRow.HomeTrailers, HomeTrailersRow), (SettingsRow.TrailerCache, TrailerCacheRow),
+                (SettingsRow.TrailerDelay, TrailerDelayRow)]),
+            new("Sound", [(SettingsRow.ThemeSounds, ThemeSoundsRow), (SettingsRow.AdventureAmbience, AdventureAmbienceRow)]),
+            new("Screenshots", [(SettingsRow.ScreenshotInterval, ScreenshotIntervalRow), (SettingsRow.ScreenshotCleanup, ScreenshotCleanupRow)]),
+            new("Library", [(SettingsRow.RecentCount, RecentSettingsRow), (SettingsRow.ScanSpines, ScanSpinesRow), (SettingsRow.LibraryTools, LibraryToolsRow),
+                (SettingsRow.SyncLibraryArtwork, SyncLibraryArtworkRow),
+                (SettingsRow.ShortcutFolder, ShortcutFolderRow), (SettingsRow.ScanShortcuts, ScanShortcutsRow), (SettingsRow.AddShortcut, AddShortcutRow),
+                (SettingsRow.EpicGames, EpicGamesRow)]),
+            new("Recomp Launcher", [(SettingsRow.RecompGames, RecompGamesRow)]),
+            new("Console collections", [(SettingsRow.NoSteamLogos, NoSteamLogosRow), (SettingsRow.ConsoleNames, ConsoleNamesRow)]),
+            new("System", [(SettingsRow.FirstRunSetup, FirstRunSetupRow), (SettingsRow.ControllerSetup, ControllerSetupRow), (SettingsRow.Fullscreen, FullscreenRow), (SettingsRow.UpdateRecovery, UpdateRecoveryRow)])
+        ];
+        var content = new StackPanel { Margin = new Thickness(0, 0, 12, 0) };
+        for (var i = 0; i < settingsGroups.Length; i++)
+        {
+            var index = i;
+            var button = new Button
+            {
+                Content = settingsGroups[i].Name, FontSize = 20, Padding = new Thickness(12, 10, 12, 10),
+                Margin = new Thickness(0, 0, 0, 6), HorizontalContentAlignment = HorizontalAlignment.Left
+            };
+            button.Click += (_, _) => SelectSettingsCategory(index, enter: true);
+            settingsCategoryButtons.Add(button);
+            SettingsCategoryRail.Children.Add(button);
+            foreach (var (_, row) in settingsGroups[i].Rows)
+            {
+                if (row == RecompGamesRow) continue;
+                if (row.Parent is Panel panel) panel.Children.Remove(row);
+                else if (row.Parent is Decorator decorator) decorator.Child = null;
+                row.Margin = new Thickness(0, 0, 0, 5);
+                row.Padding = new Thickness(14, 10, 14, 10);
+                foreach (var label in SettingsDescendants(row).OfType<TextBlock>().Where(label => label.FontSize >= 18))
+                    label.FontSize = Math.Max(label.FontSize, 22);
+                foreach (var toggle in SettingsDescendants(row).OfType<CheckBox>())
+                {
+                    toggle.Template = (ControlTemplate)FindResource("SettingsToggle");
+                    toggle.HorizontalAlignment = HorizontalAlignment.Stretch;
+                }
+                content.Children.Add(row);
+            }
+        }
+        AlignSettingActions();
+        foreach (var button in SettingsDescendants(content).OfType<Button>().Append((Button)QuitSettingsRow.Child))
+        {
+            button.FontSize = 20;
+            button.MinHeight = 46;
+            button.MinWidth = Math.Max(48, button.MinWidth);
+            button.Padding = new Thickness(16, 8, 16, 8);
+            button.Foreground = Brushes.White;
+            button.Template = SettingsButtonTemplate(0, Brushes.DimGray, Brushes.White);
+        }
+        ThemePicker.FontSize = 22;
+        ThemePicker.MinHeight = 46;
+        ShortcutFolderPath.FontSize = 17;
+        SettingsScroll.Content = new AdornerDecorator { Child = content };
+        SettingsCategoryLayout.ColumnDefinitions[0].Width = new GridLength(235);
+    }
+
+    private void AlignSettingActions()
+    {
+        foreach (var (row, label, action) in new (Border Row, string Label, string Action)[]
+        {
+            (StaticWallpaperRow, "Static image wallpaper", "Choose image"),
+            (ControllerSetupRow, "Controller mapping and input test", "Open"),
+            (LibraryToolsRow, "Library tools and search", "Open"),
+            (SyncLibraryArtworkRow, "Sync artwork to Steam", "Sync"),
+            (ScanSpinesRow, "Scan for missing left spines", "Scan and review"),
+            (ShortcutFolderRow, "Shortcut import folder", "Browse"),
+            (ScanShortcutsRow, "Scan shortcut folder", "Scan now"),
+            (AddShortcutRow, "Add game", "Browse"),
+            (UpdateRecoveryRow, "Updates and recovery", "Open")
+
+        })
+        {
+            var button = SettingsDescendants(row).OfType<Button>().First();
+            var header = new DockPanel();
+            button.Content = action;
+            button.MinWidth = 134;
+            button.HorizontalAlignment = HorizontalAlignment.Right;
+            DockPanel.SetDock(button, Dock.Right);
+            if (button.Parent is Panel parent)
+            {
+                parent.Children.Remove(button);
+                parent.Children.Insert(0, header);
+            }
+            else row.Child = header;
+            header.Children.Add(button);
+            header.Children.Add(new TextBlock { Text = label, FontSize = 22, TextWrapping = TextWrapping.Wrap,
+                VerticalAlignment = VerticalAlignment.Center });
+        }
+
+        if (RecentSettingsRow.Child is StackPanel recentRow && recentRow.Children.Count == 2)
+        {
+            var label = (TextBlock)recentRow.Children[0];
+            label.FontSize = 22;
+            var stepper = (StackPanel)recentRow.Children[1];
+            recentRow.Children.Clear();
+            var header = new DockPanel();
+            DockPanel.SetDock(stepper, Dock.Right);
+            label.HorizontalAlignment = HorizontalAlignment.Left;
+            label.VerticalAlignment = VerticalAlignment.Center;
+            label.Margin = new Thickness(0);
+            header.Children.Add(stepper);
+            header.Children.Add(label);
+            RecentSettingsRow.Child = header;
+        }
+
+        foreach (var slider in new[] { BladesOpacitySlider, DiscStrengthSlider, CartridgeStrengthSlider, CoverSpacingSlider, XmbSpacingSlider, CartridgeTiltSlider })
+        {
+            if (slider.Parent is not StackPanel parent || parent.Children[0] is not DockPanel header) continue;
+            parent.Children.Remove(slider);
+            slider.Width = 200;
+            slider.MinHeight = 38;
+            slider.Margin = new Thickness(12, 0, 12, 0);
+            DockPanel.SetDock(slider, Dock.Right);
+            header.Children.Insert(1, slider);
+        }
+        ShortcutFolderPath.TextAlignment = TextAlignment.Left;
+        ShortcutScanStatus.TextAlignment = TextAlignment.Left;
+    }
+
+    private void SelectSettingsCategory(int index, bool enter)
+    {
+        settingsQuitFocused = false;
+        settingsCategory = index;
+        CloseConsoleNameEditor();
+        consoleNameIndex = 0;
+        settingsRailFocused = !enter;
+        settingsRow = SettingsNavigation[0];
+        SettingsScroll.ScrollToTop();
+        Render();
+        settingsCategoryButtons[index].BringIntoView();
+    }
+
+    private void UpdateSettingsCategories()
+    {
+        if (settingsGroups.Length == 0) return;
+        if (!settingsRailFocused)
+        {
+            var selectedGroup = Array.FindIndex(settingsGroups, group => group.Rows.Any(item => item.Row == settingsRow));
+            if (selectedGroup >= 0 && SettingsAvailable(settingsRow)) settingsCategory = selectedGroup;
+        }
+        if (!SettingsNavigation.Contains(settingsRow) && SettingsNavigation.Length > 0)
+            settingsRow = SettingsNavigation[0];
+        for (var i = 0; i < settingsGroups.Length; i++)
+        {
+            var hasRows = settingsGroups[i].Rows.Any(item => SettingsAvailable(item.Row));
+            settingsCategoryButtons[i].Visibility = hasRows ? Visibility.Visible : Visibility.Collapsed;
+            var button = settingsCategoryButtons[i];
+            var active = i == settingsCategory;
+            button.BorderThickness = new Thickness(active && settingsRailFocused && !settingsQuitFocused ? 2 : 1);
+            button.FontWeight = active ? FontWeights.SemiBold : FontWeights.Normal;
+            foreach (var (key, control) in settingsGroups[i].Rows)
+            {
+                control.Visibility = i == settingsCategory && SettingsAvailable(key) ? Visibility.Visible : Visibility.Collapsed;
+                control.BorderBrush = Brushes.Transparent;
+            }
+        }
+        var recompVisible = settingsOpen && RecompGamesRow.Visibility == Visibility.Visible;
+        SettingsScroll.Visibility = recompVisible ? Visibility.Collapsed : Visibility.Visible;
+        UpdateRecompBrowser(recompVisible);
+        UpdateConsoleNames();
+        if (!settingsOpen || consoleNameEditor is null) SettingsError.Text = "";
+    }
+
+    private void UpdateSettingsFocus()
+    {
+        FrameworkElement? target = null;
+        if (settingsOpen && settingsRailFocused && settingsQuitFocused) target = (Button)QuitSettingsRow.Child;
+        else if (settingsOpen && !settingsRailFocused && settingsRow == SettingsRow.ConsoleNames &&
+            consoleNameRows.ElementAtOrDefault(consoleNameIndex) is { } console)
+            target = console == consoleNameEditor ? console.Field : console.Capsule;
+        else if (settingsOpen && !settingsRailFocused && settingsRow != SettingsRow.RecompGames &&
+            settingsGroups[settingsCategory].Rows.FirstOrDefault(item => item.Row == settingsRow).Control is { } row)
+        {
+            var controls = SettingsDescendants(row).OfType<Control>().ToArray();
+            target = controls.FirstOrDefault(control => control is CheckBox or ComboBox or Slider)
+                ?? controls.OfType<Button>().FirstOrDefault();
+            if (target is CheckBox toggle)
+            {
+                toggle.ApplyTemplate();
+                target = toggle.Template.FindName("StateBadge", toggle) as FrameworkElement ?? toggle;
+            }
+            else if (target is Button && settingsRow is SettingsRow.RecentCount or SettingsRow.TrailerDelay or SettingsRow.ScreenshotInterval)
+                target = target.Parent as StackPanel ?? target;
+        }
+
+        var layer = target is null ? null : AdornerLayer.GetAdornerLayer(target);
+        if (settingsOutline?.AdornedElement == target && settingsOutlineLayer == layer)
+        {
+            settingsOutline?.InvalidateVisual();
+            return;
+        }
+        if (settingsOutline is not null) settingsOutlineLayer?.Remove(settingsOutline);
+        settingsOutlineLayer = layer;
+        settingsOutline = target is not null && layer is not null ? new SettingsControlOutline(target) : null;
+        if (settingsOutline is not null) layer!.Add(settingsOutline);
+    }
+
+    private sealed class SettingsControlOutline(FrameworkElement target) : Adorner(target)
+    {
+        protected override void OnRender(DrawingContext context)
+        {
+            if (AdornedElement.RenderSize.Width <= 4 || AdornedElement.RenderSize.Height <= 4) return;
+            var bounds = new Rect(AdornedElement.RenderSize);
+            bounds.Inflate(-1.5, -1.5);
+            var accent = target.TryFindResource("SettingsAccentBrush") as Brush ?? Brushes.White;
+            context.DrawRoundedRectangle(null, new Pen(Brushes.Black, 4), bounds, 8, 8);
+            context.DrawRoundedRectangle(null, new Pen(accent, 2.5), bounds, 8, 8);
+        }
+
+        protected override HitTestResult? HitTestCore(PointHitTestParameters hitTestParameters) => null;
+    }
+
+    private bool NavigateSettingsCategories(PadAction action)
+    {
+        if (!settingsRailFocused)
+        {
+            if (action != PadAction.Exit) return false;
+            settingsRailFocused = true;
+            Render();
+            return true;
+        }
+
+        if (action is PadAction.Up or PadAction.Down)
+        {
+            var visible = Enumerable.Range(0, settingsGroups.Length)
+                .Where(index => settingsGroups[index].Rows.Any(item => SettingsAvailable(item.Row))).ToArray();
+            var index = Array.IndexOf(visible, settingsCategory);
+            if (settingsQuitFocused && action == PadAction.Up) SelectSettingsCategory(visible[^1], false);
+            else if (!settingsQuitFocused && action == PadAction.Down && index == visible.Length - 1)
+            {
+                settingsQuitFocused = true;
+                Render();
+            }
+            else if (!settingsQuitFocused)
+                SelectSettingsCategory(visible[Math.Clamp(index + (action == PadAction.Up ? -1 : 1), 0, visible.Length - 1)], false);
+        }
+        else if (settingsQuitFocused && action is PadAction.Play or PadAction.Next)
+        {
+            OpenQuitMenu();
+        }
+        else if (action is PadAction.Play or PadAction.Next) SelectSettingsCategory(settingsCategory, true);
+        else if (action is PadAction.Exit or PadAction.Settings or PadAction.AddTrailer or PadAction.Details) return false;
+        return true;
+    }
+
+    private void XmbBoxesChanged(object sender, RoutedEventArgs e)
+    {
+        if (!effectSettingsReady) return;
+        RenderXmb(false);
+        effectSaveTimer.Stop();
+        effectSaveTimer.Start();
+    }
+}

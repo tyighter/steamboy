@@ -1,0 +1,845 @@
+using System.IO;
+using System.Reflection;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
+using System.Windows.Media.Media3D;
+using System.Windows.Threading;
+using FakeSteam;
+using FakeSteam.Steam;
+using FakeSteam.Presentation;
+class Check {
+ const BindingFlags Flags=BindingFlags.Instance|BindingFlags.NonPublic;
+ [STAThread]static void Main(string[] args){
+  var badgeCheck=args is ["--badge-release-check"] or ["--badge-restart-check"];
+  var mediaSettingsOnly = args is ["--media-settings"];
+  var workbenchOnly = args is ["--workbench-only"];
+  var coverMotionOnly = args is ["--cover-motion"];
+  var restart=args is ["--badge-restart-check"];
+  var root=Path.GetFullPath(badgeCheck?".build/badge-release-fullscreen":coverMotionOnly?".build/details-cover-motion":".build/details-buttons-runtime");Directory.CreateDirectory(root);File.WriteAllText(Path.Combine(root,"theme.json"),"\"standard\"");File.WriteAllText(Path.Combine(root,"home-trailers.json"),"false");
+  if(badgeCheck)File.WriteAllText(Path.Combine(root,"automatic-cover-overlays.json"),"true");
+  if(badgeCheck&&!restart)File.WriteAllText(Path.Combine(root,"n64-cover-badges.json"),"{}");
+  if(!badgeCheck)File.WriteAllText(Path.Combine(root,"effect-strength.json"),"{\"DiscBaseline\":2}");
+  File.WriteAllText(Path.Combine(root,"media-selections.json"),"{}");
+  foreach(var name in new[]{"launchbox-catalog.zip","launchbox-metadata.json","launchbox-media.json","launchbox-matches.json"})File.Copy(Path.GetFullPath("library-data/runtime/"+name),Path.Combine(root,name),true);
+  var app=new Application();var settings=Settings.Load(Path.Combine(root,"launcher.json")) with{Input="keyboard",AnimateWallpaper=badgeCheck,ThemePath=Path.GetFullPath("assets/SteamTheme")};
+  if(badgeCheck)app.Resources.MergedDictionaries.Add(new ResourceDictionary{Source=new Uri("/SteamBoy;component/Presentation/ToggleSwitches.xaml",UriKind.Relative)});
+  var window=new LauncherWindow(settings,new LauncherLog(Path.Combine(root,"test.log")));
+  window.GetType().GetEvent("StartupReady",Flags)!.GetAddMethod(true)!.Invoke(window,new object[]{new EventHandler(async(_,_)=>{
+   try{
+    Invoke(window,"TakeForeground");window.Width=1920;window.Height=1080;
+    if(coverMotionOnly){await CheckCoverMotion(window,root);return;}
+    if(badgeCheck){await CheckBadgeRelease(window,restart);return;}
+    var library=(SteamLibrary)Field(window,"library");var game=library.Collections.First(c=>c.Name.Equals("Gamecube",StringComparison.OrdinalIgnoreCase)).Games.First(g=>g.IsShortcut);
+    if (mediaSettingsOnly)
+    {
+      window.GetType().GetField("toolGame",Flags)!.SetValue(window,game);
+      Invoke(window,"OpenGameDetails");
+      await CheckCartridgeOverride(window,game,library,root);
+      await CheckMatchKeyboardAndCache(window,game,root);
+      return;
+    }
+    await CheckStandardAppearance(window,game,root);
+    var workbenchCheck = window.Dispatcher.InvokeAsync(async () =>
+    {
+     Window? workbench = null;
+     for (var attempt = 0; attempt < 150 && workbench is null; attempt++)
+     {
+      workbench = window.OwnedWindows.Cast<Window>().SingleOrDefault(dialog => dialog.Title.StartsWith("Asset workbench / "));
+      if (workbench is null) await Task.Delay(30);
+     }
+     if (workbench is null) throw new Exception("Asset Workbench did not open.");
+     try
+     {
+      var rows = (ListBox)Field(workbench,"Rows");
+      string FirstRow() => (string)rows.Items[0];
+      Require(FirstRow().StartsWith("Choose front cover"),"Workbench opens on the Front tab");
+      var previewHost = (Border)Field(workbench,"PreviewHost");
+      var previewProgress = (ProgressBar)Field(workbench, "activityProgress");
+      async Task WaitForPreview()
+      {
+       for (var attempt = 0; attempt < 150 && previewProgress.Visibility == Visibility.Visible; attempt++)
+        await Task.Delay(30);
+       Require(previewProgress.Visibility == Visibility.Collapsed, "Workbench finishes preparing the preview");
+      }
+      await WaitForPreview();
+      var slider = Descendants(previewHost).OfType<Slider>().Single();
+      slider.Value = 35;
+      Require(Descendants(previewHost).OfType<System.Windows.Shapes.Path>().Any(path=>path.Stroke?.Opacity==0),
+          "The angled Workbench preview hides its selector outline");
+      foreach (var label in new[] {"Choose left spine artwork","Choose right side artwork","Choose top artwork","Template:"})
+      {
+       InvokeEnum(workbench,"Navigate","Details");
+       Require(FirstRow().StartsWith(label),$"Right shoulder opens Workbench tab with {label}");
+       if (label == "Choose right side artwork")
+       {
+        await WaitForPreview();
+        Point[] RightFace()
+        {
+         previewHost.UpdateLayout();
+         var view = Descendants(previewHost).OfType<Viewport3D>().Single();
+         var main = (Model3DGroup)((ModelVisual3D)view.Children[1]).Content;
+         var faces = (Model3DGroup)main.Children[0];
+         return ((MeshGeometry3D)((GeometryModel3D)faces.Children[1]).Geometry).TextureCoordinates.ToArray();
+        }
+        var before = RightFace();
+        rows.SelectedIndex = 1;
+        InvokeEnum(workbench, "Navigate", "Next");
+        Require(previewProgress.Visibility == Visibility.Visible, "The Workbench shows progress while rebuilding a case");
+        await WaitForPreview();
+        var after = RightFace();
+        Require(slider.Value == -85 && before.Length > 0 && !before.SequenceEqual(after) && rows.SelectedIndex == 1,
+            "The right-side rotation control updates the visible right face immediately");
+       }
+      }
+      InvokeEnum(workbench,"Navigate","AddTrailer");
+      Require(FirstRow().StartsWith("Choose top artwork"),"Left shoulder returns to the previous Workbench tab");
+     }
+     finally { workbench.Close(); }
+    },DispatcherPriority.ApplicationIdle).Task.Unwrap();
+    await (Task)Invoke(window,"OpenAssetWorkbench",window,game)!;
+    await workbenchCheck;
+    if (workbenchOnly) return;
+    var gameMedia = Field(window,"gameMedia");
+    var launchBox = gameMedia.GetType().GetProperty("LaunchBox")!.GetValue(gameMedia)!;
+    await ((Task)Field(launchBox,"catalog")).WaitAsync(TimeSpan.FromSeconds(90));
+    var screenshot=Path.Combine(root,"fixture-screenshot.png");
+    var screenshotEncoder=new PngBitmapEncoder();
+    screenshotEncoder.Frames.Add(BitmapFrame.Create(BitmapSource.Create(48,36,96,96,PixelFormats.Bgr32,null,new byte[48*36*4],48*4)));
+    using(var file=File.Create(screenshot))screenshotEncoder.Save(file);
+    settings.Games[game.Key]=new GameSettings{Screenshots=[screenshot]};
+    window.GetType().GetField("toolGame",Flags)!.SetValue(window,game);Invoke(window,"OpenGameDetails");await Task.Delay(600);await window.Dispatcher.InvokeAsync(()=>{},DispatcherPriority.ContextIdle);
+    var galleryImage=(Image)Field(window,"GalleryImage");
+    for(var attempt=0;attempt<80&&galleryImage.Source is null;attempt++)await Task.Delay(50);
+    Require(galleryImage.Source is BitmapSource{IsFrozen:true},"The details gallery displays the asynchronous screenshot");
+    var screenshotFrame=(FrameworkElement)Field(window,"GalleryFrame");
+    var screenshotSlot=(FrameworkElement)Field(window,"GallerySlot");
+    var screenshotStage=(FrameworkElement)Field(window,"GalleryStage");
+    window.UpdateLayout();
+    Require(Math.Abs(screenshotFrame.ActualWidth-screenshotFrame.ActualHeight*4/3)<2&&
+        screenshotFrame.ActualWidth<screenshotSlot.ActualWidth,
+        "Inline frame hugs the 4:3 screenshot inside the wider slot");
+    Invoke(window,"SetMediaExpanded",true,false);
+    window.UpdateLayout();
+    Require(Math.Abs(screenshotStage.ActualWidth-screenshotStage.ActualHeight*4/3)<2&&
+        screenshotStage.ActualWidth<screenshotFrame.ActualWidth,
+        "Expanded screenshot frame hugs the image while the controls keep their space");
+    Invoke(window,"SetMediaExpanded",false,false);
+    await CheckTrailerGallery(window,root);
+    var cluster=(FrameworkElement)Field(window,"DetailActionCluster");var play=(FrameworkElement)Field(window,"DetailPlayButton");var manage=(FrameworkElement)Field(window,"DetailManageButton");var controller=(FrameworkElement)Field(window,"DetailControllerButton");
+    void CheckActionPosition(string theme)
+    {
+     window.UpdateLayout();
+     var left=play.TranslatePoint(new Point(),cluster);var middle=controller.TranslatePoint(new Point(),cluster);var right=manage.TranslatePoint(new Point(),cluster);
+     Require(play.ActualWidth>manage.ActualWidth&&Math.Abs(left.Y-right.Y)<1&&
+         Math.Abs(middle.X-left.X-play.ActualWidth-8)<1&&Math.Abs(right.X-middle.X-controller.ActualWidth-8)<1&&
+         Math.Abs(controller.ActualWidth-controller.ActualHeight)<1&&Math.Abs(manage.ActualWidth-manage.ActualHeight)<1,
+         theme+" places Controller between Play and Manage");
+    }
+    CheckActionPosition("Standard");
+    var hero=(FrameworkElement)Field(window,"DetailsHero");
+    var metadataPanel=(FrameworkElement)Field(window,"TitleBlock");
+    var logo=(FrameworkElement)Field(window,"DetailLogo");
+    var buttonsTop=cluster.TranslatePoint(new Point(),hero);
+    var metadataBottom=metadataPanel.TranslatePoint(new Point(0,metadataPanel.ActualHeight),hero);
+    var metadataTop=metadataPanel.TranslatePoint(new Point(),hero);
+    var logoBottom=logo.TranslatePoint(new Point(0,logo.ActualHeight),hero);
+    Require(Math.Abs(metadataBottom.X-buttonsTop.X)<1&&Math.Abs(buttonsTop.Y-metadataBottom.Y-8)<1&&
+     Math.Abs(metadataTop.Y-logoBottom.Y-8)<1,"Standard stacks the logo and metadata directly above the buttons");
+    InvokeEnum(window,"SetDetailFocus","Play");Action(window,"Next");Require(Field(window,"detailFocus").ToString()=="Controller","Right selects controller settings");
+    Action(window,"Next");Require(Field(window,"detailFocus").ToString()=="Manage","Right from controller settings selects management");
+    Action(window,"Previous");Require(Field(window,"detailFocus").ToString()=="Controller","Left from management selects controller settings");
+    Action(window,"Next");
+    Shot(window,".build/details-buttons.png");Action(window,"Play");Require((bool)Field(window,"managementOpen"),"A opens management popover");
+    var list=(ListBox)Field(window,"ManagementItems");Require(list.Items.Count==7&&list.Items.Cast<object>().Any(item=>item.GetType().GetProperty("Label")!.GetValue(item) as string=="Launch arguments"),"Shortcut management includes editable launch arguments");Shot(window,".build/details-management.png");
+    Require(Descendants(list).OfType<System.Windows.Controls.Primitives.UniformGrid>().Any(grid=>grid.Columns==3)&&
+     Descendants(list).OfType<System.Windows.Shapes.Path>().Count(icon=>icon.Data is not null)>=7,"Management renders a three-column grid of graphic icons");
+    Action(window,"Next");Require(list.SelectedIndex==1,"Right moves across the tile row");
+    Action(window,"Down");Require(list.SelectedIndex==4,"Down moves to the same column in the next row");
+    Action(window,"Up");Action(window,"Previous");
+    Action(window,"Play");Require((string)Field(window,"managementPage")=="add","Add-to-collection submenu opens");
+    window.UpdateLayout();
+    Require(Descendants(list).OfType<System.Windows.Controls.Primitives.UniformGrid>().Any(grid=>grid.Columns==3) &&
+        Descendants(list).OfType<Image>().Any(image=>image.Source is not null),"Add to collection displays covers in a three-column grid");Action(window,"Exit");list.SelectedIndex=1;Action(window,"Play");Require((string)Field(window,"managementPage")=="remove"&&list.Items.Count>0,"Remove lists current collection memberships");
+    window.UpdateLayout();
+    Require(Descendants(list).OfType<System.Windows.Controls.Primitives.UniformGrid>().Any(grid=>grid.Columns==3) &&
+        Descendants(list).OfType<Image>().Any(image=>image.Source is not null),"Remove from collection displays a cover grid");Action(window,"Exit");Require(list.SelectedIndex==1,"Back returns to the parent tile");list.SelectedIndex=2;Action(window,"Play");Require(list.Items.Count==4,"Image menu includes poster, horizontal cover, hero and logo");
+    window.UpdateLayout();
+    var card=(Border)Field(window,"ManagementCard");var imageHeight=card.ActualHeight;var imageWidth=card.ActualWidth;
+    var beforeTile=(ListBoxItem)list.ItemContainerGenerator.ContainerFromIndex(0);
+    var tileWidth=beforeTile.ActualWidth;var tileHeight=beforeTile.ActualHeight;
+    Action(window,"Play");window.UpdateLayout();
+    var afterTile=(ListBoxItem)list.ItemContainerGenerator.ContainerFromIndex(0);
+    Require(Math.Abs(afterTile.ActualWidth-tileWidth)<1&&Math.Abs(afterTile.ActualHeight-tileHeight)<1,
+        "Image type and image source tiles are the same size");
+    Require((string)Field(window,"managementPage")=="image-source"&&list.Items.Count==2&&
+        Math.Abs(card.ActualHeight-imageHeight)<1&&Math.Abs(card.ActualWidth-imageWidth)<1,
+        "Artwork sources replace the image menu in the same panel bounds");
+    var cardColor=((SolidColorBrush)card.Background).Color;
+    Require(cardColor.R==cardColor.G&&cardColor.G==cardColor.B,"Standard management panels stay grayscale");
+    var sourceTile = (ListBoxItem)list.ItemContainerGenerator.ContainerFromIndex(1);
+    var tileCenter = sourceTile.TranslatePoint(new Point(sourceTile.ActualWidth/2,sourceTile.ActualHeight/2),list);
+    Require(ReferenceEquals(Invoke(window,"ManagementItemAt",tileCenter),list.Items[1]) &&
+        Invoke(window,"ManagementItemAt",new Point(-10,-10)) is null,
+        "Pointer hit testing resolves a source tile and ignores space outside the menu");
+    Action(window,"Next");Require(list.SelectedIndex==1,"Right selects local files on the source grid");
+    Action(window,"Exit");Require((string)Field(window,"managementPage")=="images"&&list.SelectedIndex==0,
+        "Back returns to the current artwork slot");
+    Action(window,"Exit");Action(window,"Exit");Require(!(bool)Field(window,"managementOpen"),"B closes popover");
+    Action(window,"Play");list.SelectedIndex=5;Action(window,"Play");await Task.Delay(100);Require(Field(window,"matchRequest") is not null,"Management's Fix Match tile opens the picker");Action(window,"Exit");
+    var pending=(Dictionary<(string Collection,string Game),(Game Entry,bool Add)>)Field(window,"pendingCollectionEdits");var collection=library.Collections.First(c=>c.Games.Any(g=>g.Key==game.Key));pending[(collection.Id,game.Key)]=(game,false);
+    var changed=(SteamLibrary)Invoke(window,"ApplyCollectionEdits",library)!;Require(!changed.Collections.First(c=>c.Id==collection.Id).Games.Any(g=>g.Key==game.Key),"Membership changes display immediately while Steam saves");Invoke(window,"ApplyCollectionEdits",changed);Require(pending.Count==0,"Steam becomes authoritative after saved change is observed");
+    var commands=typeof(Settings).Assembly.GetType("FakeSteam.Steam.SteamManagementCommands")!;File.WriteAllText(".build/management-commands.json",System.Text.Json.JsonSerializer.Serialize(new[]{commands.GetMethod("Collection")!.Invoke(null,new object[]{123U,"test\"collection",true}),commands.GetMethod("Collection")!.Invoke(null,new object[]{123U,"test\"collection",false}),commands.GetMethod("Artwork")!.Invoke(null,new object?[]{123U,"BASE64","png",0,null})}));
+    await CheckCartridgeOverride(window,game,library,root);
+    foreach(var (index,name) in new[]{(1,"Adventure"),(2,"XMB"),(3,"Blades"),(4,"Horizon")})
+    {
+     Invoke(window,"ApplyTheme",index);
+     if (index == 2)
+     {
+      Invoke(window,"CloseDetails");
+      var xmbBoxes=(CheckBox)Field(window,"XmbBoxesCheck");
+      xmbBoxes.IsChecked=true;
+      Invoke(window,"MoveXmbGame",1);
+      await window.Dispatcher.InvokeAsync(()=>{},DispatcherPriority.ContextIdle);
+      window.UpdateLayout();
+      var views=(Dictionary<int,FrameworkElement>)Field(Field(window,"XmbView"),"gameViews");
+      Require(views.Values.OfType<Border>().Any(frame => frame.Child is Grid grid &&
+          grid.Children.OfType<Viewport3D>().Any(view => view.Children.OfType<ModelVisual3D>()
+              .Select(model=>model.Content).OfType<Model3DGroup>().Any(model=>model.Transform is Transform3DGroup pose &&
+                  pose.Children.OfType<RotateTransform3D>().FirstOrDefault()?.Rotation is AxisAngleRotation3D yaw &&
+                  Math.Abs(yaw.Angle-20)<.1))),"XMB renders real cases with a 20-degree left-edge-forward yaw");
+      Require(views.Values.OfType<Border>().Count(frame=>frame.Child is Grid)==1 &&
+          views[(int)Field(window,"xmbGameIndex")] is Border { Child: Grid },
+          "Only the selected XMB game uses a 3D case");
+      Invoke(window,"MoveXmbGame",1);
+      Require(views.Values.OfType<Border>().Count(frame=>frame.Child is Grid)==1 &&
+          views[(int)Field(window,"xmbGameIndex")] is Border { Child: Grid },
+          "The 3D case follows XMB selection during animation");
+      await window.Dispatcher.InvokeAsync(()=>{},DispatcherPriority.ContextIdle);
+      Require(views.Values.OfType<Border>().Where(frame=>frame.Child is Grid).All(frame =>
+          ((Grid)frame.Child).RenderTransform is TransformGroup layout &&
+          layout.Children[0] is ScaleTransform sizing && sizing.ScaleY>1.5),
+          "XMB compensates for the 3D projection to fill the existing poster frame");
+      xmbBoxes.IsChecked=false;
+     }
+     window.GetType().GetField("toolGame",Flags)!.SetValue(window,game);
+     Invoke(window,"OpenGameDetails");
+     CheckActionPosition(name);
+     Action(window,"Settings");
+     Require((bool)Field(window,"settingsRailFocused"),name+" Settings opens on its category rail");
+     window.UpdateLayout();
+     var settingsPanel=(FrameworkElement)Field(window,"SettingsPanel");
+     var settingsWidth = index == 3
+         ? ((FrameworkElement)Field(Field(window,"BladesView"),"settingsHost")).ActualWidth : window.ActualWidth;
+     Require(Math.Abs(settingsPanel.ActualWidth-settingsWidth)<1 && settingsWidth>800,
+         name+" Settings fills its content width");
+     if (index == 3)
+     {
+         Require(((UIElement)Field(window,"SettingsBackdropScene")).IsHitTestVisible &&
+             ((UIElement)Field(window,"SettingsBackdropScene")).Effect is null,
+             "Inline Blades settings stays sharp and accepts pointer input");
+         Require(((FrameworkElement)Field(window,"SettingsHeading")).Visibility==Visibility.Collapsed &&
+             Math.Abs(Canvas.GetLeft((FrameworkElement)settingsPanel.Parent)-88)<1,
+             "Blades settings is inset from the blade edges and only its header has a title");
+     }
+     Action(window,"Down");
+     Require(((Border)Field(window,"ThemeSettingsRow")).Visibility==Visibility.Collapsed &&
+         ((Border)Field(window,"BladesGemRow")).Visibility==Visibility.Collapsed,
+         name+" Settings hides appearance controls in another category");
+     Action(window,"Exit");
+    }
+    Console.WriteLine("PASS details button checks");
+   }catch(Exception e){Console.Error.WriteLine(e);Environment.ExitCode=1;}
+   finally{window.GetType().GetField("ExitResident",Flags)!.SetValue(window,true);window.Close();}
+  })});app.Run(window);
+ }
+ static object Field(object o,string name)=>o.GetType().GetField(name,Flags)!.GetValue(o)!;
+ static async Task CheckMatchKeyboardAndCache(LauncherWindow window, Game game, string root)
+ {
+    window.GetType().GetField("toolGame", Flags)!.SetValue(window, game);
+    Invoke(window, "OpenGameDetails");
+    await (Task)Invoke(window, "OpenMatchPicker")!;
+    var search = (TextBox)Field(window, "MatchSearch");
+    Require(search.IsEnabled, "Fix Match opens its search field");
+    Exception? failure = null;
+    var timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(30) };
+    timer.Tick += (_, _) =>
+    {
+        var keyboard = window.OwnedWindows.OfType<Window>().FirstOrDefault(dialog => dialog.IsLoaded && dialog.Title == "Search LaunchBox titles");
+        if (keyboard is null) return;
+        timer.Stop();
+        try
+        {
+            Require(((UIElement)Field(keyboard, "keys")).Visibility == Visibility.Visible &&
+                ((string[])Field(keyboard, "keyNames")).Skip(10).Take(6).SequenceEqual(["q", "w", "e", "r", "t", "y"]),
+                "X opens the Fix Match QWERTY keyboard immediately");
+            var query = (TextBox)Field(keyboard, "Query");
+            query.Text = "zelda";
+            var keys = (string[])Field(keyboard, "keyNames");
+            Invoke(keyboard, "FocusKey", Array.IndexOf(keys, "Done"));
+            InvokeEnum(keyboard, "Navigate", "Play");
+        }
+        catch (Exception ex) { failure = ex; keyboard.Close(); }
+    };
+    timer.Start();
+    try { InvokeEnum(window, "NavigateMatchPicker", "X"); }
+    finally { timer.Stop(); }
+    if (failure is not null) throw failure;
+    Require(search.Text == "zelda", "Done applies the typed Fix Match query and returns to the results");
+    Invoke(window, "CloseMatchPicker", false);
+    Invoke(window, "CloseDetails");
+
+    var media = Field(window, "gameMedia");
+    var mediaType = media.GetType();
+    var enabled = mediaType.GetProperty("TrailerCacheEnabled", Flags)!;
+    if (!(bool)enabled.GetValue(media)!) Invoke(window, "ToggleTrailerCache");
+    Invoke(window, "ToggleTrailerCache");
+    Require(!(bool)enabled.GetValue(media)! && ((CheckBox)Field(window, "TrailerCacheButton")).IsChecked == false,
+        "The Trailer Cache settings toggle switches caching off");
+    var source = new Uri("https://example.invalid/trailer.mp4");
+    var item = Activator.CreateInstance(mediaType.Assembly.GetType("FakeSteam.Presentation.MediaItem")!,
+        ["Fixture trailer", source, null, true, null, false])!;
+    var playable = mediaType.GetMethod("Playable")!;
+    async Task<Uri?> Playable(bool background) =>
+        await (Task<Uri?>)playable.Invoke(media, [item, CancellationToken.None, background])!;
+    Require(await Playable(false) == source && await Playable(true) is null,
+        "With caching off, a direct MP4 streams and background downloads do not start");
+    using var stored = System.Text.Json.JsonDocument.Parse(File.ReadAllText(Path.Combine(root, "media-policy.json")));
+    Require(!stored.RootElement.GetProperty("CacheEnabled").GetBoolean(), "The cache preference is saved");
+    Invoke(window, "ToggleTrailerCache");
+ }
+
+ static async Task CheckCartridgeOverride(LauncherWindow window, Game game, SteamLibrary library, string root)
+ {
+    var list = (ListBox)Field(window,"ManagementItems");
+    var otherKey="fixture:another-game";
+    var choices=Path.Combine(root,"cartridge-templates.json");
+    File.WriteAllText(choices,System.Text.Json.JsonSerializer.Serialize(new Dictionary<string,string>{{otherKey,"gba"}}));
+    async Task PickCartridge(string label, bool save)
+    {
+      Invoke(window,"OpenManagement","root");list.SelectedIndex=4;
+      Exception? pickerError=null;
+      var timer=new DispatcherTimer{Interval=TimeSpan.FromMilliseconds(50)};
+      timer.Tick+=(_,_)=>{
+        var picker=window.OwnedWindows.OfType<Window>().FirstOrDefault(candidate=>candidate.IsLoaded&&candidate.Title.StartsWith("Set cartridge / disc"));
+        if(picker is null)return;
+        timer.Stop();
+        try {
+          var rows=(ListBox)Field(picker,"Rows");
+          rows.SelectedItem=rows.Items.Cast<string>().Single(item=>item.StartsWith(label,StringComparison.Ordinal));
+          Require(((Image)Field(picker,"Preview")).Source is not null,"Selected cartridge has a shell preview");
+          InvokeEnum(picker,"Navigate",save?"Play":"Exit");
+        } catch(Exception ex){pickerError=ex;picker.Close();}
+      };
+      timer.Start();
+      try { await (Task)Invoke(window,"ChooseManagement")!; }
+      finally { timer.Stop(); }
+      if(pickerError is not null)throw pickerError;
+    }
+    Dictionary<string,string> SavedChoices()=>System.Text.Json.JsonSerializer.Deserialize<Dictionary<string,string>>(File.ReadAllText(choices))!;
+    string? CurrentTemplate()=> (string?)Invoke(Field(window,"theme"),"CartridgeOverride",game);
+    var libraryField = window.GetType().GetField("library", Flags)!;
+    var windowTheme = Field(window,"theme");
+    var switchLibrary = library with
+    {
+        Recent = [game, .. library.Recent.Where(item => item.Key != game.Key)],
+        Collections = [new SteamCollection("switch-fixture", "Switch", [game])]
+    };
+    libraryField.SetValue(window, switchLibrary);
+    Invoke(window,"ResetRecent",game.Key);
+    Viewport3D FeaturedCartridge()
+    {
+        var visual = Field(Field(window,"Cases"),"featured");
+        var element = (FrameworkElement)visual.GetType().GetProperty("Element")!.GetValue(visual)!;
+        return Descendants(element).OfType<Viewport3D>().First();
+    }
+    var switchCartridge = FeaturedCartridge();
+    await PickCartridge("Nintendo 64 · Gold",false);
+    Require(!SavedChoices().ContainsKey(game.Key),"Cancelling the cartridge picker keeps the current assignment");
+    await PickCartridge("NES",true);
+    Require(SavedChoices()[game.Key]=="nes"&&CurrentTemplate()=="nes"&&ReferenceEquals(Field(window,"theme"),windowTheme),
+        "Choosing the NES cartridge persists and applies the override to the current theme");
+    Invoke(window,"CloseDetails");
+    Invoke(window,"Render",false);
+    var nesCartridge = FeaturedCartridge();
+    Require(!ReferenceEquals(switchCartridge,nesCartridge)&&Math.Abs(nesCartridge.Height/nesCartridge.Width-780d/920)<.001,
+        "Returning from details replaces the Switch cartridge on the home screen with the NES cartridge");
+    window.GetType().GetField("toolGame",Flags)!.SetValue(window,game);
+    Invoke(window,"OpenGameDetails");
+    await PickCartridge("Automatic",true);
+    Require(!SavedChoices().ContainsKey(game.Key)&&CurrentTemplate() is null&&SavedChoices()[otherKey]=="gba","Automatic clears this game’s override and preserves other choices");
+    Invoke(window,"CloseDetails");
+    Invoke(window,"Render",false);
+    var automaticCartridge = FeaturedCartridge();
+    Require(Math.Abs(automaticCartridge.Height/automaticCartridge.Width-switchCartridge.Height/switchCartridge.Width)<.001,
+        "Automatic restores the Switch cartridge on the home screen");
+    libraryField.SetValue(window, library);
+    Invoke(window,"ResetRecent",game.Key);
+ }
+
+ static async Task CheckStandardAppearance(LauncherWindow window,Game game,string root)
+ {
+  var type=typeof(LauncherWindow);
+  var boxes=(CheckBox)Field(window,"StandardBoxesCheck");
+  var angles=(CheckBox)Field(window,"StandardAnglesCheck");
+  var selector=(CheckBox)Field(window,"StandardSelectorCheck");
+  var xmbBoxes=(CheckBox)Field(window,"XmbBoxesCheck");
+  Require(xmbBoxes.IsChecked==false,"XMB 3D boxes default to off");
+  var selectorRow=(Border)Field(window,"StandardSelectorRow");
+  Require(boxes.IsChecked==true&&angles.IsChecked==true&&selector.IsChecked==false,
+      "Existing settings default to boxes and angles on, selector off");
+
+  var recentIndex=type.GetField("recentIndex",Flags)!;
+  recentIndex.SetValue(window,1);
+  Invoke(window,"Render",false);
+  var row=Field(window,"Cases");
+  var coverRow=(FrameworkElement)row;
+  var titleHeight=((FrameworkElement)Field(window,"HomeTitleBlock")).ActualHeight;
+  var caseType=typeof(LauncherWindow).Assembly.GetType("FakeSteam.Presentation.GameCase")!;
+  var spinePixels = BitmapSource.Create(120, 300, 96, 96, PixelFormats.Bgr32, null, new byte[120*300*4], 120*4);
+  var spineBrush = (DrawingBrush)caseType.GetMethod("SpineTexture",BindingFlags.Static|BindingFlags.NonPublic)!
+      .Invoke(null,["Spine test",spinePixels,.15,0,false])!;
+  var print = ((DrawingGroup)spineBrush.Drawing).Children.OfType<ImageDrawing>().Single();
+  Require(print.Rect == spineBrush.Drawing.Bounds && print.Rect.Top == 0 && print.Rect.Bottom == 1200,
+      "Full spine art meets both case edges even when the source ratio differs");
+  Model3DGroup CaseMaterial(string platform, bool pokemon, BitmapSource? cover = null)
+  {
+   var visual=caseType.GetMethod("Create")!.Invoke(null,["Case test",cover ?? spinePixels,null,.22,false,0,false,false,platform,null,pokemon,null,null,false,default(SpineAlignment),false,0,false])!;
+   var frame=(Grid)visual.GetType().GetProperty("Element")!.GetValue(visual)!;
+   var view=frame.Children.OfType<Viewport3D>().Single();
+   return view.Children.OfType<ModelVisual3D>().Select(model=>model.Content).OfType<Model3DGroup>()
+       .SelectMany(group=>group.Children.OfType<Model3DGroup>()).First();
+  }
+  DiffuseMaterial Diffuse(GeometryModel3D face) => ((MaterialGroup)face.Material).Children.OfType<DiffuseMaterial>().First();
+  bool Bevel(GeometryModel3D face) => ((MeshGeometry3D)face.Geometry).Positions.Any(p=>p.Z==0) &&
+      ((MeshGeometry3D)face.Geometry).Positions.Any(p=>p.Z<0);
+  foreach(var (platform,color) in new[]{("switch",Colors.White),("ps5",Color.FromRgb(2,114,224))})
+  {
+   var faces=CaseMaterial(platform,false).Children.OfType<GeometryModel3D>().Where(Bevel).ToArray();
+   Require(faces.Any(face=>Diffuse(face).Brush is SolidColorBrush shell && shell.Color==color) &&
+       faces.Any(face=>Diffuse(face).Brush is DrawingBrush) &&
+       faces.All(face=>((MeshGeometry3D)face.Geometry).Positions.Min(point=>point.Z)>-.005),"Case bevels use shell color and cover art on the left for "+platform);
+  }
+  var switchFaces=CaseMaterial("switch",false).Children.OfType<GeometryModel3D>().ToArray();
+  var chamfer=(MeshGeometry3D)switchFaces.Single(face=>Bevel(face)&&Diffuse(face).Brush is DrawingBrush).Geometry;
+  var uv=chamfer.TextureCoordinates;
+  Require(uv.Any(point=>point.X==0) && uv.Any(point=>point.X==1) &&
+      chamfer.Positions.Any(point=>point.Z==0) &&
+      chamfer.Positions.Any(point=>point.Z<0 && point.Z>-.01),
+      "One continuous printed mesh wraps the front and both rounded edges");
+  var printTop = chamfer.Positions.Where(point=>point.Z==0).Max(point=>point.Y);
+  Require(chamfer.Positions.Zip(uv).All(vertex=>
+      Math.Abs(vertex.Second.Y - (printTop - vertex.First.Y) / (2 * printTop)) < 1e-9),
+      "Artwork rows stay at the same height across the flat cover and rounded edges");
+  Require(chamfer.Positions.Where(point=>point.X<0).Min(point=>point.Z) > -.005 &&
+      chamfer.Positions.Where(point=>point.X>0).Min(point=>point.Z) > -.005,
+      "Both printed edges use a slight roundover");
+  Require(!CaseMaterial("switch",true).Children.OfType<GeometryModel3D>().Any(face =>
+      ((MeshGeometry3D)face.Geometry).Positions.Any(p=>p.Z==0) &&
+      ((MeshGeometry3D)face.Geometry).Positions.Any(p=>p.Z<0&&p.Z>-.22)),
+      "Pokemon collection cases use straight cardboard edges");
+  var splitPoster = BitmapSource.Create(4, 5, 96, 96, PixelFormats.Bgr32, null,
+      Enumerable.Repeat(new byte[] { 255, 0, 0, 255, 255, 0, 0, 255, 0, 128, 0, 255, 0, 128, 0, 255 }, 5).SelectMany(row=>row).ToArray(), 16);
+  var pokemonSides = CaseMaterial("switch", true, splitPoster).Children.OfType<GeometryModel3D>().Take(2)
+      .Select(face => ((SolidColorBrush)((GeometryDrawing)((DrawingGroup)((DrawingBrush)Diffuse(face).Brush)
+          .Drawing).Children[0]).Brush).Color).ToArray();
+  Require(pokemonSides.SequenceEqual(new[] { Colors.Blue, Colors.Green }),
+      "Pokemon collection spines take their colors from the corresponding poster edges");
+  double OutlineHeight(string method) => (double)caseType.GetMethod(method)!.Invoke(null,[.71,1d,1.28,.738])!;
+  var formerLimit=(window.ActualHeight-72-window.ActualHeight*.20-titleHeight-24)/
+      (OutlineHeight("LowestOutlineBottom")-OutlineHeight("HighestOutlineTop"));
+  var homeHeight=((FrameworkElement)Field(window,"HomeScroll")).ActualHeight;
+  var header=(RowDefinition)Field(window,"HomeHeaderRow");
+  var formerDesired=Math.Clamp((homeHeight-(header.Height.Value==0?135:0))*.98,130,900);
+  Require(coverRow.Height>Math.Min(formerDesired,formerLimit),"Standard uses more vertical space for its game covers");
+  window.UpdateLayout();
+  Invoke(window,"PositionHomeTitle");
+  var titleHost=(FrameworkElement)Field(window,"HomeTitleHost");
+  var titleGlass=(FrameworkElement)Field(window,"HomeTitleGlass");
+  var selectedBounds=(Rect)row.GetType().GetMethod("SelectionBounds")!.Invoke(row,[1,titleHost])!;
+  var titleBottom=titleGlass.TranslatePoint(new Point(0,titleGlass.ActualHeight),titleHost).Y;
+  Require(!selectedBounds.IsEmpty && titleBottom+20 <= selectedBounds.Top,
+      "Standard title glass clears the selected cover on the recent shelf");
+  Grid Cover(int index)=>(Grid)Invoke(row,"ArtworkElement",index)!;
+  Model3DGroup Model(Grid cover)=>cover.Children.OfType<Viewport3D>().Single().Children.OfType<ModelVisual3D>()
+      .Select(visual=>visual.Content).OfType<Model3DGroup>().First(model=>model.Transform is Transform3DGroup);
+  double Yaw(Grid cover)=>((AxisAngleRotation3D)((RotateTransform3D)((Transform3DGroup)Model(cover).Transform)
+      .Children[0]).Rotation).Angle;
+  double Outline(Grid cover)=>cover.Children.OfType<System.Windows.Shapes.Path>().Single().Stroke.Opacity;
+  Require(Math.Abs(Yaw(Cover(2)))>20&&Outline(Cover(1))==0,"Standard covers angle while the selector is hidden by default");
+
+  Action(window,"Settings");
+  Require((bool)Field(window,"settingsRailFocused"),"Settings opens on the category rail");
+  Action(window,"Down");
+  Require((int)Field(window,"settingsCategory")==1,"Down selects the next settings category");
+  for(var category=1;category<4;category++) Action(window,"Down");
+  Action(window,"Play");Action(window,"Down");
+  Require(Field(window,"settingsRow").ToString()=="ScanSpines" &&
+      ((FrameworkElement)Field(window,"ScanSpinesRow")).Visibility==Visibility.Visible,
+      "Controller reaches the missing left spine scan directly in Library settings ("+Field(window,"settingsRow")+")");
+  Action(window,"Exit");
+  for(var category=4;category>0;category--) Action(window,"Up");
+  Action(window,"Play");
+  Require(!(bool)Field(window,"settingsRailFocused"),"A opens the selected settings category");
+  Action(window,"Down");Action(window,"Play");
+  Require(angles.IsChecked==false&&boxes.IsChecked==false&&!boxes.IsEnabled,
+      "Turning off angles automatically disables 3D boxes");
+  var flatVisual=Invoke(window,"Box",game)!;
+  var flat=Model((Grid)flatVisual.GetType().GetProperty("Element")!.GetValue(flatVisual)!);
+  var surfaces=flat.Children.OfType<Model3DGroup>().Single().Children.OfType<GeometryModel3D>().ToArray();
+  Require(surfaces.Length==1&&surfaces.All(surface=>((MeshGeometry3D)surface.Geometry).Positions.All(vertex=>vertex.Z==0)),
+      "With boxes off the cover has a front face and no side or back mesh");
+  Action(window,"Down");
+  Action(window,"Down");
+  Require(angles.IsChecked==false&&selectorRow.BorderBrush==Brushes.White,
+      "Turning off angles keeps the Settings selection visible with the shelf selector off");
+  Action(window,"Play");
+  var stepMethod=row.GetType().GetMethod("TileStep",Flags)!;
+  double Step() => (double)stepMethod.Invoke(row,[300d])!;
+  var originalStep=Step();
+  Action(window,"Down");Action(window,"Next");
+  var spacing=(Slider)Field(window,"CoverSpacingSlider");
+  Require(spacing.Value==105 && Step()>originalStep,"Controller increases the flat cover gap");
+  Invoke(window,"SaveEffectStrength");
+  using var json=System.Text.Json.JsonDocument.Parse(File.ReadAllText(Path.Combine(root,"effect-strength.json")));
+  Require(!json.RootElement.GetProperty("StandardBoxes").GetBoolean()&&!json.RootElement.GetProperty("StandardAngles").GetBoolean()&&
+      json.RootElement.GetProperty("StandardSelector").GetBoolean() &&
+      json.RootElement.GetProperty("CoverSpacing").GetDouble()==105,"Standard appearance and spacing are saved");
+  Action(window,"Exit");Action(window,"Exit");
+  Invoke(window,"Render",false);
+  await Task.Delay(750);
+  Require(Outline(Cover(1))==1&&Yaw(Cover(2))==0,"Head-on covers and the visible selector work independently");
+  bool Separated(object shelf)
+  {
+   var coverBounds=shelf.GetType().GetMethod("CoverBounds")!;
+   var count=(int)Field(shelf,"count");
+   var previous=Rect.Empty;
+   var measured=0;
+   for(var index=0;index<count;index++)
+   {
+    var bounds=(Rect)coverBounds.Invoke(shelf,[index,shelf])!;
+    if(bounds.IsEmpty)continue;
+    if(!previous.IsEmpty&&previous.Right>bounds.Left+.5)return false;
+    previous=bounds;
+    measured++;
+   }
+   return measured>1;
+  }
+  Require(Separated(row),"Head-on covers leave a gap with the selected cover enlarged");
+  spacing.Value=0;
+  await Task.Delay(350);
+  var boundsMethod=row.GetType().GetMethod("CoverBounds")!;
+  var visibleCovers=Enumerable.Range(1,(int)Field(row,"count")-1)
+      .Select(index=>(Rect)boundsMethod.Invoke(row,[index,row])!).Where(bounds=>!bounds.IsEmpty).ToArray();
+  Require(visibleCovers.Length>1 && visibleCovers.Zip(visibleCovers.Skip(1))
+      .All(pair=>Math.Abs(pair.First.Right-pair.Second.Left)<1),"Zero spacing brings adjacent head-on covers edge to edge");
+  spacing.Value=105;
+  await Task.Delay(350);
+  for(var step=0;step<4;step++)
+  {
+   Action(window,"Next");
+   await Task.Delay(50);
+   Require(Separated(row),"Head-on covers keep their gap while scrolling");
+  }
+  Action(window,"Down");
+  await Task.Delay(750);
+  Require(Separated(Field(window,"CollectionsRow")),"Head-on collection covers leave a gap");
+  Action(window,"Exit");
+  boxes.IsChecked=true;
+  angles.IsChecked=true;
+  selector.IsChecked=false;
+ }
+ static async Task CheckTrailerGallery(LauncherWindow window,string root)
+ {
+  var type=typeof(LauncherWindow);
+  var galleryField=type.GetField("gallery",Flags)!;
+  var indexField=type.GetField("galleryIndex",Flags)!;
+  var aspectField=type.GetField("galleryTrailerAspect",Flags)!;
+  var originalGallery=galleryField.GetValue(window);
+  var originalIndex=indexField.GetValue(window);
+  var strip=(Panel)Field(window,"MediaStrip");
+  var originalTiles=strip.Children.Cast<UIElement>().ToArray();
+  var itemType=type.Assembly.GetType("FakeSteam.Presentation.MediaItem")!;
+  var originalItems=((System.Collections.IEnumerable)originalGallery!).Cast<object>().ToArray();
+  var missing=new Uri(Path.Combine(root,"unavailable-image.jpg"));
+  var fixtures=Array.CreateInstance(itemType,3);
+  fixtures.SetValue(originalItems[0],0);
+  fixtures.SetValue(Activator.CreateInstance(itemType,Flags|BindingFlags.Public,null,["Missing screenshot",missing,missing,false,null,false],null),1);
+  fixtures.SetValue(Activator.CreateInstance(itemType,Flags|BindingFlags.Public,null,["Fixture trailer",missing,missing,true,null,false],null),2);
+  var frame=(FrameworkElement)Field(window,"GalleryFrame");
+  var slot=(FrameworkElement)Field(window,"GallerySlot");
+  var stage=(FrameworkElement)Field(window,"GalleryStage");
+  try
+  {
+   galleryField.SetValue(window,fixtures);
+   strip.Children.Clear();
+   for(var i=0;i<fixtures.Length;i++)Invoke(window,"AddThumbnail",i);
+   var trailer=(Button)strip.Children[2];
+   for(var attempt=0;attempt<100&&trailer.Content is not TextBlock;attempt++)await Task.Delay(20);
+   Require(trailer.Content is TextBlock{Text:"Play trailer"}&&strip.Children[1].Visibility==Visibility.Collapsed,
+      "Failed artwork leaves no broken thumbnail and the trailer remains selectable");
+   Require((int)Invoke(window,"AdjacentGalleryIndex",0,1)! == 2,"Gallery navigation skips the missing screenshot");
+   indexField.SetValue(window,2);
+   aspectField.SetValue(window,4.0/3);
+   Invoke(window,"SizeMediaViewer",false);
+   window.UpdateLayout();
+   Require(Math.Abs(frame.ActualWidth-frame.ActualHeight*4/3)<2&&frame.ActualWidth<slot.ActualWidth,
+      "An inline 4:3 trailer fits its frame");
+   // Change the layout mode directly so this fixture does not try to play the unavailable file.
+   type.GetField("mediaExpanded",Flags)!.SetValue(window,true);
+   var expanded=(FrameworkElement)Field(window,"ExpandedMediaControls");
+   expanded.Visibility=Visibility.Visible;
+   Invoke(window,"SizeMediaViewer",false);
+   window.UpdateLayout();
+   Require(Math.Abs(stage.ActualWidth-stage.ActualHeight*4/3)<2&&stage.ActualWidth<frame.ActualWidth,
+      "An expanded 4:3 trailer fits its frame without squeezing the controls");
+  }
+  finally
+  {
+   galleryField.SetValue(window,originalGallery);
+   indexField.SetValue(window,originalIndex);
+   aspectField.SetValue(window,null);
+   strip.Children.Clear();
+   foreach(var tile in originalTiles)strip.Children.Add(tile);
+   Invoke(window,"SetMediaExpanded",false,false);
+  }
+ }
+ static async Task CheckBadgeRelease(LauncherWindow window,bool restart)
+ {
+  var library=(SteamLibrary)Field(window,"library");
+  var choices=new[]{
+   ("shortcut:11951939668838187008",new[]{"rumble pack","multiplayer"},new[]{"Rumble Pak","Multiplayer"}),
+   ("shortcut:9875381594640875520",new[]{"expansion pack","1 player"},new[]{"Expansion Pak Required","1 Player"})
+  };
+  var details=(FrameworkElement)Field(window,"DetailsPanel");
+  var poster=(Image)Field(window,"DetailPoster");
+  var manage=(ListBox)Field(window,"ManagementItems");
+  var liveAssets=(ThemeAssets)Field(window,"theme");
+  var settings=(Settings)Field(window,"settings");
+  foreach(var (key,ids,labels) in choices)
+  {
+   var baked=key==choices[1].Item1;
+   var assets=liveAssets;
+   var game=library.Collections.SelectMany(collection=>collection.Games).FirstOrDefault(game=>game.Key==key);
+   if(baked)
+   {
+    // Use the saved reference poster even if its matching Steam shortcut has been replaced.
+    game=new Game(key,"The Legend of Zelda: Majora's Mask",9875381594640875520,2299291453,true);
+    var original=Path.GetFullPath("library-data/steam-artwork/custom/210639073");
+    var grid=Path.Combine(settings.BaseDirectory,"steam-artwork","custom","badge-fixture");
+    Directory.CreateDirectory(grid);
+    foreach(var image in Directory.EnumerateFiles(original,"2299291453*.png"))
+     File.Copy(image,Path.Combine(grid,Path.GetFileName(image)),true);
+    var n64=new SteamCollection("badge-fixture-n64","Nintendo 64",[game]);
+    assets=new ThemeAssets(settings,library with{UserDirectory=null,Collections=[n64]},
+     new LauncherLog(Path.Combine(settings.BaseDirectory,"test.log")));
+    typeof(ThemeAssets).GetField("CoverOverlaysEnabled",Flags)!.SetValue(assets,true);
+   }
+   if(game is null)throw new InvalidOperationException("Could not find the Racer shortcut in the Steam library.");
+   window.GetType().GetField("theme",Flags)!.SetValue(window,assets);
+   Invoke(window,"CloseDetails");
+   window.GetType().GetField("toolGame",Flags)!.SetValue(window,game);
+   Invoke(window,"OpenGameDetails");
+   await window.Dispatcher.InvokeAsync(()=>{},DispatcherPriority.ContextIdle);
+   Require(details.IsVisible&&poster.Source is not null,game.Name+" opens with its poster in the fullscreen launcher");
+   string[]? Saved()=>(string[]?)Invoke(assets,"N64BadgeOverride",game);
+   if(restart)
+   {
+    Require(Saved()?.SequenceEqual(ids)==true,game.Name+" retains the badge order after restarting the launcher");
+    continue;
+   }
+   var raw=assets.SteamArt(game,SteamArtworkSlot.Poster);
+   if(baked)Require((string?)Invoke(assets,"CoverArt",game)==raw,"Majora's Mask starts with its baked artwork");
+
+   await Edit(labels.Reverse().ToArray(),save:true);
+   Require(Saved()?.SequenceEqual(ids.Reverse())==true,game.Name+" saves a custom badge order");
+   await Edit(labels,save:false);
+   Require(Saved()?.SequenceEqual(ids.Reverse())==true,game.Name+" discards an unsaved reorder");
+   await Edit(null,save:true);
+   Require(Saved() is null,game.Name+" restores automatic badges");
+   if(baked)Require((string?)Invoke(assets,"CoverArt",game)==raw,"Automatic mode restores the baked Majora's Mask cover");
+   await Edit(labels,save:true);
+   Require(Saved()?.SequenceEqual(ids)==true,game.Name+" saves the reordered badges");
+
+   async Task Edit(string[]? orderedLabels,bool save)
+   {
+    Invoke(window,"OpenManagement","root");
+    manage.SelectedItem=manage.Items.Cast<object>().Single(item=>
+       (string?)item.GetType().GetProperty("Label")!.GetValue(item)=="Set N64 cover badges");
+    Exception? error=null;
+    var deadline=DateTime.UtcNow.AddSeconds(6);
+    var timer=new DispatcherTimer{Interval=TimeSpan.FromMilliseconds(35)};
+    timer.Tick+=(_,_)=>{
+     var sheet=window.OwnedWindows.OfType<Window>().FirstOrDefault(candidate=>candidate.Title=="N64 cover badges"&&candidate.IsLoaded);
+     if(sheet is null)return;
+     var preview=(Image)((Border)Field(sheet,"PreviewHost")).Child;
+     if(preview.Source is null&&DateTime.UtcNow<deadline)return;
+     timer.Stop();
+     try
+     {
+      Require(preview.Source is BitmapSource,"Badge bar loads for "+game.Name);
+      var rows=(ListBox)Field(sheet,"Rows");
+      if(orderedLabels is null)
+      {
+       rows.SelectedItem="Use automatic badges";
+       InvokeEnum(sheet,"Navigate","Play");
+      }
+      else
+      {
+       foreach(var label in rows.Items.OfType<CheckBox>().Select(toggle=>(string)toggle.Content).ToArray())
+       {
+        var toggle=rows.Items.OfType<CheckBox>().Single(toggle=>(string)toggle.Content==label);
+        if((toggle.IsChecked==true)==orderedLabels.Contains(label))continue;
+        rows.SelectedItem=toggle;
+        InvokeEnum(sheet,"Navigate","Play");
+       }
+       rows.SelectedItem=rows.Items.OfType<CheckBox>().Single(toggle=>(string)toggle.Content==orderedLabels[0]);
+       if(rows.Items.OfType<CheckBox>().First(toggle=>toggle.IsChecked==true)!=rows.SelectedItem)
+        InvokeEnum(sheet,"Navigate","AddTrailer");
+      }
+      if(save)rows.SelectedItem="Save badges";
+      InvokeEnum(sheet,"Navigate",save?"Play":"Exit");
+     }
+     catch(Exception ex){error=ex;sheet.Close();}
+    };
+    timer.Start();
+    try{await ((Task)Invoke(window,"ChooseManagement")!).WaitAsync(TimeSpan.FromSeconds(15));}
+    finally{timer.Stop();}
+    if(error is not null)throw error;
+    await window.Dispatcher.InvokeAsync(()=>{},DispatcherPriority.ContextIdle);
+    Require(window.IsVisible&&details.IsVisible&&((Game)Field(window,"detailGame")).Key==key&&poster.Source is not null,
+       (save?"Save":"Back")+" returns to the visible details page for "+game.Name);
+   }
+  }
+ }
+ static object? Invoke(object o,string name,params object[] args)=>o.GetType().GetMethod(name,Flags|BindingFlags.DeclaredOnly)!.Invoke(o,args);
+ static void Action(object o,string action)=>InvokeEnum(o,"Execute",action);
+ static void InvokeEnum(object o,string method,string value){var m=o.GetType().GetMethod(method,Flags)!;m.Invoke(o,new[]{Enum.Parse(m.GetParameters()[0].ParameterType,value)});}
+ static void Require(bool condition,string message){if(!condition)throw new Exception(message);Console.WriteLine("PASS "+message);}
+ static IEnumerable<DependencyObject> Descendants(DependencyObject node)
+ {
+  for(int i=0;i<VisualTreeHelper.GetChildrenCount(node);i++)
+  {
+   var child=VisualTreeHelper.GetChild(node,i);
+   yield return child;
+   foreach(var descendant in Descendants(child))yield return descendant;
+  }
+ }
+ static async Task CheckCoverMotion(LauncherWindow window,string root)
+ {
+  var layer=(Canvas)Field(window,"DetailCoverTransition");
+  var host=(Grid)Field(window,"DetailCaseHost");
+  var poster=(Image)Field(window,"DetailPoster");
+  var angles=(CheckBox)Field(window,"StandardAnglesCheck");
+  var standardBoxes=(CheckBox)Field(window,"StandardBoxesCheck");
+  var xmbBoxes=(CheckBox)Field(window,"XmbBoxesCheck");
+  var motion=typeof(LauncherWindow).Assembly.GetType("FakeSteam.Presentation.CarouselMotion")!;
+  Require((bool)motion.GetProperty("Enabled")!.GetValue(null)!,"Windows animations are enabled for this transition check");
+  (double Yaw,double Pitch) Rotation()
+  {
+   var viewport=Descendants(host).OfType<Viewport3D>().Single();
+   var body=(Model3DGroup)((ModelVisual3D)viewport.Children[1]).Content;
+   var rotations=((Transform3DGroup)body.Transform).Children.Cast<RotateTransform3D>().Select(rotate=>((AxisAngleRotation3D)rotate.Rotation).Angle).ToArray();
+   return (rotations[0],rotations[1]);
+  }
+  void VerifyFit()
+  {
+   window.UpdateLayout();
+   var model=Field(window,"detailCase");
+   var measure=(Delegate)model.GetType().GetProperty("CoverBounds")!.GetValue(model)!;
+   var bounds=(Rect)measure.DynamicInvoke(host,false)!;
+   Require(Math.Abs(bounds.Height-poster.ActualHeight)<3,"The angled cover fills the details slot after its overlay is removed");
+  }
+  double HomeMediaYaw(bool xmb)
+  {
+   var row=Field(window,xmb?"XmbView":"Cases");
+   var entry=Invoke(row,"ArtworkElement",0) as FrameworkElement;
+   var view=Descendants(entry!).OfType<Viewport3D>().Last(view=>view.IsVisible);
+   var model=view.Children.OfType<ModelVisual3D>().Last();
+   return ((AxisAngleRotation3D)((RotateTransform3D)((Transform3DGroup)model.Transform).Children.Last()).Rotation).Angle;
+  }
+  static bool Painted(Image image)
+  {
+   var bitmap=(BitmapSource)image.Source;
+   var stride=bitmap.PixelWidth*4;
+   var data=new byte[stride*bitmap.PixelHeight];
+   bitmap.CopyPixels(data,stride,0);
+   return Enumerable.Range(0,data.Length/4).Count(pixel=>data[4*pixel+3]>100)>data.Length/80;
+  }
+  async Task VerifyTransfer(string name)
+  {
+   Require(layer.IsVisible,name+" starts a cover transfer");
+   var moving=(Grid)layer.Children[0];
+   var frames=moving.Children.OfType<Image>().ToArray();
+   Require(Painted(frames[0]),name+" captures the departing cover");
+   Require(Painted(frames[1]),name+" captures the arriving cover");
+   var position=(TranslateTransform)((TransformGroup)moving.RenderTransform).Children[1];
+   var from=new Point(position.X,position.Y);
+   await Task.Delay(175);
+   Require(layer.IsVisible&&(new Point(position.X,position.Y)-from).Length>10,name+" moves continuously between slots");
+   if(name is "standard-enter" or "xmb-enter")Shot(window,Path.Combine(root,name+".png"));
+   for(var attempt=0;attempt<25&&layer.IsVisible;attempt++)await Task.Delay(30);
+   Require(!layer.IsVisible&&layer.Children.Count==0,name+" finishes and releases its overlay");
+  }
+  foreach(var (index,label) in new[]{(0,"standard"),(2,"xmb")})
+  {
+   Invoke(window,"ApplyTheme",index);
+   Invoke(window,"ResetToHome");
+   angles.IsChecked=true;
+   standardBoxes.IsChecked=index==0;
+   xmbBoxes.IsChecked=false;
+   var move=index==0?"StepHorizontal":"MoveXmbGame";
+   window.UpdateLayout();
+   Require(Math.Abs(HomeMediaYaw(index==2)-20)<.01,label+" gives selected physical media the 20-degree pose");
+   Invoke(window,move,1);
+   window.UpdateLayout();
+   await Task.Delay(460);
+   Require(Math.Abs(HomeMediaYaw(index==2))<.01,label+" straightens physical media when another game is selected");
+   if(index==2)
+   {
+    Invoke(window,move,-1);
+    window.UpdateLayout();
+    await Task.Delay(460);
+   }
+   Invoke(window,"OpenGameDetails");
+   await VerifyTransfer(label+"-enter");
+   Require(host.IsVisible&&poster.Visibility==Visibility.Hidden&&Rotation()==(20,0),label+" details settles at 20 degrees left-edge-forward");
+   VerifyFit();
+   Shot(window,Path.Combine(root,label+"-settled.png"));
+   Action(window,"Exit");
+   await VerifyTransfer(label+"-return");
+   Require(!(bool)Field(window,"detailsOpen"),label+" returns to the same home view");
+  }
+  xmbBoxes.IsChecked=true;
+  Invoke(window,"MoveXmbGame",1);
+  window.UpdateLayout();
+  await window.Dispatcher.InvokeAsync(()=>{},DispatcherPriority.ContextIdle);
+  Invoke(window,"OpenGameDetails");
+  await VerifyTransfer("xmb-box-enter");
+  Require(Rotation()==(20,0),"XMB 3D box settles at the same angle");
+  VerifyFit();
+  Shot(window,Path.Combine(root,"xmb-box-settled.png"));
+  Invoke(window,"ShowLaunchPoster",(Game)Field(window,"detailGame"));
+  Invoke(window,"CaptureLaunchArtwork");
+  var launchPoster=(Grid)Field(window,"LaunchPosterHost");
+  Require(launchPoster.Children.OfType<Image>().Any(Painted)&&host.Opacity==0,"Game launch captures and hides the angled detail box");
+  Invoke(window,"ClearLaunchPresentation");
+  Require(host.Opacity==1,"Cancelling launch restores the angled detail box");
+  Action(window,"Exit");
+  await VerifyTransfer("xmb-box-return");
+  xmbBoxes.IsChecked=false;
+  angles.IsChecked=false;
+  Invoke(window,"MoveXmbGame",-1);
+  window.UpdateLayout();
+  await window.Dispatcher.InvokeAsync(()=>{},DispatcherPriority.ContextIdle);
+  Require(Math.Abs(HomeMediaYaw(true))<.01,"The selected XMB disc or cartridge stays straight with angled covers disabled");
+  Invoke(window,"OpenGameDetails");
+  await VerifyTransfer("flat-enter");
+  Require(!host.IsVisible&&poster.IsVisible,"Turning off angled covers restores the flat details image");
+  Action(window,"Exit");
+  await VerifyTransfer("flat-return");
+ }
+ static void Shot(FrameworkElement view,string path){view.UpdateLayout();var image=new RenderTargetBitmap((int)view.ActualWidth,(int)view.ActualHeight,96,96,PixelFormats.Pbgra32);image.Render(view);var png=new PngBitmapEncoder();png.Frames.Add(BitmapFrame.Create(image));using var file=File.Create(path);png.Save(file);}
+}
+

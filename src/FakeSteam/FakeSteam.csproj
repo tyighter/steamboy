@@ -1,0 +1,74 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <AssemblyName>SteamBoy</AssemblyName>
+    <RootNamespace>FakeSteam</RootNamespace>
+    <AssemblyTitle>SteamBoy</AssemblyTitle>
+    <Company>SteamBoy</Company>
+    <TargetFramework>net10.0-windows10.0.19041.0</TargetFramework>
+    <PlatformTarget>x64</PlatformTarget>
+    <UseWPF>true</UseWPF>
+    <UseWindowsForms>true</UseWindowsForms>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <ApplicationIcon>../../assets/SteamBoy.ico</ApplicationIcon>
+    <Version>0.1.0</Version>
+    <PublishReadyToRun>true</PublishReadyToRun>
+    <PublishSingleFile>false</PublishSingleFile>
+    <Product>SteamBoy</Product>
+    <Title>SteamBoy</Title>
+    <Description>SteamBoy fullscreen game launcher</Description>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>disable</ImplicitUsings>
+  </PropertyGroup>
+  <ItemGroup>
+    <Resource Include="../../assets/SteamBoy.ico" Link="Branding/SteamBoy.ico" />
+    <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.3912.50"/>
+    <PackageReference Include="ScreenRecorderLib" Version="7.0.1" GeneratePathProperty="true" ExcludeAssets="build"/>
+    <Reference Include="ScreenRecorderLib" HintPath="$(PkgScreenRecorderLib)/build/x64/ScreenRecorderLib.dll" Private="true" />
+    <Resource Include="../../assets/ScreenRecorderLib-LICENSE.txt" Link="Licenses/ScreenRecorderLib.txt" />
+    <Resource Include="../../assets/Cartridges/*.png;../../assets/Cartridges/layout.json" Link="Cartridges/%(Filename)%(Extension)" />
+    <Resource Include="../../assets/Prompts/*.png" Link="Prompts/%(Filename)%(Extension)" />
+    <Resource Include="../../assets/Effects/Liquid.ps" Link="Effects/Liquid.ps" />
+    <Resource Include="../../assets/Adventure/OpenRPG/*.png" Link="Adventure/OpenRPG/%(Filename)%(Extension)" />
+    <Resource Include="../../assets/Adventure/*.png" Link="Adventure/%(Filename)%(Extension)" />
+  </ItemGroup>
+  <ItemGroup>
+    <Using Include="System" />
+    <Using Include="System.Collections.Generic" />
+    <Using Include="System.IO" />
+    <Using Include="System.Linq" />
+    <Using Include="System.Threading" />
+    <Using Include="System.Threading.Tasks" />
+  </ItemGroup>
+  <Target Name="GenerateAppIcon" BeforeTargets="PrepareForBuild"
+          Inputs="$(MSBuildProjectDirectory)/../../logo.png;$(MSBuildProjectDirectory)/../../tools/build_app_icon.ps1"
+          Outputs="$(MSBuildProjectDirectory)/../../assets/SteamBoy.ico">
+    <Exec Command="powershell -NoProfile -ExecutionPolicy Bypass -File &quot;$(MSBuildProjectDirectory)/../../tools/build_app_icon.ps1&quot; -Source &quot;$(MSBuildProjectDirectory)/../../logo.png&quot; -Destination &quot;$(MSBuildProjectDirectory)/../../assets/SteamBoy.ico&quot;" />
+  </Target>
+  <Target Name="CompileLiquidShader" BeforeTargets="PrepareForBuild"
+          Inputs="$(MSBuildProjectDirectory)/Presentation/Liquid.hlsl;$(MSBuildProjectDirectory)/../../tools/compile_liquid.ps1"
+          Outputs="$(MSBuildProjectDirectory)/../../assets/Effects/Liquid.ps">
+    <Exec Command="powershell -NoProfile -ExecutionPolicy Bypass -File &quot;$(MSBuildProjectDirectory)/../../tools/compile_liquid.ps1&quot; -Source &quot;$(MSBuildProjectDirectory)/Presentation/Liquid.hlsl&quot; -Destination &quot;$(MSBuildProjectDirectory)/../../assets/Effects/Liquid.ps&quot;" />
+  </Target>
+  <ItemGroup><Content Include="../../tools/Update-SteamBoy.ps1" Link="SteamBoy.Update.ps1" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest"/></ItemGroup>
+  <ItemGroup><Content Include="../../assets/startup.wav" Link="startup.wav" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest"/></ItemGroup>
+  <ItemGroup>
+    <Content Include="../../assets/Collection Covers/3DS.png;../../assets/Collection Covers/DS.png;../../assets/Collection Covers/Epic.png;../../assets/Collection Covers/Gamecube.png;../../assets/Collection Covers/GBA.png;../../assets/Collection Covers/GBC.png;../../assets/Collection Covers/N64.png;../../assets/Collection Covers/Non-Steam.png;../../assets/Collection Covers/ps1.png;../../assets/Collection Covers/ps2.png;../../assets/Collection Covers/ps3.png;../../assets/Collection Covers/ps4.png;../../assets/Collection Covers/ps5.png;../../assets/Collection Covers/SNES.png;../../assets/Collection Covers/Steam.png;../../assets/Collection Covers/Switch 2.png;../../assets/Collection Covers/Switch.png;../../assets/Collection Covers/Xbox.png;../../assets/Collection Covers/XBOX360.png"
+             Link="assets/Collection Covers/%(Filename)%(Extension)"
+             CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <Content Include="../../assets/Collection Covers/ps3.png;../../assets/Collection Covers/ps4.png;../../assets/Collection Covers/PSP.png;../../assets/Collection Covers/vita.png;../../assets/Collection Covers/gameboy.png;../../assets/Collection Covers/NES.png;../../assets/Collection Covers/wii.png;../../assets/Collection Covers/wiiu.png"
+             Link="assets/Collection Covers/%(Filename)%(Extension)"
+             CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <Content Include="../../assets/no steam logos/*.png"
+             Link="assets/no steam logos/%(Filename)%(Extension)"
+             CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <Content Include="../../assets/overlays/**/*.png" Exclude="../../assets/overlays/*.png"
+             Link="overlays/%(RecursiveDir)%(Filename)%(Extension)"
+             CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <Content Include="../../assets/overlays/Gamcube Exclusive.png" Link="overlays/Gamcube Exclusive.png"
+             CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest"/>
+    <Content Include="../../assets/overlays/N64 exclusive.png" Link="overlays/N64 exclusive.png"
+             CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+  </ItemGroup>
+</Project>
+

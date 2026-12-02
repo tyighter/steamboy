@@ -1,0 +1,6 @@
+Open RPG Fantasy Tilesets by finalbossblues (Jason Perry)
+https://finalbossblues.itch.io/openrtp-tiles
+License: CC0 1.0 Universal
+https://creativecommons.org/publicdomain/zero/1.0/
+Downloaded November 22, 2026. Original sheets retained without changes.
+SteamBoy maps the tiles into its own towns/interiors and converts the indexed pink transparency key at runtime.
