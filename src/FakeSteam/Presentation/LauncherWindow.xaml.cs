@@ -333,6 +333,9 @@ public partial class LauncherWindow : Window
 
         Activated += async (_, _) =>
         {
+            if (startupComplete && fullscreen && WindowState == WindowState.Normal &&
+                !sessionWork && !steamUiHandoff && !screenSnipYielding)
+                Topmost = true;
             if (returningToRecompProject is { } project)
             {
                 returningToRecompProject = null;
@@ -383,6 +386,12 @@ public partial class LauncherWindow : Window
             if (WindowState == WindowState.Normal)
 
             {
+                if (minimizedForAppSwitch)
+                {
+                    minimizedForAppSwitch = false;
+                    GuideLauncher.SetVisible(IsVisible);
+                    if (IsActive) Topmost = fullscreen;
+                }
 
                 if (fullscreen) Desktop.Fit(this, settings.Monitor);
 
@@ -453,6 +462,9 @@ public partial class LauncherWindow : Window
         if (message is Desktop.DisplayChange or Desktop.DpiChange)
 
             Dispatcher.BeginInvoke(() => { if (fullscreen && WindowState == WindowState.Normal) Desktop.Fit(this, settings.Monitor); });
+        else if (message == Desktop.AppActivation && wParam == IntPtr.Zero)
+            // Windows sends this before the next application's window has activated.
+            Dispatcher.BeginInvoke(DispatcherPriority.Normal, new Action(YieldToOtherApp));
 
         return IntPtr.Zero;
 
@@ -2126,7 +2138,7 @@ public partial class LauncherWindow : Window
 
         var consecutive = 0;
 
-        for (var attempt = 0; attempt < 8 && !closing.IsCancellationRequested; attempt++)
+        for (var attempt = 0; attempt < 8 && !closing.IsCancellationRequested && !minimizedForAppSwitch; attempt++)
 
         {
 
@@ -2161,7 +2173,7 @@ public partial class LauncherWindow : Window
 
         }
 
-        if (closing.IsCancellationRequested) return;
+        if (closing.IsCancellationRequested || minimizedForAppSwitch) return;
 
         Topmost = fullscreen;
 
@@ -2275,7 +2287,7 @@ public partial class LauncherWindow : Window
         if(!IsVisible||closing.IsCancellationRequested||managementWorking)return;
         if(YieldToScreenSnip())return;
 
-        if (closing.IsCancellationRequested || WindowState != WindowState.Normal || (busy&&Environment.TickCount64>returnFocusUntil) || steamUiHandoff)
+        if (WindowState != WindowState.Normal || Environment.TickCount64 > returnFocusUntil || steamUiHandoff)
 
         {
 
@@ -2283,7 +2295,7 @@ public partial class LauncherWindow : Window
 
         }
 
-        if (IsActive || Desktop.ForegroundOwnedBy(this)) return;
+        if (IsActive || Desktop.ForegroundOwnedBy(this) || !Desktop.SteamHasFocus()) return;
 
         Desktop.MinimizeBigPicture();steam.ExitBigPicture();
 

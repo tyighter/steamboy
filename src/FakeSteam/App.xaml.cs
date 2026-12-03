@@ -85,7 +85,12 @@ public partial class App : Application
             showListener = FakeSteam.Windows.GuideLauncher.OnShow(() => Dispatcher.BeginInvoke(async () =>
             {
                 await loaded.Task;
-                if (launcher.IsVisible || revealing) return;
+                if (revealing) return;
+                if (launcher.IsVisible)
+                {
+                    launcher.RestoreFromAppSwitch();
+                    return;
+                }
                 revealing = true;
                 Presentation.BootWindow? animation=null;
                 try

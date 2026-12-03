@@ -12,6 +12,7 @@ internal static class Desktop
     private const uint SwpNoZOrder = 0x0004, SwpNoActivate = 0x0010;
     public const int DisplayChange = 0x007E;
     public const int DpiChange = 0x02E0;
+    internal const int AppActivation = 0x001C;
 
     public static void Fit(Window window, string? display, bool fullscreen = true)
     {
@@ -93,6 +94,9 @@ internal static class Desktop
             ShowWindowAsync(handle, 7); // SW_SHOWMINNOACTIVE
     }
 
+    internal static bool MinimizeWithoutActivation(Window window) =>
+        ShowWindowAsync(new WindowInteropHelper(window).Handle, 7); // SW_SHOWMINNOACTIVE
+
     public static bool SteamHasFocus() => IsSteamWindow(GetForegroundWindow());
 
     public static bool ForegroundIs(Window window) => GetForegroundWindow()==new WindowInteropHelper(window).Handle;
@@ -106,6 +110,7 @@ internal static class Desktop
         return false;
     }
     internal static bool ScreenCaptureShortcutDown()=> (GetAsyncKeyState(0x2C)&0x8000)!=0 || ((GetAsyncKeyState(0x5B)|GetAsyncKeyState(0x5C))&0x8000)!=0&&(GetAsyncKeyState(0x10)&0x8000)!=0&&(GetAsyncKeyState(0x53)&0x8000)!=0;
+    internal static bool AltDown() => (GetAsyncKeyState(0x12) & 0x8000) != 0;
     [DllImport("user32.dll")]private static extern short GetAsyncKeyState(int key);
 
     public static bool ForegroundOwnedBy(Window window)

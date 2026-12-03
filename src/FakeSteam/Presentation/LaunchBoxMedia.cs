@@ -56,7 +56,7 @@ internal sealed partial class LaunchBoxMedia(Settings settings, LauncherLog log,
             return new Query(game.Key, ShortcutTitleKey(game.Name), platforms, inferred,
                 chosen == 0 ? edit?.LaunchBoxId ?? id : chosen, spine);
         }).ToArray();
-        var key = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes("14\n" + JsonSerializer.Serialize(queries))));
+        var key = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes("15\n" + JsonSerializer.Serialize(queries))));
         var now = DateTime.UtcNow;
         var stale = File.GetLastWriteTimeUtc(archive) < now.AddDays(-7);
         if (key == previousKey && (!catalog.IsCompleted || !stale || refreshAttempt > now.AddHours(-1)))
@@ -318,13 +318,14 @@ internal sealed partial class LaunchBoxMedia(Settings settings, LauncherLog log,
             }
             var metadata = record.Metadata;
             var platform = NormalizePlatform(metadata.Platform);
-            if (platform is "gamecube" or "n64" && record.Title is { } title &&
-                ReleaseBound(metadata.ReleaseDate, latest: true) is { } debut)
+            if (record.Title is { } title && platform is "gamecube" or "n64")
             {
                 var releases = debutsByTitle.GetValueOrDefault(ShortcutTitleKey(title));
-                var otherConsole = platform == "gamecube" ? releases.N64 : releases.GameCube;
-                if ((releases.Other is null || debut < releases.Other) && (otherConsole is null || debut < otherConsole))
-                    metadata = metadata with { GameCubeLaunchExclusive = platform == "gamecube", N64LaunchExclusive = platform == "n64" };
+                if (platform == "n64" && releases.GameCube is null && releases.Other is null)
+                    metadata = metadata with { N64Exclusive = true };
+                else if (platform == "gamecube" && ReleaseBound(metadata.ReleaseDate, latest: true) is { } debut &&
+                    (releases.Other is null || debut < releases.Other) && (releases.N64 is null || debut < releases.N64))
+                    metadata = metadata with { GameCubeLaunchExclusive = true };
             }
             entries[id] = new(id, metadata, items.ToArray(), record.Title,
                 artwork.GetValueOrDefault(id)?.ToDictionary(slot => slot.Key, slot => slot.Value.ToArray()),

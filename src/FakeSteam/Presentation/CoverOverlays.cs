@@ -21,7 +21,7 @@ internal sealed partial class CoverOverlays(string root, string cacheDirectory, 
 
     internal string ApplyN64(string poster, GameMetadata metadata, IReadOnlyList<string> badges, bool preserveBaked) =>
         ApplyTemplate(poster, "n64", metadata, badges, preserveBaked,
-            corner: metadata.N64LaunchExclusive ? Path.Combine(root, "N64 exclusive.png") : null);
+            corner: metadata.N64Exclusive ? Path.Combine(root, "N64 exclusive.png") : null);
 
     internal string ApplyGameCubeExclusive(string poster, GameMetadata metadata) =>
         ApplyTemplate(poster, "gamecube", metadata, null, preserveBaked: false,

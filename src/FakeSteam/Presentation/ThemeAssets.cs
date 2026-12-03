@@ -22,7 +22,7 @@ public sealed record GameMetadata(string Platform, string? ReleaseDate, string? 
     [System.Text.Json.Serialization.JsonInclude]
     internal bool GameCubeLaunchExclusive { get; init; }
     [System.Text.Json.Serialization.JsonInclude]
-    internal bool N64LaunchExclusive { get; init; }
+    internal bool N64Exclusive { get; init; }
     public string Summary => string.Join("   ·   ", new[] { Platform, ReleaseDate, Genre }
         .Where(value => !string.IsNullOrWhiteSpace(value)));
 }
@@ -275,7 +275,7 @@ public sealed partial class ThemeAssets
             Esrb = edit?.Esrb ?? catalog?.Esrb,
             MaxPlayers = catalog?.MaxPlayers,
             GameCubeLaunchExclusive = catalog?.GameCubeLaunchExclusive == true,
-            N64LaunchExclusive = catalog?.N64LaunchExclusive == true
+            N64Exclusive = catalog?.N64Exclusive == true
         };
     }
 

@@ -26,6 +26,8 @@ internal static class CarouselSmoke
         double X(int i)=>((TranslateTransform)Tile(i).GetType().GetProperty("Offset")!.GetValue(Tile(i))!).X;
         void Select(int i){Call("Select",i,true,false);window.UpdateLayout();}
         Items(30,false);Select(2);var anchor=X(2);Select(3);Require(Math.Abs(X(3)-anchor)<.01,"Selector holds at item three as carousel scrolls right");Select(12);Require(Math.Abs(X(12)-anchor)<.01,"Selector stays anchored through the middle of the row");Select(11);Require(Math.Abs(X(11)-anchor)<.01,"Reverse navigation uses the same selector anchor");Select(29);Require(X(29)>anchor,"Selector moves toward the last item once the end is visible");Select(0);Require(X(0)<anchor,"Selector can reach the first item");
+        Call("Select",29,true,true);
+        Require(double.IsFinite(X(29)),"An animated artwork rebuild can lay out a new row with no surviving tiles");
         Items(4,true);rowType.GetProperty("FillWidth")!.SetValue(row,true);Call("SetPresentation",140d,700d,false,0,false);window.UpdateLayout();
         Require(Math.Abs(X(3)-X(0)-(row.Width-140*.89-16))<.1,"Minimized collection spacing fills available width dynamically");
         row.Width=1500;window.UpdateLayout();Select(0);Require(Math.Abs(X(3)-X(0)-(row.Width-140*.89-16))<.1,"Collection spacing adapts after viewport resize");

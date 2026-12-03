@@ -1,3 +1,4 @@
+using System.Runtime.InteropServices;
 using System.Windows.Controls;
 using System.Windows.Threading;
 
@@ -26,15 +27,43 @@ public partial class LauncherWindow
 
         var token = closing.Token;
         var revision = manualArtworkRevisions.GetValueOrDefault((game.Key, slot));
-        var image = await Task.Run(() => assets.BoxImage(slot == SteamArtworkSlot.Poster
-            ? assets.CoverArt(game) : assets.SteamArt(game, slot), width), token);
-        await Dispatcher.InvokeAsync(() =>
+        bool IsCurrent() => ReferenceEquals(theme, assets) && detailsOpen && detailGame?.Key == game.Key &&
+            manualArtworkRevisions.GetValueOrDefault((game.Key, slot)) == revision;
+        void ReportPreviewFailure(string reason)
         {
-            if (ReferenceEquals(theme, assets) && detailsOpen && detailGame?.Key == game.Key &&
-                manualArtworkRevisions.GetValueOrDefault((game.Key, slot)) == revision &&
-                !ReferenceEquals(target.Source, image))
-                target.Source = image;
-        }, DispatcherPriority.Background, token);
-        log.Write($"Artwork preview applied ({game.Key}, {slot}).");
+            log.Write($"Artwork saved but preview refresh failed ({game.Key}, {slot}): {reason}");
+            if (!token.IsCancellationRequested && IsCurrent())
+                DetailStatus.Text = "Image saved in Steam. The live preview couldn’t refresh.";
+        }
+
+        try
+        {
+            var image = await Task.Run(async () =>
+            {
+                await artworkWorker.WaitAsync(token).ConfigureAwait(false);
+                try
+                {
+                    var path = slot == SteamArtworkSlot.Poster ? assets.CoverArt(game) : assets.SteamArt(game, slot);
+                    return assets.BoxImage(path, width);
+                }
+                finally { artworkWorker.Release(); }
+            }, token);
+
+            await Dispatcher.InvokeAsync(() =>
+            {
+                if (!IsCurrent()) return;
+                if (image is null)
+                {
+                    ReportPreviewFailure("The preview image could not be decoded.");
+                    return;
+                }
+                if (!ReferenceEquals(target.Source, image)) target.Source = image;
+                log.Write($"Artwork preview applied ({game.Key}, {slot}).");
+            }, DispatcherPriority.ContextIdle, token);
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested) { }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or
+            InvalidOperationException or NotSupportedException or FormatException or COMException)
+        { ReportPreviewFailure(ex.ToString()); }
     }
 }

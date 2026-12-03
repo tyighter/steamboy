@@ -193,6 +193,49 @@ class Check {
     Invoke(window,"ResetToHome");Invoke(window,"ApplyTheme",2);Require(Begin(new Point(300,400),Field(window,"XmbView")),"XMB accepts swipe input");Invoke(window,"MovePointerGesture",new Point(220,400));Invoke(window,"EndPointerGesture");Require((int)Field(window,"xmbColumn")==1,"XMB horizontal swipe changes collection columns");
     Invoke(window,"ApplyTheme",3);Invoke(window,"ResetToHome");Require(Begin(new Point(300,400),Field(window,"BladesView")),"Blades accepts swipe input");Invoke(window,"MovePointerGesture",new Point(220,400));Invoke(window,"EndPointerGesture");Require((int)Field(window,"bladesPage")==2,"Blades horizontal swipe switches blades");
     Invoke(window,"ApplyTheme",1);Invoke(window,"ResetToHome");Require(Begin(new Point(300,400),Field(window,"AdventureHost"),true),"Adventure accepts a finger drag");Invoke(window,"MovePointerGesture",new Point(370,400));Require(((Vector)Field(window,"touchMovement")).X>.5,"Adventure drag supplies walking direction");Invoke(window,"EndPointerGesture");Require(((Vector)Field(window,"touchMovement")).LengthSquared==0,"Lifting a finger stops Adventure walking");
+    async Task SimulateAppDeactivation()
+    {
+     var hwnd = new System.Windows.Interop.WindowInteropHelper(window).Handle;
+     Invoke(window, "DisplayMessage", hwnd, 0x001C, IntPtr.Zero, IntPtr.Zero, false);
+     await window.Dispatcher.InvokeAsync(() => {}, DispatcherPriority.ContextIdle);
+    }
+    var owned = new Window { Owner = window, Width = 300, Height = 160, ShowInTaskbar = false };
+    try
+    {
+     owned.Show();
+     owned.Activate();
+     await SimulateAppDeactivation();
+     Require(owned.IsActive && window.WindowState == WindowState.Normal, "Owned dialogs keep fullscreen SteamBoy open");
+    }
+    finally { owned.Close(); }
+
+    var other = new Window { Width = 300, Height = 160 };
+    var fullscreen = typeof(LauncherWindow).GetField("fullscreen", Hidden)!;
+    try
+    {
+     other.Show();
+     other.Topmost = true;
+     other.Activate();
+     fullscreen.SetValue(window, false);
+     await SimulateAppDeactivation();
+     Require(other.IsActive && window.WindowState == WindowState.Normal, "Windowed SteamBoy stays open while another window has focus");
+
+     fullscreen.SetValue(window, true);
+     window.Topmost = true;
+     other.Activate();
+     await SimulateAppDeactivation();
+     for (var attempt = 0; attempt < 10 && window.WindowState != WindowState.Minimized; attempt++)
+      await Task.Delay(50);
+     Require(other.IsActive && window.WindowState == WindowState.Minimized && !window.Topmost,
+         $"Fullscreen SteamBoy minimizes without taking focus from the selected window ({other.IsActive}, {window.WindowState}, topmost {window.Topmost})");
+     Invoke(window, "KeepReturnFocus");
+     Require(other.IsActive && window.WindowState == WindowState.Minimized, "The focus timer leaves the selected window active");
+     other.Close();
+     Invoke(window, "RestoreFromAppSwitch");
+     Require(window.WindowState == WindowState.Normal && !(bool)Field(window, "minimizedForAppSwitch"),
+         "Open SteamBoy restores the minimized window");
+    }
+    finally { if (other.IsVisible) other.Close(); }
     Console.WriteLine("PASS startup checks");
    }catch(Exception e){Console.Error.WriteLine(e);Environment.ExitCode=1;}
    finally{window.GetType().GetField("ExitResident",Hidden)!.SetValue(window,true);window.Close();}

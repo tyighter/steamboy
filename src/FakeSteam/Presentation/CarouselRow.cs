@@ -241,7 +241,8 @@ internal sealed class CarouselRow : Canvas
         if (animate && ready && !expanding && newTiles.Count>0)
         {
             // Give newly revealed covers the same scroll offset as the existing row.
-            var anchorTile = tiles.Where(pair=>!newTiles.Contains(pair.Key)).MinBy(pair=>Math.Abs(pair.Key-selected));
+            var anchorTile = tiles.Where(pair => !newTiles.Contains(pair.Key))
+                .DefaultIfEmpty().MinBy(pair => Math.Abs(pair.Key - selected));
             if (anchorTile.Value is { } tile) entryScrollOffset = tile.Offset.X - TargetX(anchorTile.Key);
         }
         for(var index=start;index<end;index++){

@@ -94,7 +94,8 @@ public partial class LauncherWindow
             while (matchedArtRefreshPending)
             {
                 await Task.Delay(350, closing.Token);
-                while (libraryRefreshing || busy) await Task.Delay(200, closing.Token);
+                while (libraryRefreshing || busy || managementWorking || artworkActivities.Count > 0)
+                    await Task.Delay(200, closing.Token);
                 matchedArtRefreshPending = false;
                 await RefreshEditedArtwork();
             }
@@ -163,7 +164,8 @@ public partial class LauncherWindow
                 QueueMatchedArtworkRefresh();
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested) { }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException or ArgumentException or NotSupportedException)
-        { log.Write($"Could not refresh edited artwork: {ex.Message}"); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException or
+            ArgumentException or NotSupportedException or FormatException or System.Runtime.InteropServices.COMException)
+        { log.Write($"Could not refresh edited artwork: {ex}"); }
     }
 }

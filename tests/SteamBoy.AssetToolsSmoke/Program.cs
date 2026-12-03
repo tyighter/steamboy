@@ -135,14 +135,31 @@ class Check
      var poster = (System.Windows.Controls.Image)type.GetField("DetailPoster", Flags)!.GetValue(window)!;
      var existingLogo = assets.BoxImage(assets.SteamArt(game, SteamArtworkSlot.Logo), 64);
      logo.Source = existingLogo;
-     var frame = new DispatcherFrame();
-     var refresh = window.Dispatcher.InvokeAsync(() =>
-         (Task)Call(type, "RefreshSavedArtwork", window, game, SteamArtworkSlot.Poster)!).Task.Unwrap();
-     _ = refresh.ContinueWith(_ => window.Dispatcher.BeginInvoke(() => frame.Continue = false), TaskScheduler.Default);
-     Dispatcher.PushFrame(frame);
-     refresh.GetAwaiter().GetResult();
+     void Refresh()
+     {
+         var frame = new DispatcherFrame();
+         var refresh = window.Dispatcher.InvokeAsync(() =>
+             (Task)Call(type, "RefreshSavedArtwork", window, game, SteamArtworkSlot.Poster)!).Task.Unwrap();
+         _ = refresh.ContinueWith(_ => window.Dispatcher.BeginInvoke(() => frame.Continue = false), TaskScheduler.Default);
+         Dispatcher.PushFrame(frame);
+         refresh.GetAwaiter().GetResult();
+     }
+     Refresh();
      Require(poster.Source is BitmapSource { IsFrozen: true } && existingLogo is not null &&
          ReferenceEquals(logo.Source, existingLogo), "Saving a poster updates only the poster in the open details view");
+     var previous = poster.Source;
+     var original = assets.SteamArt(game, SteamArtworkSlot.Poster)!;
+     var corrupt = Path.Combine(Path.GetDirectoryName(original)!, "unreadable-preview.png");
+     File.WriteAllText(corrupt, "unreadable image data");
+     Call(typeof(ThemeAssets), "RememberSteamArtwork", assets, game, SteamArtworkSlot.Poster, corrupt);
+     try
+     {
+         Refresh();
+         var status = (System.Windows.Controls.TextBlock)type.GetField("DetailStatus", Flags)!.GetValue(window)!;
+         Require(ReferenceEquals(previous, poster.Source) && status.Text.StartsWith("Image saved in Steam."),
+             "A failed live preview keeps the old image and reports the save succeeded");
+     }
+     finally { Call(typeof(ThemeAssets), "RememberSteamArtwork", assets, game, SteamArtworkSlot.Poster, original); }
      type.GetField("detailsOpen", Flags)!.SetValue(window, false);
      type.GetField("detailGame", Flags)!.SetValue(window, null);
  }
@@ -295,8 +312,8 @@ class Check
      var launchExclusive = game with { Name = "Fixture Launch Exclusive" };
      var dayOnePort = game with { Key = "fixture:2", Name = "Fixture Day One Port" };
      var unmatched = game with { Key = "fixture:3", Name = "Fixture Unmatched" };
-     var n64Exclusive = game with { Key = "fixture:4", Name = "Fixture N64 Launch Exclusive" };
-     var n64Port = game with { Key = "fixture:5", Name = "Fixture N64 Port" };
+     var n64Exclusive = game with { Key = "fixture:4", Name = "Fixture N64 Exclusive" };
+     var n64Port = game with { Key = "fixture:5", Name = "Army Men: Sarge's Heroes" };
      Game[] gameCubeGames = [launchExclusive, dayOnePort, unmatched];
      var gameCubeLibrary = library with { Collections = [new SteamCollection("gamecube", "GameCube", gameCubeGames),
          new SteamCollection("n64", "Nintendo 64", [n64Exclusive, n64Port])] };
@@ -310,10 +327,9 @@ class Check
                <Game><DatabaseID>2</DatabaseID><Name>Fixture Launch Exclusive</Name><Platform>Sony Playstation 2</Platform><ReleaseDate>2005-10-25</ReleaseDate></Game>
                <Game><DatabaseID>3</DatabaseID><Name>Fixture Day One Port</Name><Platform>Nintendo GameCube</Platform><ReleaseDate>2003-09-16</ReleaseDate></Game>
                <Game><DatabaseID>4</DatabaseID><Name>Fixture Day One Port</Name><Platform>Microsoft Xbox</Platform><ReleaseDate>2003-09-16</ReleaseDate></Game>
-               <Game><DatabaseID>5</DatabaseID><Name>Fixture N64 Launch Exclusive</Name><Platform>Nintendo 64</Platform><ReleaseDate>1997-08-25</ReleaseDate></Game>
-               <Game><DatabaseID>6</DatabaseID><Name>Fixture N64 Launch Exclusive</Name><Platform>Nintendo GameCube</Platform><ReleaseDate>2002-09-25</ReleaseDate></Game>
-               <Game><DatabaseID>7</DatabaseID><Name>Fixture N64 Port</Name><Platform>Nintendo 64</Platform><ReleaseDate>1999-09-25</ReleaseDate></Game>
-               <Game><DatabaseID>8</DatabaseID><Name>Fixture N64 Port</Name><Platform>Sony Playstation</Platform><ReleaseDate>1998-09-25</ReleaseDate></Game>
+               <Game><DatabaseID>5</DatabaseID><Name>Fixture N64 Exclusive</Name><Platform>Nintendo 64</Platform><ReleaseDate>1997-08-25</ReleaseDate></Game>
+               <Game><DatabaseID>7</DatabaseID><Name>Army Men: Sarge's Heroes</Name><Platform>Nintendo 64</Platform><ReleaseDate>1999-09-29</ReleaseDate></Game>
+               <Game><DatabaseID>8</DatabaseID><Name>Army Men: Sarge's Heroes</Name><Platform>Sony Playstation</Platform><ReleaseDate>2000-01-31</ReleaseDate></Game>
              </LaunchBox>
              """);
      var catalogType = T("Presentation.LaunchBoxMedia");
@@ -348,7 +364,7 @@ class Check
      Require(Pixel(n64ExclusiveCover, 595, 5) == Pixel(n64Corner, 595, 5) &&
          Pixel(n64PortCover, 595, 5) != Pixel(n64Corner, 595, 5) &&
          Pixel(n64ExclusiveCover, 300, 825) == Pixel(n64PortCover, 300, 825),
-         "The N64 Only For corner uses the same launch-exclusivity rules and preserves the badge bar");
+         "The N64 Only For corner excludes Army Men with its later PlayStation port and preserves the badge bar");
      var matched = Call(catalogType, "Get", reloadedCatalog, n64Exclusive)!;
      var n64Metadata = (GameMetadata)matched.GetType().GetProperty("Metadata")!.GetValue(matched)!;
      var bakedWithCorner = (string)Call(rendererType, "ApplyN64", renderer, n64PortCover, n64Metadata, Array.Empty<string>(), true)!;
