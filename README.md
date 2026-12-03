@@ -106,7 +106,7 @@ You can do this for covers, horizontal artwork, logos, hero images, and other su
 
 ## What about trailers?
 
-SteamBoy supports game trailers and can cache them locally, so you're not constantly downloading the same videos every time you browse your library.
+SteamBoy supports game trailers from youtube and can cache them locally, so you're not constantly downloading the same videos every time you browse your library.
 
 ## What if my games are in Recomp Launcher?
 
