@@ -36,9 +36,13 @@ public partial class LauncherWindow
     {
         availableUpdate = update;
         UpdateRecoveryButton.Content = update is null ? "Open" : $"SteamBoy {update.Version} available";
-        SettingsUpdateText.Text = update is null ? "" :
-            $"Update available · SteamBoy {update.Version} · System → Updates and recovery";
+        SettingsUpdateText.Text = update is null ? "" : $"Update available\nSteamBoy {update.Version}";
         SettingsUpdateFlag.Visibility = update is null ? System.Windows.Visibility.Collapsed : System.Windows.Visibility.Visible;
+        if (update is null && settingsRailAction == SettingsRailAction.Update)
+        {
+            settingsRailAction = SettingsRailAction.Quit;
+            if (settingsOpen) Render();
+        }
     }
 
     private void OpenSteamBoyUpdates()

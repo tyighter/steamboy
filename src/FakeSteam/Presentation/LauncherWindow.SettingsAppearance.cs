@@ -91,7 +91,7 @@ public partial class LauncherWindow
         {
             var tab = settingsCategoryButtons[i];
             tab.Background = i == settingsCategory ? hover : control;
-            tab.BorderBrush = i == settingsCategory && settingsRailFocused && !settingsQuitFocused ? accent : line;
+            tab.BorderBrush = i == settingsCategory && settingsRailFocused && settingsRailAction == SettingsRailAction.None ? accent : line;
         }
         if(index!=0&&settingsOpen)foreach(var row in SettingsDescendants(SettingsPanel).OfType<Border>().Where(b=>b.Name.EndsWith("Row",StringComparison.Ordinal))){
             var selected=row.BorderBrush==Brushes.White;SetSettingsValue(row,Border.BackgroundProperty,selected?hover:Brushes.Transparent);if(selected)row.BorderBrush=accent;

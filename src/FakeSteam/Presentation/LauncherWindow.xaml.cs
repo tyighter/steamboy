@@ -898,7 +898,7 @@ public partial class LauncherWindow : Window
         var wallpaperControls = settingsOpen && settingsRow == SettingsRow.Wallpaper;
 
 
-        var quitControls = settingsOpen && settingsRailFocused && settingsQuitFocused;
+        var railAction = settingsOpen && settingsRailFocused ? settingsRailAction : SettingsRailAction.None;
 
 
         var cleanupControls = settingsOpen && settingsRow is SettingsRow.AdventureHD2D or SettingsRow.ScreenshotCleanup or SettingsRow.HomeTrailers or SettingsRow.TrailerCache or SettingsRow.Theme or SettingsRow.AdventurePixelDetail or SettingsRow.WallpaperRandomStart or SettingsRow.WallpaperAudio or SettingsRow.CoverOverlays
@@ -906,7 +906,8 @@ public partial class LauncherWindow : Window
 
         PlayButton.Content = settingsOpen && consoleNameEditor is not null ? "Save"
             : settingsOpen && !settingsRailFocused && settingsRow == SettingsRow.ConsoleNames ? "Rename"
-            : quitControls ? "Quit" : settingsOpen && settingsRailFocused ? "Open category" : settingsOpen && settingsRow == SettingsRow.Theme ? "Choose" : settingsOpen && settingsRow == SettingsRow.AdventurePixelDetail ? "Change" : wallpaperControls ? "Browse" : quitControls ? "Quit…" : cleanupControls ? "Toggle" : "Open";
+            : railAction == SettingsRailAction.Update ? "Open updates" : railAction == SettingsRailAction.Quit ? "Quit"
+            : settingsOpen && settingsRailFocused ? "Open category" : settingsOpen && settingsRow == SettingsRow.Theme ? "Choose" : settingsOpen && settingsRow == SettingsRow.AdventurePixelDetail ? "Change" : wallpaperControls ? "Browse" : cleanupControls ? "Toggle" : "Open";
 
         PlayButton.IsEnabled = !busy && (settingsOpen || selected is not null || collection is not null);
 
@@ -1784,7 +1785,7 @@ public partial class LauncherWindow : Window
                 settingsOpen = true;
                 settingsRailFocused = true;
                 settingsCategory = 0;
-                settingsQuitFocused = false;
+                settingsRailAction = SettingsRailAction.None;
 
 
                 settingsRow = SettingsRow.Theme;

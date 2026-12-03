@@ -14,7 +14,8 @@ public partial class LauncherWindow
     private readonly List<Button> settingsCategoryButtons = [];
     private int settingsCategory;
     private bool settingsRailFocused;
-    private bool settingsQuitFocused;
+    private enum SettingsRailAction { None, Update, Quit }
+    private SettingsRailAction settingsRailAction;
     private SettingsControlOutline? settingsOutline;
     private AdornerLayer? settingsOutlineLayer;
     private bool fullscreen = true;
@@ -120,7 +121,7 @@ public partial class LauncherWindow
             }
         }
         AlignSettingActions();
-        foreach (var button in SettingsDescendants(content).OfType<Button>().Append((Button)QuitSettingsRow.Child))
+        foreach (var button in SettingsDescendants(content).OfType<Button>().Append(SettingsUpdateFlag).Append((Button)QuitSettingsRow.Child))
         {
             button.FontSize = 20;
             button.MinHeight = 46;
@@ -201,7 +202,7 @@ public partial class LauncherWindow
 
     private void SelectSettingsCategory(int index, bool enter)
     {
-        settingsQuitFocused = false;
+        settingsRailAction = SettingsRailAction.None;
         settingsCategory = index;
         CloseConsoleNameEditor();
         consoleNameIndex = 0;
@@ -228,7 +229,7 @@ public partial class LauncherWindow
             settingsCategoryButtons[i].Visibility = hasRows ? Visibility.Visible : Visibility.Collapsed;
             var button = settingsCategoryButtons[i];
             var active = i == settingsCategory;
-            button.BorderThickness = new Thickness(active && settingsRailFocused && !settingsQuitFocused ? 2 : 1);
+            button.BorderThickness = new Thickness(active && settingsRailFocused && settingsRailAction == SettingsRailAction.None ? 2 : 1);
             button.FontWeight = active ? FontWeights.SemiBold : FontWeights.Normal;
             foreach (var (key, control) in settingsGroups[i].Rows)
             {
@@ -246,7 +247,13 @@ public partial class LauncherWindow
     private void UpdateSettingsFocus()
     {
         FrameworkElement? target = null;
-        if (settingsOpen && settingsRailFocused && settingsQuitFocused) target = (Button)QuitSettingsRow.Child;
+        if (settingsOpen && settingsRailFocused)
+            target = settingsRailAction switch
+            {
+                SettingsRailAction.Update => SettingsUpdateFlag,
+                SettingsRailAction.Quit => (Button)QuitSettingsRow.Child,
+                _ => null
+            };
         else if (settingsOpen && !settingsRailFocused && settingsRow == SettingsRow.ConsoleNames &&
             consoleNameRows.ElementAtOrDefault(consoleNameIndex) is { } console)
             target = console == consoleNameEditor ? console.Field : console.Capsule;
@@ -307,20 +314,35 @@ public partial class LauncherWindow
             var visible = Enumerable.Range(0, settingsGroups.Length)
                 .Where(index => settingsGroups[index].Rows.Any(item => SettingsAvailable(item.Row))).ToArray();
             var index = Array.IndexOf(visible, settingsCategory);
-            if (settingsQuitFocused && action == PadAction.Up) SelectSettingsCategory(visible[^1], false);
-            else if (!settingsQuitFocused && action == PadAction.Down && index == visible.Length - 1)
+            var updateAvailable = SettingsUpdateFlag.IsVisible;
+            if (action == PadAction.Down && (settingsRailAction == SettingsRailAction.Update ||
+                settingsRailAction == SettingsRailAction.None && index == visible.Length - 1))
             {
-                settingsQuitFocused = true;
+                settingsRailAction = settingsRailAction == SettingsRailAction.None && updateAvailable
+                    ? SettingsRailAction.Update : SettingsRailAction.Quit;
                 Render();
             }
-            else if (!settingsQuitFocused)
+            else if (action == PadAction.Up && settingsRailAction != SettingsRailAction.None)
+            {
+                if (settingsRailAction == SettingsRailAction.Quit && updateAvailable)
+                {
+                    settingsRailAction = SettingsRailAction.Update;
+                    Render();
+                }
+                else SelectSettingsCategory(visible[^1], false);
+            }
+            else if (settingsRailAction == SettingsRailAction.None)
                 SelectSettingsCategory(visible[Math.Clamp(index + (action == PadAction.Up ? -1 : 1), 0, visible.Length - 1)], false);
         }
-        else if (settingsQuitFocused && action is PadAction.Play or PadAction.Next)
+        else if (action is PadAction.Play or PadAction.Next)
         {
-            OpenQuitMenu();
+            switch (settingsRailAction)
+            {
+                case SettingsRailAction.Update: OpenSteamBoyUpdates(); break;
+                case SettingsRailAction.Quit: OpenQuitMenu(); break;
+                default: SelectSettingsCategory(settingsCategory, true); break;
+            }
         }
-        else if (action is PadAction.Play or PadAction.Next) SelectSettingsCategory(settingsCategory, true);
         else if (action is PadAction.Exit or PadAction.Settings or PadAction.AddTrailer or PadAction.Details) return false;
         return true;
     }

@@ -749,17 +749,26 @@
 
 <DockPanel LastChildFill="True">
 <DockPanel DockPanel.Dock="Top" Margin="0,0,0,16">
-    <Border x:Name="SettingsUpdateFlag" DockPanel.Dock="Right" Visibility="Collapsed" VerticalAlignment="Center"
-            Background="#343018" BorderBrush="#A58B43" BorderThickness="1" CornerRadius="6" Padding="10,5">
-        <TextBlock x:Name="SettingsUpdateText" Foreground="#F8DEA0" FontSize="15" TextWrapping="Wrap"/>
-    </Border>
     <StackPanel Orientation="Horizontal">
         <TextBlock x:Name="SettingsHeading" Text="Settings" FontSize="30" FontWeight="Light"/>
         <TextBlock x:Name="SettingsVersionText" Foreground="#BBB" FontSize="15" VerticalAlignment="Center" Margin="12,0,0,0"/>
     </StackPanel>
 </DockPanel>
 <TextBlock x:Name="SettingsError" TextWrapping="Wrap" TextAlignment="Center" DockPanel.Dock="Bottom" Foreground="#BBB" HorizontalAlignment="Center" Margin="0,8,0,0"/>
-<Grid x:Name="SettingsCategoryLayout"><Grid.ColumnDefinitions><ColumnDefinition Width="220"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions><DockPanel Margin="0,0,16,0"><Border x:Name="QuitSettingsRow" DockPanel.Dock="Bottom" BorderThickness="1" CornerRadius="8" Margin="0,12,0,0"><Button Content="Quit SteamBoy" Click="QuitMenuClicked" HorizontalContentAlignment="Left" Padding="12,9"/></Border><ScrollViewer VerticalScrollBarVisibility="Auto" Focusable="False"><StackPanel x:Name="SettingsCategoryRail" Margin="0,0,5,0"/></ScrollViewer></DockPanel><ScrollViewer Grid.Column="1" x:Name="SettingsScroll" VerticalScrollBarVisibility="Auto" PanningMode="VerticalOnly" Focusable="False">
+<Grid x:Name="SettingsCategoryLayout"><Grid.ColumnDefinitions><ColumnDefinition Width="220"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+<DockPanel Margin="0,0,16,0">
+    <StackPanel DockPanel.Dock="Bottom" Margin="0,12,0,0">
+        <Button x:Name="SettingsUpdateFlag" Click="UpdateRecoveryClicked" Visibility="Collapsed" Margin="0,0,0,6"
+                Background="#343018" BorderBrush="#A58B43" BorderThickness="1" HorizontalContentAlignment="Left">
+            <TextBlock x:Name="SettingsUpdateText" Foreground="#F8DEA0" FontSize="17" TextWrapping="Wrap"/>
+        </Button>
+        <Border x:Name="QuitSettingsRow" BorderThickness="1" CornerRadius="8">
+            <Button Content="Quit SteamBoy" Click="QuitMenuClicked" HorizontalContentAlignment="Left" Padding="12,9"/>
+        </Border>
+    </StackPanel>
+    <ScrollViewer VerticalScrollBarVisibility="Auto" Focusable="False"><StackPanel x:Name="SettingsCategoryRail" Margin="0,0,5,0"/></ScrollViewer>
+</DockPanel>
+<ScrollViewer Grid.Column="1" x:Name="SettingsScroll" VerticalScrollBarVisibility="Auto" PanningMode="VerticalOnly" Focusable="False">
 <StackPanel VerticalAlignment="Top" Margin="0,0,12,0"><StackPanel Margin="0,0,0,18"><TextBlock Text="Appearance" FontSize="21" FontWeight="SemiBold" Margin="8,6,0,6"/><Border x:Name="ThemeSettingsRow" BorderThickness="1" Padding="12,8" Margin="0,4,0,0">
 
                         <DockPanel>

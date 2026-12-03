@@ -62,14 +62,43 @@ class Check {
     Invoke(window,"SelectSettingsCategory",Category("Library"),true);
     Require(((FrameworkElement)Field(window,"EpicGamesRow")).IsVisible && Category("Epic Games") < 0,
         "Epic importing is a Library setting");
-    var flag = (FrameworkElement)Field(window, "SettingsUpdateFlag");
+    await (Task)Field(window, "releaseCheck");
+    var flag = (Button)Field(window, "SettingsUpdateFlag");
+    var quit = (FrameworkElement)Field(window, "QuitSettingsRow");
     var updateType = typeof(LauncherWindow).Assembly.GetType("FakeSteam.Windows.ReleaseUpdate")!;
-    var update = Activator.CreateInstance(updateType, new Version(0, 1, 1), new Uri("https://github.com/tyighter/steamboy/releases"), 1L, "")!;
+    var update = Activator.CreateInstance(updateType, new Version(0, 1, 3), new Uri("https://github.com/tyighter/steamboy/releases"), 1L, "")!;
     Invoke(window, "SetAvailableUpdate", update);
-    Require(flag.IsVisible && ((TextBlock)Field(window, "SettingsUpdateText")).Text.Contains("0.1.1"),
+    Require(flag.IsVisible && ((TextBlock)Field(window, "SettingsUpdateText")).Text.Contains("0.1.3"),
         "Settings shows the available update version outside the System category");
+    Require(flag.Parent is StackPanel railActions && railActions.Children.IndexOf(flag) + 1 == railActions.Children.IndexOf(quit),
+        "The update button is directly above Quit");
+    void VerifyUpdateMenu(Action open)
+    {
+     var opened = false;
+     var closeSheet = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(100) };
+     closeSheet.Tick += (_, _) =>
+     {
+      var sheet = app.Windows.Cast<Window>().FirstOrDefault(item => item.GetType().Name == "ControllerSheet");
+      if (sheet is null) return;
+      opened = ((ListBox)Field(sheet, "Rows")).Items.Cast<string>().Contains("Download and install SteamBoy 0.1.3");
+      sheet.Close();
+     };
+     closeSheet.Start();
+     try { open(); } finally { closeSheet.Stop(); }
+     Require(opened, "The update button opens the update menu");
+    }
+    VerifyUpdateMenu(() => flag.RaiseEvent(new RoutedEventArgs(Button.ClickEvent)));
+    Invoke(window, "SelectSettingsCategory", Category("System"), false);
+    Invoke(window, "NavigateSettingsCategories", Enum.Parse(actionType, "Down"));
+    Require(Field(window, "settingsRailAction").ToString() == "Update", "Controller moves from System to Update");
+    VerifyUpdateMenu(() => Invoke(window, "NavigateSettingsCategories", Enum.Parse(actionType, "Play")));
+    Invoke(window, "NavigateSettingsCategories", Enum.Parse(actionType, "Down"));
+    Require(Field(window, "settingsRailAction").ToString() == "Quit", "Controller moves from Update to Quit");
+    Invoke(window, "NavigateSettingsCategories", Enum.Parse(actionType, "Up"));
+    Require(Field(window, "settingsRailAction").ToString() == "Update", "Controller moves back from Quit to Update");
     typeof(LauncherWindow).GetMethod("SetAvailableUpdate", Hidden)!.Invoke(window, [null]);
-    Require(flag.Visibility == Visibility.Collapsed, "Settings hides the update flag when no update is available");
+    Require(flag.Visibility == Visibility.Collapsed && Field(window, "settingsRailAction").ToString() == "Quit",
+        "Settings hides the update button and returns controller selection to Quit when no update is available");
     Invoke(window,"SelectSettingsCategory",Category("System"),true);
     Require(((FrameworkElement)Field(window,"QuitSettingsRow")).Visibility==Visibility.Visible,"Quit is available in System");
     Require(((FrameworkElement)Field(window,"FirstRunSetupRow")).IsVisible,"Steam and artwork setup can be reopened from System");
