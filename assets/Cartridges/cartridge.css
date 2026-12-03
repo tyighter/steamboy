@@ -1,0 +1,198 @@
+/* sync_cartridges.py fills in the artwork dimensions and collection members. */
+@property --game-box-disc-clock {
+  syntax: "<angle>";
+  inherits: false;
+  initial-value: 0deg;
+}
+
+@property --game-box-disc-ramp {
+  syntax: "<angle>";
+  inherits: false;
+  initial-value: 0deg;
+}
+
+@keyframes game-box-disc-spin {
+  from { --game-box-disc-clock: 0turn; }
+  to { --game-box-disc-clock: 1turn; }
+}
+
+@keyframes game-box-cartridge-insert {
+  0%, 100% {
+    filter: var(--cartridge-shadow);
+  }
+
+  0% {
+    translate: 0 0;
+    scale: 1;
+    animation-timing-function: cubic-bezier(.2, .65, .44, 1);
+  }
+  32% {
+    translate: 0 -28px;
+    scale: 1.08;
+    animation-timing-function: cubic-bezier(.45, 0, .83, .44);
+  }
+  74% {
+    translate: 0 39px;
+    scale: 1.05;
+    animation-timing-function: cubic-bezier(.15, .8, .2, 1);
+  }
+  100% {
+    translate: 0 var(--cartridge-insert-rest);
+    scale: var(--cartridge-insert-scale);
+  }
+}
+
+:is(.gamepadhome_RecentSection_39tNv, ._39tNvaLedsTrVh0fFsP4Jm)
+  :is(.basicgamecarousel_BasicGameCarousel_3MdH5, ._3MdH5Czolhh5rC_nofUlcQ) {
+  --cartridge-width-factor: __CARTRIDGE_WIDTH_FACTOR__;
+
+  __COLLECTION_RULES__
+
+  & __SQUARE_CASE_MEMBERS__[aria-posinset] {
+    --game-box-corner-radius: 0px;
+  }
+
+  & __SPIN_MEMBERS__[aria-posinset="1"]:is(.gpfocuswithin, :focus-within, :has(.gpfocus, .gpfocuswithin)) {
+    --cartridge-disc-state: running;
+    --cartridge-disc-ramp-target: 0turn;
+    --cartridge-disc-outline: "";
+  }
+
+  & __CARTRIDGE_MEMBERS__:not(__SPIN_MEMBERS__)[aria-posinset="1"]:is(.gpfocuswithin, :focus-within, :has(.gpfocus, .gpfocuswithin))
+    :is(.basicgamecarousel_Featured_2eJEJ, ._2eJEJmUJveWN1xIBo6qxQ_) {
+    --cartridge-selection-outline: url("/themes_custom/3D%20Game%20Boxes/Cartridges/selection-outline.svg?v=2#outline");
+  }
+
+  & __CARTRIDGE_MEMBERS__:not(__SPIN_MEMBERS__)[aria-posinset="1"]:is(.gpfocuswithin, :focus-within, :has(.gpfocus, .gpfocuswithin))
+    :is(.basicgamecarousel_Featured_2eJEJ, ._2eJEJmUJveWN1xIBo6qxQ_) {
+    --cartridge-insert-animation: game-box-cartridge-insert;
+    --cartridge-insert-rest: 30px;
+    --cartridge-insert-scale: 1.035;
+    --cartridge-return-duration: 0s;
+  }
+
+  /* Leave clearance for the taller shell above the normal artwork bounds. */
+  &:has(__TALL_MEMBERS__[aria-posinset="1"]
+    :is(.basicgamecarousel_Featured_2eJEJ, ._2eJEJmUJveWN1xIBo6qxQ_)
+    :is(.appportrait_PortraitImage_2IYf7, ._2IYf7aM4eYQ2Oh-ntmzHbm) img
+  ) {
+    --game-box-carousel-inset: 28px;
+  }
+
+  /* The disc needs more headroom at the same display width. */
+  &:has(__DISC_MEMBERS__[aria-posinset="1"]
+    :is(.basicgamecarousel_Featured_2eJEJ, ._2eJEJmUJveWN1xIBo6qxQ_)
+    :is(.appportrait_PortraitImage_2IYf7, ._2IYf7aM4eYQ2Oh-ntmzHbm) img
+  ) {
+    --game-box-carousel-inset: 68px;
+  }
+
+  & __CARTRIDGE_MEMBERS__[aria-posinset="1"]
+    :is(.basicgamecarousel_Featured_2eJEJ, ._2eJEJmUJveWN1xIBo6qxQ_):has(
+      :is(.appportrait_PortraitImage_2IYf7, ._2IYf7aM4eYQ2Oh-ntmzHbm) img
+    ) {
+    --game-box-mirror: var(--game-box-object-mirror, none);
+
+    & > div > :is(.basicgamecarousel_CarouselCapsuleBackgroundGlow_1H3Kf, ._1H3KfkJV5jxe2CR41DtUi0) {
+      display: none;
+    }
+  }
+
+  & __CARTRIDGE_MEMBERS__[aria-posinset="1"]
+    :is(.basicgamecarousel_Featured_2eJEJ, ._2eJEJmUJveWN1xIBo6qxQ_)
+    :is(.appportrait_LibraryItemBox_WYgDg, .WYgDg9NyCcMIVuMyZ_NBC):has(
+      > :is(.appportrait_PortraitImage_2IYf7, ._2IYf7aM4eYQ2Oh-ntmzHbm) img
+    ) {
+    container-type: size;
+    overflow: visible;
+    background: transparent;
+    border: 0;
+    box-shadow: none;
+    outline: none !important;
+    animation: none;
+    transform: none;
+
+    &::after {
+      content: none !important;
+    }
+
+    & > :is(.appportrait_PortraitImage_2IYf7, ._2IYf7aM4eYQ2Oh-ntmzHbm) {
+      position: absolute;
+      inset: var(--cartridge-top, 50%) 0 var(--cartridge-bottom, auto) auto;
+      width: calc(min(100cqw, 100cqh * var(--cartridge-width-factor)) * var(--cartridge-size, 1));
+      height: auto;
+      aspect-ratio: var(--cartridge-aspect);
+      padding: 0;
+      --game-box-disc-ramp: var(--cartridge-disc-ramp-target, var(--cartridge-disc-idle-ramp, 0turn));
+      translate: 0 var(--cartridge-insert-rest, 0px);
+      scale: var(--cartridge-insert-scale, 1);
+      transform:
+        translate(var(--cartridge-right-padding), var(--cartridge-translate-y, -50%))
+        rotate(calc(var(--game-box-disc-clock) + var(--game-box-disc-ramp)));
+      /* Keep the cartridge's visible right edge aligned as it grows. */
+      transform-origin: var(--cartridge-disc-center-x, right) var(--cartridge-disc-center-y, center);
+      animation:
+        var(--cartridge-disc-animation, none) 1s linear infinite var(--cartridge-disc-state, paused),
+        var(--cartridge-insert-animation, none) 640ms 500ms backwards;
+      /* The easing starts at one turn per second and ends at rest. */
+      transition:
+        --game-box-disc-ramp 2s cubic-bezier(.333333, .666667, .666667, 1),
+        translate var(--cartridge-return-duration, 240ms) ease-out,
+        scale var(--cartridge-return-duration, 240ms) ease-out;
+      border-radius: 0;
+      background: var(--cartridge-shell) center / contain no-repeat;
+      --cartridge-shadow: drop-shadow(0 6px 8px #0008);
+      filter: var(--cartridge-selection-outline, ) var(--cartridge-shadow);
+
+      @starting-style {
+        --game-box-disc-ramp: var(--cartridge-disc-idle-ramp, 0turn);
+      }
+
+      @media (prefers-reduced-motion: reduce) {
+        --game-box-disc-ramp: 0turn;
+        translate: none;
+        scale: none;
+        animation: none;
+        transition: none;
+      }
+
+      &::before,
+      & img:is(.libraryassetimage_Image_24_Au, ._24_AuLm54JVe1Zc0AApCDR) {
+        position: absolute;
+        inset: var(--cartridge-label-inset);
+        width: var(--cartridge-label-width);
+        height: var(--cartridge-label-height);
+        padding: 0;
+        border-radius: var(--cartridge-label-radius);
+        clip-path: var(--cartridge-label-clip, none);
+        mask-image: var(--cartridge-label-mask, none);
+      }
+
+      &::before {
+        content: "";
+        background: #282c30;
+      }
+
+      &::after {
+        content: var(--cartridge-disc-outline, none);
+        position: absolute;
+        left: var(--cartridge-disc-center-x);
+        top: var(--cartridge-disc-center-y);
+        width: calc(var(--cartridge-disc-diameter) + 20px);
+        aspect-ratio: 1;
+        translate: -50% -50%;
+        border-radius: 50%;
+        box-shadow: 0 0 0 5px #fff;
+        pointer-events: none;
+        z-index: 2;
+      }
+
+      & img:is(.libraryassetimage_Image_24_Au, ._24_AuLm54JVe1Zc0AApCDR) {
+        z-index: 1;
+        object-fit: cover !important;
+        object-position: center top;
+      }
+    }
+
+  }
+}

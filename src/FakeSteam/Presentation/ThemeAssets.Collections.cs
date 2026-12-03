@@ -1,0 +1,59 @@
+﻿using System.Security.Cryptography;
+using System.Text;
+using System.Windows;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
+using FakeSteam.Steam;
+namespace FakeSteam.Presentation;
+
+public sealed partial class ThemeAssets
+{
+    public string? CollectionCover(SteamCollection collection)
+    {
+        var key=CollectionFileKey(collection.Name);
+        var platform = Roles.Platform(collection);
+        if (platform is not null && noSteamLogoCovers.GetValueOrDefault(platform) is { } logoFree && File.Exists(logoFree))
+            return logoFree;
+        var consoleKey=CollectionFileKey((platform ?? ConsoleCollections.Key(collection.Name)) switch
+        {
+            "gb" => "gameboy",
+            "psvita" => "vita",
+            var console => console
+        });
+        var steamKey = CollectionFileKey(collection.SteamName ?? collection.Name);
+        var mapped=collectionCovers.GetValueOrDefault(collection.Id)??collectionCoverNames.GetValueOrDefault(key)
+            ??collectionCoverNames.GetValueOrDefault(steamKey)??collectionCoverNames.GetValueOrDefault(consoleKey);
+        if(mapped is not null&&File.Exists(mapped))return mapped;
+        // Check for newly supplied covers before using a generated Steam collage.
+        if(Directory.Exists(collectionCoverDirectory)){
+            var added=Directory.EnumerateFiles(collectionCoverDirectory).Where(p=>Path.GetExtension(p).ToLowerInvariant() is ".png" or ".jpg" or ".jpeg" or ".webp")
+                .FirstOrDefault(p=>new[]{key,steamKey,consoleKey}.Contains(CollectionFileKey(Path.GetFileNameWithoutExtension(p))));
+            if(added is not null)return added;
+        }
+        var images=collection.Games.Select(game=>SteamArt(game,SteamArtworkSlot.Poster)).Where(p=>p is not null&&File.Exists(p)).Take(4).Cast<string>().ToArray();
+        if(images.Length==0)return null;
+        var identity=collection.Id+"|"+string.Join("|",images.Select(p=>p+"|"+new FileInfo(p).Length+"|"+File.GetLastWriteTimeUtc(p).Ticks));
+        var digest=Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(identity)))[..24];
+        var directory=Path.Combine(settings.BaseDirectory,"collection-covers");
+        var file=Path.Combine(directory,digest+".png");
+        if(File.Exists(file))return file;
+        try{
+            const int size=512;var drawing=new DrawingVisual();var loaded=images.Select(p=>BoxImage(p,600)).Where(b=>b is not null).Cast<BitmapSource>().ToArray();
+            if(loaded.Length==0)return null;
+            using(var dc=drawing.RenderOpen()){
+                dc.DrawRectangle(Brushes.Black,null,new Rect(0,0,size,size));
+                for(var i=0;i<loaded.Length;i++){
+                    var tile=loaded.Length==1?new Rect(0,0,size,size):loaded.Length==4?new Rect(i%2*256,i/2*256,256,256):new Rect(i*size/(double)loaded.Length,0,size/(double)loaded.Length,size);
+                    dc.PushClip(new RectangleGeometry(tile));var bitmap=loaded[i];var scale=Math.Max(tile.Width/bitmap.PixelWidth,tile.Height/bitmap.PixelHeight);
+                    var w=bitmap.PixelWidth*scale;var h=bitmap.PixelHeight*scale;
+                    dc.DrawImage(bitmap,new Rect(tile.X+(tile.Width-w)/2,tile.Y+(tile.Height-h)/2,w,h));dc.Pop();
+                }
+            }
+            var rendered=new RenderTargetBitmap(size,size,96,96,PixelFormats.Pbgra32);rendered.Render(drawing);
+            var encoder=new PngBitmapEncoder();encoder.Frames.Add(BitmapFrame.Create(rendered));Directory.CreateDirectory(directory);
+            var temporary=file+"."+Guid.NewGuid().ToString("N")+".pending";
+            try{using(var output=File.Create(temporary))encoder.Save(output);File.Move(temporary,file,true);}finally{if(File.Exists(temporary))File.Delete(temporary);}
+            return file;
+        }catch(Exception ex)when(ex is IOException or UnauthorizedAccessException or NotSupportedException){return null;}
+    }
+}

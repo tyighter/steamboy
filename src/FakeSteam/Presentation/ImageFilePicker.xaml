@@ -1,0 +1,56 @@
+<Window x:Class="FakeSteam.Presentation.ImageFilePicker"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Choose image" Icon="/SteamBoy;component/Branding/SteamBoy.ico" Width="1200" Height="800" MinWidth="640" MinHeight="420"
+        WindowStyle="None" ResizeMode="NoResize" ShowInTaskbar="False" WindowStartupLocation="CenterOwner"
+        Background="{DynamicResource DialogSurface}" Foreground="{DynamicResource DialogInk}" FontFamily="Segoe UI" PreviewKeyDown="PickerKeyDown">
+    <Window.Resources><ResourceDictionary>
+        <ResourceDictionary.MergedDictionaries><ResourceDictionary Source="ControllerPrompts.xaml"/></ResourceDictionary.MergedDictionaries>
+        <Style TargetType="ListBoxItem">
+            <Setter Property="HorizontalContentAlignment" Value="Stretch"/><Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+            <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="ListBoxItem">
+                <Border x:Name="Tile" Background="{DynamicResource DialogTile}" BorderBrush="Transparent" BorderThickness="3" CornerRadius="6" Margin="0,3" Padding="14,9"><ContentPresenter/></Border>
+                <ControlTemplate.Triggers><Trigger Property="IsSelected" Value="True"><Setter TargetName="Tile" Property="BorderBrush" Value="{DynamicResource DialogInk}"/><Setter TargetName="Tile" Property="Background" Value="{DynamicResource DialogSelection}"/></Trigger></ControlTemplate.Triggers>
+            </ControlTemplate></Setter.Value></Setter>
+        </Style>
+    </ResourceDictionary></Window.Resources>
+    <Grid Margin="34,24,34,22">
+        <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+        <TextBlock x:Name="PickerTitle" FontSize="32" FontWeight="Light" Margin="0,0,0,15"/>
+        <TextBox x:Name="PathField" Grid.Row="1" FontSize="20" Foreground="{DynamicResource DialogInk}" Background="{DynamicResource DialogTile}" BorderBrush="{DynamicResource DialogLine}" Padding="12,8" Margin="0,0,0,15" AutomationProperties.Name="Current image folder"/>
+        <Grid Grid.Row="2"><Grid.ColumnDefinitions><ColumnDefinition Width="5*"/><ColumnDefinition Width="3*"/></Grid.ColumnDefinitions>
+            <ListBox x:Name="Entries" Background="Transparent" Foreground="{DynamicResource DialogInk}" BorderThickness="0" SelectionChanged="EntryChanged" MouseDoubleClick="EntryConfirmed"
+                     ScrollViewer.HorizontalScrollBarVisibility="Disabled" VirtualizingPanel.IsVirtualizing="True" VirtualizingPanel.VirtualizationMode="Recycling" AutomationProperties.Name="Folders and images">
+                <ListBox.ItemTemplate><DataTemplate><DockPanel>
+                    <TextBlock Text="{Binding Glyph}" FontSize="27" Width="42" VerticalAlignment="Center" DockPanel.Dock="Left"/>
+                    <StackPanel><TextBlock Text="{Binding Name}" FontSize="22" TextTrimming="CharacterEllipsis"/><TextBlock Text="{Binding Kind}" FontSize="14" Foreground="{DynamicResource DialogMuted}"/></StackPanel>
+                </DockPanel></DataTemplate></ListBox.ItemTemplate>
+            </ListBox>
+            <Grid Grid.Column="1" Margin="24,3,0,3"><Grid.RowDefinitions><RowDefinition/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+                <Border Background="{DynamicResource DialogInset}" BorderBrush="{DynamicResource DialogLine}" BorderThickness="1" CornerRadius="8" Padding="15">
+                    <Grid><MediaElement x:Name="VideoPreview" Stretch="Uniform" LoadedBehavior="Manual" UnloadedBehavior="Close" IsMuted="True" Volume="0" MediaOpened="VideoPreviewOpened" MediaEnded="VideoPreviewEnded" MediaFailed="VideoPreviewFailed"/><Image x:Name="Preview" Stretch="Uniform"/><TextBlock x:Name="PreviewHint" TextWrapping="Wrap" TextAlignment="Center" Foreground="{DynamicResource DialogMuted}" FontSize="23" VerticalAlignment="Center"/></Grid>
+                </Border>
+                <StackPanel Grid.Row="1" Margin="0,15,0,0"><TextBlock x:Name="PreviewName" FontSize="22" TextWrapping="Wrap"/><TextBlock x:Name="PreviewInfo" FontSize="17" Foreground="{DynamicResource DialogMuted}" Margin="0,6,0,0"/></StackPanel>
+            </Grid>
+        </Grid>
+        <StackPanel Grid.Row="3" Margin="0,14,0,12"><TextBlock x:Name="DefaultFolderText" FontSize="16" Foreground="{DynamicResource DialogMuted}" TextTrimming="CharacterEllipsis"/><TextBlock x:Name="PickerStatus" FontSize="17" TextWrapping="Wrap" Margin="0,6,0,0" AutomationProperties.LiveSetting="Polite"/></StackPanel>
+        <WrapPanel Grid.Row="4" HorizontalAlignment="Right">
+            <WrapPanel.Resources><Style TargetType="Button" BasedOn="{StaticResource XboxPrompt}"/></WrapPanel.Resources>
+            <Button x:Name="ChoosePrompt" Content="Open" Tag="A" Click="ChooseClicked"/><Button Content="Cancel" Tag="B" Click="CancelClicked"/>
+            <Button x:Name="SaveDefaultPrompt" Content="Use folder as default" Tag="X" Click="SaveDefaultClicked"/>
+            <Button Content="Default folder" Tag="Y" Click="DefaultClicked"/><Button Content="Up one folder" Tag="LB" Click="ParentClicked"/>
+            <Button Content="Project folder" Tag="RB" Click="ProjectClicked"/><Button Content="Drives / Network" Tag="View" Click="DrivesClicked"/>
+        </WrapPanel>
+        <Grid x:Name="NetworkAddressLayer" Grid.RowSpan="5" Visibility="Collapsed" Background="{DynamicResource DialogSurface}">
+            <Border MaxWidth="850" Padding="28" Background="{DynamicResource DialogTile}" CornerRadius="12" VerticalAlignment="Center"><StackPanel>
+                <TextBlock Text="Open network location" FontSize="30"/>
+                <TextBlock Text="Enter a server or share, such as \\NAS\Posters" FontSize="18" Foreground="{DynamicResource DialogMuted}" Margin="0,10,0,15"/>
+                <TextBox x:Name="NetworkAddress" FontSize="24" Padding="12,8" Foreground="{DynamicResource DialogInk}" Background="{DynamicResource DialogTile}"/>
+                <UniformGrid x:Name="NetworkKeyboard" Columns="10" Margin="0,18,0,18"/>
+                <WrapPanel HorizontalAlignment="Right"><WrapPanel.Resources><Style TargetType="Button" BasedOn="{StaticResource XboxPrompt}"/></WrapPanel.Resources>
+                    <Button Content="Type key" Tag="A" Click="NetworkTypeClicked"/><Button Content="Cancel" Tag="B" Click="NetworkCancelClicked"/><Button Content="Open" Tag="X" Click="NetworkOpenClicked"/>
+                    <Button Content="Upper / lower" Tag="Y" Click="NetworkCaseClicked"/><Button Content="Backspace" Tag="LB" Click="NetworkBackspaceClicked"/><Button Content="Slash" Tag="RB" Click="NetworkSlashClicked"/>
+                </WrapPanel>
+            </StackPanel></Border>
+        </Grid>
+    </Grid>
+</Window>

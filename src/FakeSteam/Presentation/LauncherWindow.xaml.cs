@@ -1,0 +1,2344 @@
+using System.ComponentModel;
+
+using System.Windows;
+
+using System.Windows.Controls;
+
+using System.Text.Json;
+
+using System.Windows.Input;
+
+using System.Windows.Interop;
+
+using System.Windows.Media;
+
+using System.Windows.Threading;
+
+using FakeSteam.Steam;
+
+using FakeSteam.Windows;
+
+
+
+namespace FakeSteam.Presentation;
+
+
+
+public partial class LauncherWindow : Window
+
+{
+
+    internal event EventHandler? StartupReady;
+
+    private bool startupComplete;
+
+    internal bool ExitResident;
+
+    private bool initialized;
+
+    private readonly Settings settings;
+
+    private readonly LauncherLog log;
+
+    private readonly SteamClient steam;
+
+    private readonly GameSession session;
+
+    private readonly DispatcherTimer inputTimer = new(DispatcherPriority.Input) { Interval = TimeSpan.FromMilliseconds(16) };
+
+    private readonly DispatcherTimer focusReturnTimer = new() { Interval = TimeSpan.FromMilliseconds(125) };
+
+
+
+    private readonly Gamepad pad = new();
+
+    private readonly NavigationSound navigationSound = new();
+
+    private readonly NavigationSound dialogueSound = new(tink: true);
+
+    private readonly CancellationTokenSource closing = new();
+
+    private SteamLibrary library = new(null, [], []);
+
+    private ThemeAssets? theme;
+
+    private enum Shelf { Recent, Collections, Members }
+
+    private enum SettingsRow { Theme, StandardBoxes, StandardAngles, StandardSelector, CoverSpacing, XmbBoxes, XmbSpacing, BladesGem, BladesOpacity, BladesOpaqueSides, BladesWhiteText, AdventureHD2D, AdventurePixelDetail, RecentCount, CoverOverlays, StaticWallpaper, Wallpaper, WallpaperRandomStart, WallpaperAudio, HomeTrailers, TrailerCache, TrailerDelay, DiscStrength, CartridgeStrength, CartridgeTilt, ThemeSounds, AdventureAmbience, ScreenshotInterval, ScreenshotCleanup, ControllerSetup, LibraryTools, SyncLibraryArtwork, ScanSpines, ShortcutFolder, ScanShortcuts, AddShortcut, RecompGames, EpicGames, NoSteamLogos, ConsoleNames, FirstRunSetup, Fullscreen, UpdateRecovery }
+    private bool SettingsAvailable(SettingsRow row)=>row switch{
+        SettingsRow.AdventureHD2D or SettingsRow.AdventurePixelDetail or SettingsRow.AdventureAmbience=>adventureEnabled,
+        SettingsRow.BladesGem or SettingsRow.BladesOpacity or SettingsRow.BladesOpaqueSides or SettingsRow.BladesWhiteText=>bladesEnabled,
+        SettingsRow.XmbBoxes or SettingsRow.XmbSpacing => xmbEnabled,
+        SettingsRow.HomeTrailers or SettingsRow.TrailerDelay=>ThemeIndex==0,
+        SettingsRow.StandardAngles => ThemeIndex == 0 || xmbEnabled,
+        SettingsRow.StandardBoxes or SettingsRow.StandardSelector or SettingsRow.CoverSpacing => ThemeIndex == 0,
+        SettingsRow.StaticWallpaper or SettingsRow.Wallpaper or SettingsRow.WallpaperRandomStart or SettingsRow.WallpaperAudio=>!adventureEnabled,
+        _=>true
+    };
+    private SettingsRow[] SettingsNavigation =>
+        settingsGroups[settingsCategory].Rows.Select(item => item.Row).Where(SettingsAvailable).ToArray();
+
+    private Shelf shelf;
+
+    private IReadOnlyList<Game> recent = [];
+
+    private SteamCollection? openCollection;
+
+    private SteamCollection? preparedCollection;
+    private int preparedCollectionSelection=-1;
+
+    private bool collectionClosing;private bool collectionOpening;private int collectionOpenSequence;
+    private Task collectionPreparation = Task.CompletedTask;
+
+    private CancellationTokenSource? collectionPreparationCancellation;
+
+    private int recentIndex, collectionIndex, memberIndex;
+
+    private int recentCount;
+
+    private bool settingsOpen;
+
+    private SettingsRow settingsRow;
+
+    private string? settingsDetailKey;
+
+    private readonly string preferencesPath;
+
+    private readonly DispatcherTimer scrollTimer = new() { Interval = TimeSpan.FromMilliseconds(16) };
+
+    private long scrollStarted;
+
+    private double scrollOrigin;
+
+    private double scrollTarget;
+
+    private bool busy;
+    private long returnFocusUntil;
+
+    private bool detailsOpen;
+
+    private long lastConfirmAt;
+
+    private int confirmSources;
+
+
+
+    public LauncherWindow(Settings settings, LauncherLog log)
+
+    {
+        ControllerProfiles.Configure(settings.BaseDirectory);
+
+        this.settings = settings;
+
+        this.log = log;
+
+        steam = new SteamClient(settings, log);
+
+        session = new GameSession(settings, log);
+
+        gameMedia = new GameMedia(settings, log, closing.Token);
+
+        preferencesPath = Path.Combine(settings.BaseDirectory, "home-preferences.json");
+
+        recentCount = LoadRecentCount();
+
+        screenshotPreferences = LoadScreenshotPreferences();
+
+        LoadHomeTrailerPreference();
+        LoadCoverOverlayPreference();
+
+        LoadTrailerDelay();
+
+        LoadAdventureMode();
+
+        LoadAudioOptions();
+
+        wallpaperOverride = LoadWallpaperPreference();
+
+        wallpaperPlayback=LoadWallpaperPlayback();
+
+        InitializeComponent();
+        PromptInput.Configure(this, button => (string?)button.Tag switch
+        {
+            "LB" => "PgUp", "RB" => "PgDn", "Y" => "F8", "View" => "F2", "Menu" => "F3", _ => null
+        });
+        Activated += (_, _) => PromptInput.Sync(this);
+
+        Cases.DeferRendering=CollectionsRow.DeferRendering=adventureEnabled||xmbEnabled||bladesEnabled||horizonEnabled;
+        MembersRow.DeferRendering=Cases.DeferRendering||(collectionOpening&&!MembersRow.Progressive);
+
+        CreateSetupRows();
+        SetupSettingsCategories();
+        SetupEffectSettings();
+
+        SetupGameMedia();
+        SetupTouchNavigation();SetupArtworkPrediction();
+
+        SetupGameActions();
+        newMediaTimer.Tick+=(_,_)=>CheckNewMedia();newMediaTimer.Start();
+
+        CompositionTarget.Rendering+=MonitorPerformance;
+
+        focusReturnTimer.Tick += (_, _) => KeepReturnFocus();
+
+        HomeTitleBlock.SizeChanged += (_, _) =>
+        {
+            if (shelf != Shelf.Members || memberCarouselFitTimer?.IsEnabled != true) FitRows();
+            PositionHomeTitle();
+        };
+        HomeTitleGlass.SizeChanged += (_, _) => PositionHomeTitle();
+
+        Loaded+=(_,_)=>CompositionTarget.Rendering+=UpdateTitleGlass;
+
+        Cases.SizeChanged += (_, _) => PositionHomeTitle();
+
+        MembersRow.SizeChanged += (_, _) => PositionHomeTitle();
+
+        CollectionsRow.SizeChanged += (_, _) => PositionHomeTitle();
+
+        WallpaperLayer.SizeChanged += (_, _) => FrameWallpaper();
+
+        HomeScroll.SizeChanged += (_, _) => FitRows();
+
+        HomeScroll.ScrollChanged += (_, change) =>
+
+        {
+
+            PositionHomeTitle();
+
+            if (change.ViewportHeightChange != 0) FitRows();
+
+            if (change.ExtentHeightChange != 0 || change.ViewportHeightChange != 0) ScrollToShelf();
+
+        };
+
+        HomeScroll.PreviewMouseWheel += (_, wheel) =>
+
+        {
+
+            CancelHover();
+
+            Execute(wheel.Delta>0?PadAction.Up:PadAction.Down);
+
+            wheel.Handled = true;
+
+        };
+
+        scrollTimer.Tick += (_, _) =>
+
+        {
+
+            var elapsed = Math.Clamp((Environment.TickCount64 - scrollStarted) / (double)CarouselMotion.DurationMilliseconds, 0, 1);
+
+            var position = scrollOrigin + (scrollTarget - scrollOrigin) * CarouselMotion.Ease.Ease(elapsed);
+
+            HomeScroll.ScrollToVerticalOffset(elapsed >= 1 ? scrollTarget : position);
+
+            if (elapsed >= 1)
+
+            {
+
+                scrollTimer.Stop();
+
+                UpdateSelectionPreview();
+
+            }
+
+        };
+
+        SourceInitialized += (_, _) =>
+
+        {
+
+            var source = (HwndSource)PresentationSource.FromVisual(this);
+
+            source.AddHook(DisplayMessage);
+
+        };
+
+        Loaded += async (_, _) =>
+
+        {
+
+            if (initialized) return;
+
+            initialized = true;
+
+            LoadWindowMode();
+
+            await Refresh();
+
+            performance.Record("Startup ready",startupWatch.Elapsed.TotalMilliseconds);
+
+            StartupReady?.Invoke(this, EventArgs.Empty);
+            _ = ScanShortcutFolder(startup: true);
+
+            log.Write($"Launcher window initialized at {ActualWidth:0} × {ActualHeight:0} DIPs. Rendered {Cases.Children.Count} carousel slots.");
+
+        };
+
+        Closed += (_, _) =>
+
+        {
+            EndUsage();
+            pad.Dispose();
+
+            CompositionTarget.Rendering-=UpdateTitleGlass;
+
+            CompositionTarget.Rendering-=MonitorPerformance;
+
+            libraryTools?.Close();newMediaTimer.Stop();CancelMediaQueue();
+
+            DisposeThemeAudio();
+
+            navigationSound.Dispose();
+
+            dialogueSound.Dispose();
+
+            closing.Cancel();
+
+            focusReturnTimer.Stop();
+
+            CancelHover();
+
+            pointerTimer.Stop();
+
+            CloseDetails();
+
+            CloseScreenshotReview();
+
+            CancelCollectionPreparation();
+
+            inputTimer.Stop();
+
+            scrollTimer.Stop();
+
+            WallpaperMovie.Close();
+
+        };
+
+        Closing += (_, e) =>
+
+        {
+
+            if (ExitResident) return;
+
+            e.Cancel = true;
+
+            HideResident();
+
+        };
+
+        Activated += async (_, _) =>
+        {
+            if (returningToRecompProject is { } project)
+            {
+                returningToRecompProject = null;
+                _ = RefreshRecompAfterReturn(project, null, showList: true);
+            }
+            else if (returningFromGameLauncher && detailsOpen && detailGame is { } launcherGame)
+            {
+                returningFromGameLauncher = false;
+                if (detailLauncher?.RecompProject is { } detailProject)
+                    _ = RefreshRecompAfterReturn(detailProject, launcherGame, showList: false);
+                else
+                    _ = LoadDetailLauncher(launcherGame);
+            }
+            var returningFromManagement = managementWorking;
+            HidePointer();
+            UpdateGameWorkBudget();
+            await pad.SetGameInput(sessionWork && activeGameWindow == IntPtr.Zero);
+            pad.Reset();
+            steamUiHandoff = false;
+            if (returningFromManagement || managementWorking || !IsActive) return;
+            await RefreshPrimaryAction();
+            if (IsActive && !managementWorking && startupComplete && !busy && GameActionLabel != "Resume")
+                steam.ExitBigPicture();
+            UpdateSelectionPreview();
+        };
+
+        Deactivated += (_, _) =>
+
+        {
+            foregroundLostAt=Environment.TickCount64;
+            UpdateGameWorkBudget();
+            _ = pad.SetGameInput(true);
+            pad.Reset();
+
+            CancelHover();
+
+            StopGalleryMovie();
+
+        };
+
+        StateChanged += (_, _) =>
+
+        {
+            UpdateGameWorkBudget();
+
+            pad.Reset();
+
+            if (WindowState == WindowState.Normal)
+
+            {
+
+                if (fullscreen) Desktop.Fit(this, settings.Monitor);
+
+                if (!detailsOpen && WallpaperMovie.Source is not null) WallpaperMovie.Play();
+
+                UpdateSelectionPreview();
+
+            }
+
+            else
+
+            {
+
+                CancelHover();
+
+                if (WallpaperMovie.Source is not null) WallpaperMovie.Pause();
+
+            }
+
+        };
+
+
+
+        inputTimer.Tick += (_, _) =>
+
+        {
+
+            if ((!IsActive&&!Desktop.ForegroundIs(this)) || WindowState != WindowState.Normal || settings.Input == "keyboard") return;
+
+            var inAdventure = adventureEnabled && !settingsOpen && !detailsOpen;
+
+            var action = pad.Poll(inAdventure && adventure?.CanWalk != false,
+
+                inAdventure && adventure?.ChoiceMenu == true);
+
+            if (action is not null) ExecuteInput(action.Value, fromPad: true);
+
+        };
+
+        PreviewKeyDown += KeyboardNavigation;
+
+        Activated+=(_,_)=>UpdateThemeAudio();Deactivated+=(_,_)=>{performance.Pause();UpdateThemeAudio();};StateChanged+=(_,_)=>{performance.Pause();UpdateThemeAudio();};
+
+    }
+
+
+
+    private SteamCollection? SelectedCollection => library.Collections.ElementAtOrDefault(collectionIndex);
+
+    private Game? Selected => detailGame ?? toolGame ?? adventureGame ?? (adventureEnabled ? adventure?.CurrentGame : horizonEnabled ? HorizonSelectedGame : bladesEnabled ? BladesSelected : xmbEnabled ? XmbGames.ElementAtOrDefault(xmbGameIndex) : shelf switch
+
+    {
+
+        Shelf.Recent => recent.ElementAtOrDefault(recentIndex),
+
+        Shelf.Members => openCollection?.Games.ElementAtOrDefault(memberIndex),
+
+        _ => null
+
+    });
+
+
+
+    private IntPtr DisplayMessage(IntPtr hwnd, int message, IntPtr wParam, IntPtr lParam, ref bool handled)
+
+    {
+
+        if (message is Desktop.DisplayChange or Desktop.DpiChange)
+
+            Dispatcher.BeginInvoke(() => { if (fullscreen && WindowState == WindowState.Normal) Desktop.Fit(this, settings.Monitor); });
+
+        return IntPtr.Zero;
+
+    }
+
+
+
+    private Task Refresh()=>RefreshLibrary(false);
+
+    private async Task RefreshLibrary(bool preserveDetails)
+
+    {
+
+        if (busy||libraryRefreshing) return;
+        libraryInputContext=InputContext();libraryRefreshing=true;
+
+        CancelHover();
+
+        collectionOpenSequence++;collectionOpening=false;
+        var reopenDetails = detailsOpen;
+        var keepDetails=preserveDetails&&detailsOpen;
+        var detailRestore=detailsOpen?Selected:null;
+        var bladeRestore=bladesEnabled?Selected?.Key:null;
+        var xmbRecentRestore = xmbEnabled && xmbColumn == 0 ? XmbGames.ElementAtOrDefault(xmbGameIndex)?.Key : null;
+        var horizonRestore = horizonEnabled ? HorizonSelectedGame?.Key : null;
+
+        if(!keepDetails)CloseDetails();
+
+        CancelCollectionPreparation();
+
+        busy = true;
+
+        var refreshWatch=System.Diagnostics.Stopwatch.StartNew();
+
+        long scanMilliseconds=0;
+
+        Status.Text = "Reading Steam library…";
+
+        var recentKey = recent.ElementAtOrDefault(recentIndex)?.Key;
+
+        var collectionKey = SelectedCollection?.Id;
+
+        var memberKey = openCollection?.Games.ElementAtOrDefault(memberIndex)?.Key;
+
+        var openedKey = openCollection?.Id;
+
+        try
+
+        {
+
+            var scanned = await Task.Run(() =>
+
+            {
+
+                var snapshot = ApplyCollectionEdits(ShortcutImport.Apply(steam.Scan()));
+                snapshot = ConsolePreferences.Load(settings, snapshot.UserDirectory).ApplyNames(snapshot, new CollectionRoles(settings));
+
+                return (snapshot, new ThemeAssets(settings, snapshot, log));
+
+            });
+
+            if (closing.IsCancellationRequested) return;
+
+            (library, theme) = scanned;
+            theme.CoverOverlaysEnabled = automaticCoverOverlays;
+            theme.MatchedArtwork = FindMatchedArtwork;
+            theme.MatchedSpine = FindMatchedSpine;
+            theme.CoverMetadata = game =>
+            {
+                var metadata = gameMedia.LaunchBox.Get(game)?.Metadata;
+                return gameMedia.LaunchBox.HasManualMatch(game) && metadata is not null
+                    ? metadata : scanned.Item2.DisplayMetadata(game, metadata);
+            };
+
+            TrackLibraryAdditions();
+            library = ApplyRecentLaunches(library);
+
+            scanMilliseconds=refreshWatch.ElapsedMilliseconds;
+
+            var catalogGames = library.Games.Concat(library.Recent).Concat(library.Collections.SelectMany(item => item.Games))
+
+                .DistinctBy(game => game.Key);
+
+            _ = RefreshCatalog(gameMedia.LaunchBox.Prepare(catalogGames, theme), theme);
+
+            ResetRecent(recentKey);
+            if (xmbRecentRestore is not null)
+            {
+                var xmbIndex = recent.ToList().FindIndex(game => game.Key == xmbRecentRestore);
+                if (xmbIndex >= 0) xmbGameIndex = xmbIndex;
+            }
+            if(bladesEnabled&&bladeRestore is not null)RestoreBladesSelection(bladeRestore,reopenDetails);
+            RestoreHorizonSelection(horizonRestore);
+
+            collectionIndex = Math.Max(0, library.Collections.ToList().FindIndex(item => item.Id == collectionKey));
+
+            ResetStandardCollections();
+
+            openCollection = library.Collections.FirstOrDefault(item => item.Id == openedKey);
+
+            memberIndex = Math.Max(0, openCollection?.Games.ToList().FindIndex(game => game.Key == memberKey) ?? 0);
+
+            ResetMembers(false);
+
+            if (shelf == Shelf.Members && openCollection?.Games.Count is not > 0) shelf = Shelf.Collections;
+
+            if (shelf == Shelf.Collections && library.Collections.Count == 0) shelf = Shelf.Recent;
+
+            ChangeWallpaper();
+
+            Status.Text = library.Root is null ? "Steam installation was not found." :
+
+                library.Games.Count == 0 ? "No installed games or shortcuts found." : "D-pad or left stick to browse";
+
+        }
+
+        catch (Exception ex)
+
+        {
+
+            log.Write(ex.ToString());
+
+            Status.Text = $"Library refresh failed. Details in {log.Path}";
+
+        }
+
+        finally
+
+        {
+
+            busy = false;libraryRefreshing=false;
+
+            if (!closing.IsCancellationRequested)
+
+            {
+
+                Render();
+
+                log.Write($"Library ready in {refreshWatch.ElapsedMilliseconds} ms (scan/assets {scanMilliseconds} ms, presentation {refreshWatch.ElapsedMilliseconds-scanMilliseconds} ms; theme {(xmbEnabled ? "XMB" : adventureEnabled ? "Adventure" : "Standard")}).");
+
+                if (reopenDetails&&detailRestore is {} pinned){var restored=AllGames().FirstOrDefault(g=>g.Key==pinned.Key)??pinned;if(keepDetails){detailGame=restored;DetailPoster.Source=theme?.BoxImage(theme.CoverArt(restored),450);ApplyDetailsMetadata(restored,DisplayMetadata(restored));UpdateDetailFocus();}else{toolGame=restored;OpenGameDetails();}}
+                DrainLibraryInput();
+
+            }
+
+        }
+
+    }
+
+
+
+    private void FitRows()
+
+    {
+
+        var height = HomeScroll.ViewportHeight;
+
+        if (height <= 0) return;
+
+        // Reserve one full viewport for Recents so neither the collection heading nor its tiles peek through.
+
+        RecentPage.MinHeight = UpperCollectionsHost.MinHeight = LowerCollectionsHost.MinHeight = Math.Ceiling(height);
+
+        CollectionsPage.Height = UpperCollectionsHost.Height = LowerCollectionsHost.Height = Math.Ceiling(height);
+
+        // Both game shelves use the same dimensions regardless of the header row.
+
+        var gameViewport=height-(HomeHeaderRow.Height.Value==0 ? 135 : 0);
+
+        var desired=Math.Clamp(gameViewport*1.13,130,1000);
+
+        var ratio=GameCase.LowestOutlineBottom(.71,1,1.28,.738)-GameCase.HighestOutlineTop(.71,1,1.28,.738);
+
+        var available=ActualHeight-72-ActualHeight*.12-HomeTitleBlock.ActualHeight-24;
+        var memberReserve=upperCollections?Math.Clamp(ActualHeight*.20-84,90,200)+30:0;
+
+        Cases.Height = Math.Min(desired,Math.Max(130,available/ratio));
+        MembersRow.Height = Math.Min(desired,Math.Max(130,(available-memberReserve)/ratio));
+
+        var viewportTop=HomeScroll.TranslatePoint(new Point(),this).Y;
+
+        var rowTop=ActualHeight-72-viewportTop-Cases.LowestSelectionBottom();
+
+        RecentCaseOffset.Y=rowTop-Cases.Margin.Top;
+
+        MemberCaseOffset.Y=ActualHeight-72-viewportTop-MembersRow.LowestSelectionBottom()-memberReserve;
+
+        LayoutCollections(false);
+
+        PositionHomeTitle();
+
+    }
+
+
+
+    private void ResetRecent(string? previous)
+
+    {
+
+        recent = library.Recent.Take(recentCount).ToArray();
+
+        recentIndex = Math.Max(0, recent.ToList().FindIndex(game => game.Key == previous));
+
+        var featured = recent.Count == 0 || adventureEnabled || xmbEnabled || bladesEnabled || horizonEnabled ? null : nextRecentFeatured??CartridgeVisual.Create(recent[0], theme!, library.Collections);
+        nextRecentFeatured=null;
+
+        var firstCaseDepth = standardBoxes && featured is not null && recent.Count > 1 ? theme!.Get(recent[1]).Depth : 0;
+
+        Cases.PrepareEnteringTile=ThemeIndex==0&&theme is { } assets?PrepareStandardCovers(recent,assets):null;
+
+        Cases.SetItems(recent.Count, false, index => Box(recent[index]), index => MatchedTitle(recent[index]),
+
+            index => SelectGame(Shelf.Recent, index), firstFeatured: featured, firstCaseDepth: firstCaseDepth);
+
+    }
+
+
+
+    private ThemeAssets? memberRowAssets;
+    private string memberRowIdentity="";
+    private void ResetMembers(bool unfold)
+    {
+        if(openCollection is null){MembersRow.CancelPrime();return;}
+        var members=openCollection.Games;
+        var identity=openCollection.Id+"|"+string.Join('|',members.Select(g=>g.Key));
+        if(ReferenceEquals(memberRowAssets,theme)&&identity==memberRowIdentity)return;
+        memberRowAssets=theme;memberRowIdentity=identity;
+        MembersRow.PrepareEnteringTile=theme is { } assets?PrepareStandardCovers(members,assets):null;
+        MembersRow.SetItems(members.Count,false,index=>Box(members[index]),index=>MatchedTitle(members[index]),index=>SelectGame(Shelf.Members,index),unfold);
+    }
+
+    private CarouselVisual Box(Game game)
+
+    {
+
+        var art = theme!.Get(game);
+
+        return GameCase.Create(MatchedTitle(game), theme.BoxImage(art.Cover, 600), theme.SpineImage(art.Spine), standardBoxes ? art.Depth : 0,
+
+            spineRotation: art.SpineRotation, spineLogo: art.SpineLogo, sharpCorners: HasSharpCorners(game),
+
+            platform: theme.CasePlatform(game, library.Collections),
+
+            steamLogo: theme.BoxImage(theme.SteamArt(game, SteamArtworkSlot.Logo), 900),
+
+            pokemon:theme.PokemonCollectionMember(game),
+
+            rightArt:theme.BoxImage(art.RightSide,0),topArt:theme.BoxImage(art.TopSide,0),customSpine:art.CustomSpine,alignment:art.Alignment,rightRotation:art.RightSideRotation,
+            defaultCoverFrame: theme.HasDefaultCoverFrame(game, art.Cover));
+
+    }
+
+
+
+    private bool HasSharpCorners(Game game)
+
+    {
+
+        var platform = theme?.CatalogPlatform(game).Platform;
+
+        return platform is not null && platform.Split([';', '|', ',']).Any(ConsoleCollections.HasSharpCorners);
+
+    }
+
+
+
+    private Task PrepareCollection(SteamCollection? collection)
+
+    {
+
+        var selection=collection is null?0:Math.Clamp(standardMembers.GetValueOrDefault(collection.Id),0,Math.Max(0,collection.Games.Count-1));
+        if (collection == preparedCollection&&selection==preparedCollectionSelection) return collectionPreparation;
+
+        CancelCollectionPreparation();
+
+        if (collection is null || theme is not { } assets) return Task.CompletedTask;
+
+        preparedCollection = collection;preparedCollectionSelection=selection;
+
+        collectionPreparationCancellation = CancellationTokenSource.CreateLinkedTokenSource(closing.Token);
+
+        var token = collectionPreparationCancellation.Token;
+        var boxes = standardBoxes;
+
+        var visible=MembersRow.VisibleIndices(collection.Games.Count,selection,HomeScroll.ActualWidth,MembersRow.Height);
+        var titles=visible.Select(i=>MatchedTitle(collection.Games[i])).ToArray();
+
+        collectionPreparation = Task.Run(async () =>
+        {
+            await artworkWorker.WaitAsync(token).ConfigureAwait(false);
+            try{
+            using var timing=performance.Measure("Collection artwork preparation");
+
+            for (var i=0;i<visible.Length;i++)
+
+            {
+
+                if (token.IsCancellationRequested) return;
+                gameMedia.BackgroundAllowed.Wait(token);
+
+                PrepareGameArtwork(collection.Games[visible[i]],assets,library.Collections,boxes,titles[i]);
+
+            }
+            }finally{artworkWorker.Release();}
+        },token);
+
+        return collectionPreparation;
+
+    }
+
+
+
+    private void CancelCollectionPreparation()
+
+    {
+
+        if (collectionPreparationCancellation is null) return;
+
+        collectionPreparationCancellation.Cancel();
+
+        collectionPreparationCancellation.Dispose();
+
+        collectionPreparationCancellation = null;
+
+        preparedCollection = null;preparedCollectionSelection=-1;
+
+        collectionPreparation = Task.CompletedTask;
+
+    }
+
+
+
+    private void SelectGame(Shelf row, int index)
+
+    {
+
+        if (busy) return;
+
+        shelf = row;
+
+        if (row == Shelf.Recent) recentIndex = index;
+
+        else memberIndex = index;
+
+        OpenGameDetails();
+
+    }
+
+
+
+    private async void OpenCollection(int index)
+    {
+        using var timing=performance.Measure("Collection open");
+        if(busy||collectionClosing||theme is null)return;
+        if(openCollection is {} previousCollection)standardMembers[previousCollection.Id]=memberIndex;
+        artworkIdle.Stop();artworkPrediction?.Cancel();
+        CancelHover();collectionIndex=Math.Clamp(index,0,Math.Max(0,library.Collections.Count-1));
+        var collection=SelectedCollection;var assets=theme;var sequence=++collectionOpenSequence;
+        var isUpper=collection is not null&&!assets.Roles.IsConsole(collection);
+        if(upperCollections!=isUpper){upperCollections=isUpper;ResetStandardCollections();}
+        var preparation=PrepareCollection(collection);collectionOpening=true;
+        var boxes = standardBoxes;
+        openCollection=collection;memberIndex=Math.Clamp(collection is null?0:standardMembers.GetValueOrDefault(collection.Id),0,Math.Max(0,(collection?.Games.Count??0)-1));
+        ResetMembers(false);MembersRow.Progressive=CollectionsRow.Progressive=true;
+        MembersRow.DeferRendering=false;MembersRow.Opacity=1;
+        shelf=collection?.Games.Count>0?Shelf.Members:Shelf.Collections;
+        // Move the existing collection covers immediately; individual games arrive
+        // as their model and GPU resources become ready rather than gating entry.
+        Render(true);FitRows();ScrollToShelf();
+        await Dispatcher.InvokeAsync(()=>{},DispatcherPriority.Render);
+        try{
+            var token=collectionPreparationCancellation?.Token??closing.Token;
+            var selected=-1;
+            do{
+                selected=memberIndex;
+                await MembersRow.PrimeAsync(selected,MembersRow.Height,false,i=>{
+                    var game=collection!.Games[i];var title=MatchedTitle(game);
+                    return Task.Run(()=>PrepareGameArtwork(game,assets,library.Collections,boxes,title),token);
+                },token,true,upperCollections?45:-45);
+            }while(selected!=memberIndex&&sequence==collectionOpenSequence);
+            var compactHeight=Math.Clamp(ActualHeight*.20-84,90,200);var indices=StandardCollectionIndices;
+            await CollectionsRow.PrimeAsync(Math.Max(0,StandardCollectionPosition),compactHeight,true,i=>Task.Run(()=>{var c=library.Collections[indices[i]];GameCase.Prepare(c.Name,assets.CollectionImage(c),null,boxes ? .14 : 0,square:true);},token),token,true);
+            await preparation;
+        }catch(OperationCanceledException){return;}
+        catch(Exception ex){log.Write("Could not stage collection visuals: "+ex.Message);if(sequence==collectionOpenSequence){ReturnToCollections();Render(false);}return;}
+        finally{
+            if(sequence==collectionOpenSequence){collectionOpening=false;MembersRow.Progressive=CollectionsRow.Progressive=false;}
+        }
+        if(sequence==collectionOpenSequence&&!closing.IsCancellationRequested)Render(false);
+
+    }
+
+    private void Render(bool animate = false)
+
+    {
+        if(statusMedia&&launchMediaGameKey!=Selected?.Key)ClearLaunchVisuals();
+
+        if (theme is null) return;
+
+        using var renderTiming=performance.Measure("Render "+ThemeName);
+        if(animate&&startupComplete)performance.BeginInteraction();
+
+        Cases.DeferRendering=CollectionsRow.DeferRendering=adventureEnabled||xmbEnabled||bladesEnabled||horizonEnabled;
+        MembersRow.DeferRendering=Cases.DeferRendering||(collectionOpening&&!MembersRow.Progressive);
+
+        using(performance.Measure("Collection row presentation"))LayoutCollections(animate);
+
+        CarouselMotion.Fade(Cases, shelf == Shelf.Recent ? 1 : 0, animate);
+
+        var selected = Selected;
+
+        if (selected is null) CloseDetails();
+        if (!detailsOpen && coverShelvesNeedRefresh) ResetCoverShelves();
+
+        var collection = shelf == Shelf.Collections ? SelectedCollection : null;
+
+        if (collection is not null) _ = PrepareCollection(collection);
+
+        else if (shelf == Shelf.Recent) CancelCollectionPreparation();
+
+        ShowMetadata(selected, collection);
+
+        DetailsPanel.Visibility = detailsOpen ? Visibility.Visible : Visibility.Collapsed;
+        if (detailsOpen) UpdateDetailCase();
+
+        HomeLayout.Visibility = detailsOpen ? Visibility.Hidden : Visibility.Visible;
+
+        HomeTitleHost.Visibility = Visibility.Visible;
+
+        HomeHeaderRow.Height = new GridLength(shelf != Shelf.Recent ? 0 : 135);
+
+        SettingsPanel.Visibility = settingsOpen ? Visibility.Visible : Visibility.Collapsed;
+
+        HomeScroll.Visibility = detailsOpen ? Visibility.Hidden : Visibility.Visible;
+
+        HoverLayer.Visibility = settingsOpen ? Visibility.Hidden : HomeScroll.Visibility;
+
+        BackButton.Content = settingsOpen && consoleNameEditor is not null ? "Cancel"
+            : settingsOpen && !settingsRailFocused ? "Categories" : "Back";
+
+        BackButton.Visibility = settingsOpen || shelf != Shelf.Recent ? Visibility.Visible : Visibility.Collapsed;
+
+        var wallpaperControls = settingsOpen && settingsRow == SettingsRow.Wallpaper;
+
+
+        var quitControls = settingsOpen && settingsRailFocused && settingsQuitFocused;
+
+
+        var cleanupControls = settingsOpen && settingsRow is SettingsRow.AdventureHD2D or SettingsRow.ScreenshotCleanup or SettingsRow.HomeTrailers or SettingsRow.TrailerCache or SettingsRow.Theme or SettingsRow.AdventurePixelDetail or SettingsRow.WallpaperRandomStart or SettingsRow.WallpaperAudio or SettingsRow.CoverOverlays
+            or SettingsRow.StandardBoxes or SettingsRow.StandardAngles or SettingsRow.StandardSelector;
+
+        PlayButton.Content = settingsOpen && consoleNameEditor is not null ? "Save"
+            : settingsOpen && !settingsRailFocused && settingsRow == SettingsRow.ConsoleNames ? "Rename"
+            : quitControls ? "Quit" : settingsOpen && settingsRailFocused ? "Open category" : settingsOpen && settingsRow == SettingsRow.Theme ? "Choose" : settingsOpen && settingsRow == SettingsRow.AdventurePixelDetail ? "Change" : wallpaperControls ? "Browse" : quitControls ? "Quit…" : cleanupControls ? "Toggle" : "Open";
+
+        PlayButton.IsEnabled = !busy && (settingsOpen || selected is not null || collection is not null);
+
+        DetailPlayButton.IsEnabled = !busy && selected is not null;
+
+        var collectionPaging=!settingsOpen && !detailsOpen && shelf is Shelf.Collections or Shelf.Members;
+
+        NextCollectionButton.Visibility=PreviousCollectionButton.Visibility=collectionPaging ? Visibility.Visible : Visibility.Collapsed;
+
+        NextCollectionButton.Content="Next collection";PreviousCollectionButton.Content="Previous collection";
+
+        NextCollectionButton.IsEnabled=PreviousCollectionButton.IsEnabled=!busy && StandardCollectionIndices.Length>1;
+
+        XButton.Content = wallpaperControls ? "Reset" : consoleNameEditor is not null && settingsOpen ? "Keyboard" : selected is null ? "Refresh" : "Play";
+        PromptInput.SetKeyLabel(XButton, consoleNameEditor is not null && settingsOpen ? "F4" : "X");
+
+        XButton.IsEnabled = !busy && (!settingsOpen || wallpaperControls || consoleNameEditor is not null);
+
+        SteamButton.Content = wallpaperControls ? "Wallpaper Engine" : "Steam";
+
+        SteamButton.IsEnabled = !settingsOpen || wallpaperControls;
+
+        Status.Visibility = settingsOpen ? Visibility.Visible : Visibility.Collapsed;
+
+
+
+        Cases.Visibility = recent.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+
+        NoRecent.Visibility = recent.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+
+        CollectionsRow.Visibility = StandardCollectionIndices.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
+
+        NoCollections.Visibility = StandardCollectionIndices.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
+
+        CollectionSection.Visibility = openCollection is null ? Visibility.Collapsed : Visibility.Visible;
+
+        CollectionHeading.Text = (shelf == Shelf.Members ? openCollection : SelectedCollection)?.Name ?? "";
+
+        CollectionHeading.Visibility = shelf == Shelf.Members ? Visibility.Visible : Visibility.Collapsed;
+
+        NoMembers.Visibility = openCollection?.Games.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+
+        MembersRow.Visibility = openCollection?.Games.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+
+        RecentCountLabel.Text = recentCount.ToString();
+
+        RecentSettingsRow.BorderBrush = settingsRow == SettingsRow.RecentCount ? Brushes.White : Brushes.Transparent;
+
+        WallpaperSettingsRow.BorderBrush = settingsRow == SettingsRow.Wallpaper ? Brushes.White : Brushes.Transparent;
+
+        ScreenshotIntervalRow.BorderBrush = settingsRow == SettingsRow.ScreenshotInterval ? Brushes.White : Brushes.Transparent;
+
+        ScreenshotCleanupRow.BorderBrush = settingsRow == SettingsRow.ScreenshotCleanup ? Brushes.White : Brushes.Transparent;
+
+        HomeTrailersRow.BorderBrush = settingsRow == SettingsRow.HomeTrailers ? Brushes.White : Brushes.Transparent;
+
+        HomeTrailersButton.IsChecked = homeTrailersEnabled;
+        TrailerCacheRow.BorderBrush = settingsRow == SettingsRow.TrailerCache ? Brushes.White : Brushes.Transparent;
+        TrailerCacheButton.IsChecked = gameMedia.TrailerCacheEnabled;
+        CoverOverlaysRow.BorderBrush = settingsRow == SettingsRow.CoverOverlays ? Brushes.White : Brushes.Transparent;
+        CoverOverlaysButton.IsChecked = automaticCoverOverlays;
+        StandardBoxesRow.BorderBrush = settingsRow == SettingsRow.StandardBoxes ? Brushes.White : Brushes.Transparent;
+        StandardAnglesRow.BorderBrush = settingsRow == SettingsRow.StandardAngles ? Brushes.White : Brushes.Transparent;
+        StandardSelectorRow.BorderBrush = settingsRow == SettingsRow.StandardSelector ? Brushes.White : Brushes.Transparent;
+
+        TrailerDelayRow.BorderBrush = settingsRow == SettingsRow.TrailerDelay ? Brushes.White : Brushes.Transparent;
+
+        TrailerDelayLabel.Text = $"{trailerDelaySeconds} sec";
+
+        BladesGemRow.BorderBrush=settingsRow==SettingsRow.BladesGem?Brushes.White:Brushes.Transparent;
+        BladesOpaqueSidesRow.BorderBrush=settingsRow==SettingsRow.BladesOpaqueSides?Brushes.White:Brushes.Transparent;
+        BladesWhiteTextRow.BorderBrush=settingsRow==SettingsRow.BladesWhiteText?Brushes.White:Brushes.Transparent;
+        BladesOpacityRow.BorderBrush=settingsRow==SettingsRow.BladesOpacity?Brushes.White:Brushes.Transparent;
+        DiscStrengthRow.BorderBrush = settingsRow == SettingsRow.DiscStrength ? Brushes.White : Brushes.Transparent;
+
+        CartridgeStrengthRow.BorderBrush = settingsRow == SettingsRow.CartridgeStrength ? Brushes.White : Brushes.Transparent;
+
+        ScreenshotIntervalLabel.Text = $"{screenshotPreferences.IntervalMinutes} min";
+
+        ScreenshotCleanupButton.IsChecked = screenshotPreferences.DeleteUnused;
+
+        UpdateScreenshotterPrompt();
+
+        ThemeSoundsRow.BorderBrush=settingsRow==SettingsRow.ThemeSounds?Brushes.White:Brushes.Transparent;ThemeSoundsButton.IsChecked = themeSounds;
+        AdventureAmbienceRow.BorderBrush=settingsRow==SettingsRow.AdventureAmbience?Brushes.White:Brushes.Transparent;AdventureAmbienceButton.IsChecked = adventureAmbience;
+        ControllerSetupRow.BorderBrush=settingsRow==SettingsRow.ControllerSetup?Brushes.White:Brushes.Transparent;
+        LibraryToolsRow.BorderBrush=settingsRow==SettingsRow.LibraryTools?Brushes.White:Brushes.Transparent;
+        UpdateShortcutSettings();
+        FullscreenRow.BorderBrush = settingsRow == SettingsRow.Fullscreen ? Brushes.White : Brushes.Transparent;
+        UpdateRecoveryRow.BorderBrush=settingsRow==SettingsRow.UpdateRecovery?Brushes.White:Brushes.Transparent;
+
+
+        UpdateWallpaperField();
+
+        UpdateWallpaperPlaybackControls();
+
+        using(performance.Measure("Recent row layout"))Cases.Select(recentIndex, startupComplete && shelf == Shelf.Recent && !detailsOpen && !settingsOpen, animate);
+
+        using(performance.Measure("Collection row layout"))CollectionsRow.Select(Math.Max(0,StandardCollectionPosition), shelf == Shelf.Collections && !detailsOpen && !settingsOpen, animate);
+
+        using(performance.Measure("Member row layout"))MembersRow.Select(memberIndex, shelf == Shelf.Members && !detailsOpen && !settingsOpen, animate);
+
+        PositionHomeTitle();
+
+        UpdateSelectionPreview();
+
+        RenderAdventure();
+
+        RenderXmb(animate);
+
+        RenderBlades(animate);
+
+        RenderHorizon(animate);
+
+        FooterLayer.Visibility=settingsOpen || (!adventureEnabled && !detailsOpen) ? Visibility.Visible : Visibility.Hidden;
+        DetailFooter.Visibility = settingsOpen ? Visibility.Hidden : Visibility.Visible;
+
+        UpdatePrimaryActionLabels();
+
+        XmbBoxesRow.BorderBrush = settingsRow == SettingsRow.XmbBoxes ? Brushes.White : Brushes.Transparent;
+        UpdateSettingsCategories();
+        ApplySettingsAppearance();
+        UpdateSettingsFocus();
+
+        UpdateThemeAudio();QueueArtworkPrediction();
+
+        _=RefreshPrimaryAction();
+
+
+
+    }
+
+
+
+    private async Task RefreshCatalog(Task ready, ThemeAssets source)
+
+    {
+
+        try
+
+        {
+
+            await ready.WaitAsync(closing.Token);
+
+        if (ReferenceEquals(theme, source))
+        {
+            RefreshBackgroundCoverArtwork();
+            ShowMetadata(Selected, SelectedCollection);
+            if(xmbEnabled)RenderXmb(false);if(bladesEnabled)RenderBlades(false);if(horizonEnabled)RenderHorizon(false);
+        }
+
+        }
+
+        catch (OperationCanceledException) when (closing.IsCancellationRequested) { }
+
+    }
+
+
+
+    private GameMetadata? DisplayMetadata(Game game)
+
+    {
+
+        var metadata = gameMedia.LaunchBox.Get(game)?.Metadata;
+
+        return gameMedia.LaunchBox.HasManualMatch(game) && metadata is not null
+
+            ? metadata : theme?.DisplayMetadata(game, metadata);
+
+    }
+
+
+
+    private void ShowMetadata(Game? game, SteamCollection? collection)
+
+    {
+
+        if (shelf != Shelf.Collections) collection = null;
+
+        var metadata = game is null ? null : DisplayMetadata(game);
+
+        GameTitle.FontSize = 114.4;
+
+        GameTitle.MinHeight = 156;
+
+        GameTitle.Text = game is null ? collection?.Name ?? "Game library" : MatchedTitle(game);
+
+        Details.Text = metadata?.Summary ?? (collection is null ? "" : $"{collection.Games.Count} games");
+
+        Description.Text = detailsOpen ? "" : metadata?.Description ?? "";
+
+        Description.Visibility = detailsOpen ? Visibility.Collapsed : Visibility.Visible;
+
+        if (detailsOpen && game is not null) ApplyDetailsMetadata(game, metadata);
+
+    }
+
+
+
+    private void PositionHomeTitle()
+
+    {
+
+        var row = shelf == Shelf.Collections ? CollectionsRow : shelf == Shelf.Members ? MembersRow : Cases;
+
+        if (detailsOpen || row.ActualHeight <= 0)
+
+        {
+
+            HomeTitleScale.ScaleX = HomeTitleScale.ScaleY = 1;
+            HomeTitleOffset.Y = 0;
+
+            return;
+
+        }
+
+        const double gap = 26;
+        var rowTop = row.TranslatePoint(new Point(), HomeTitleHost).Y;
+        var coverTop = rowTop + row.HighestSelectionTop();
+        var index = shelf switch { Shelf.Recent => recentIndex, Shelf.Members => memberIndex, _ => StandardCollectionPosition };
+        var selectedBounds = row.SelectionBounds(index, HomeTitleHost);
+        if (!selectedBounds.IsEmpty) coverTop = Math.Min(coverTop, selectedBounds.Top);
+        var glassBottom = HomeTitleGlass.TranslatePoint(new Point(0, HomeTitleGlass.ActualHeight), HomeTitleBlock).Y;
+        var blockBottom = Math.Max(HomeTitleBlock.ActualHeight, glassBottom);
+
+        if (shelf == Shelf.Members && !upperCollections && CollectionsRow.ActualHeight > 0 && blockBottom > 0)
+        {
+            const double shelfGap = 12;
+            var consoleBottom = CollectionsRow.TranslatePoint(new Point(0, CollectionsRow.ActualHeight), HomeTitleHost).Y;
+            var glassTop = Math.Min(0, HomeTitleGlass.TranslatePoint(new Point(), HomeTitleBlock).Y);
+            var top = Math.Max(0, consoleBottom + shelfGap);
+            var bottom = coverTop - shelfGap;
+            var scale = Math.Clamp((bottom - top) / (blockBottom - glassTop), 0, 1);
+            HomeTitleScale.ScaleX = HomeTitleScale.ScaleY = scale;
+            HomeTitleOffset.Y = bottom - blockBottom * scale;
+            return;
+        }
+
+        HomeTitleScale.ScaleX = HomeTitleScale.ScaleY = 1;
+        var clearY = coverTop - blockBottom - gap;
+
+        if (shelf != Shelf.Collections)
+        {
+            var page = shelf == Shelf.Recent ? (FrameworkElement)RecentPage : CollectionsPage;
+            var pageOffset = page.TranslatePoint(new Point(), HomeRows).Y - HomeScroll.VerticalOffset;
+            var preferredY = Math.Max(0, ActualHeight * .16 - HomeLayout.Margin.Top) + pageOffset;
+            clearY = Math.Min(clearY, preferredY);
+        }
+
+        HomeTitleOffset.Y = Math.Max(0, clearY);
+    }
+
+
+
+    private void ScrollToShelf() => Dispatcher.BeginInvoke(DispatcherPriority.Loaded, new Action(MoveViewport));
+
+
+
+    private async void ReturnToCollections()
+
+    {
+
+        if(collectionClosing)return;
+        var sequence=++collectionOpenSequence;collectionOpening=false;
+        CancelCollectionPreparation();MembersRow.Progressive=CollectionsRow.Progressive=false;
+        collectionClosing=true;
+        try{if(ThemeIndex==0&&shelf==Shelf.Members)await MembersRow.FoldAsync(upperCollections?90:-90);}finally{collectionClosing=false;MembersRow.EndFold();}
+        if(sequence!=collectionOpenSequence||closing.IsCancellationRequested)return;
+        shelf = Shelf.Collections;
+        if(openCollection is {} opened)standardMembers[opened.Id]=memberIndex;
+        openCollection = null;
+
+        collectionOpenSequence++;collectionOpening=false;
+        ResetMembers(false);
+        Render(true);ScrollToShelf();
+
+    }
+
+
+
+    private void LayoutCollections(bool animate)
+
+    {
+
+        var height = HomeScroll.ViewportHeight;
+
+        if (height <= 0) return;
+
+        var compact = shelf == Shelf.Members;
+        CollectionsRow.FillWidth=compact;
+
+        var targetHeight = compact ? Math.Clamp(ActualHeight*.20-84,90,200) : Math.Clamp(height * .65, 180, 570);
+
+        var targetTop = compact ? upperCollections?Math.Max(0,height-targetHeight-88):0 : height * .23 + ActualHeight * .20;
+
+        if (Math.Abs((double)CollectionsRow.GetAnimationBaseValue(HeightProperty) - targetHeight) < .5 &&
+
+            Math.Abs(((Thickness)CollectionsRow.GetAnimationBaseValue(MarginProperty)).Top - targetTop) < .5) return;
+
+        CollectionsRow.SetPresentation(targetHeight,targetTop,animate,Math.Max(0,StandardCollectionPosition),shelf==Shelf.Collections&&!detailsOpen&&!settingsOpen);
+        if(upperCollections&&compact)CollectionHeading.RenderTransform=new TranslateTransform(0,-targetTop-targetHeight+ActualHeight*.07);
+        else CollectionHeading.RenderTransform=Transform.Identity;
+
+    }
+
+
+
+    private void MoveViewport()
+
+    {
+
+        if (closing.IsCancellationRequested || HomeScroll.ViewportHeight <= 0) return;
+
+        AnimateViewport(shelf switch
+
+        {
+
+            Shelf.Recent => RecentPage.TranslatePoint(new Point(), HomeRows).Y,
+
+            Shelf.Members => CollectionsPage.TranslatePoint(new Point(), HomeRows).Y,
+
+            _ => CollectionsPage.TranslatePoint(new Point(), HomeRows).Y
+
+        });
+
+    }
+
+
+
+    private void AnimateViewport(double requested)
+
+    {
+
+        var top = HomeScroll.VerticalOffset;
+
+        var target = Math.Clamp(requested, 0, HomeScroll.ScrollableHeight);
+
+        if (Math.Abs(target - scrollTarget) < .5 && (scrollTimer.IsEnabled || Math.Abs(top - target) < .5)) return;
+
+        scrollTarget = target;
+
+        if (!CarouselMotion.Enabled) { HomeScroll.ScrollToVerticalOffset(target); return; }
+
+        scrollOrigin = top;
+
+        scrollStarted = Environment.TickCount64;
+
+        scrollTimer.Start();
+
+    }
+
+
+
+    private int LoadRecentCount()
+
+    {
+
+        try
+
+        {
+
+            if (File.Exists(preferencesPath))
+
+                return Math.Clamp(JsonSerializer.Deserialize<int>(File.ReadAllText(preferencesPath)), 1, 30);
+
+        }
+
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)
+
+        { log.Write($"Could not read home preferences: {ex.Message}"); }
+
+        return Math.Clamp(settings.RecentCount, 1, 30);
+
+    }
+
+
+
+    private void ChangeRecentCount(int amount)
+
+    {
+
+        var next = Math.Clamp(recentCount + amount, 1, 30);
+
+        if (next == recentCount) return;
+
+        recentCount = next;
+
+        ResetRecent(recent.ElementAtOrDefault(recentIndex)?.Key);
+
+        try
+
+        {
+
+            Directory.CreateDirectory(settings.BaseDirectory);
+
+            File.WriteAllText(preferencesPath, JsonSerializer.Serialize(recentCount));
+
+        }
+
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+
+        { log.Write($"Could not save home preferences: {ex.Message}"); Status.Text = "Settings could not be saved."; }
+
+        Render();
+
+    }
+
+
+
+    private void KeyboardNavigation(object sender, KeyEventArgs e)
+
+    {
+
+        if(e.Key==Key.Snapshot || e.Key==Key.S && (Keyboard.Modifiers&(ModifierKeys.Windows|ModifierKeys.Shift))==(ModifierKeys.Windows|ModifierKeys.Shift)){BeginScreenSnipYield();return;}
+        PromptInput.Use(this, keyboard: true);
+        var adventureKeys = adventureEnabled && !settingsOpen && !detailsOpen;
+
+        var key = adventureKeys ? e.Key switch { Key.W => Key.Up, Key.A => Key.Left, Key.S => Key.Down, Key.D => Key.Right, _ => e.Key } : e.Key;
+        if (consoleNameEditor is { } consoleEditor && consoleEditor.Field.IsKeyboardFocusWithin)
+        {
+            if (key is Key.Enter or Key.Escape or Key.F4)
+            {
+                e.Handled = true;
+                if (!e.IsRepeat) NavigateConsoleNames(key == Key.Enter ? PadAction.Play : key == Key.F4 ? PadAction.X : PadAction.Exit);
+            }
+            return;
+        }
+
+        if (adventureEnabled && !settingsOpen && !detailsOpen && key is Key.Left or Key.Right or Key.Up or Key.Down)
+
+        {
+
+            var left = Keyboard.IsKeyDown(Key.Left);
+
+            var right = Keyboard.IsKeyDown(Key.Right);
+
+            var up = Keyboard.IsKeyDown(Key.Up);
+
+            var down = Keyboard.IsKeyDown(Key.Down);
+
+            PadAction? diagonal = up && right ? PadAction.NorthEast : down && right ? PadAction.SouthEast :
+
+                down && left ? PadAction.SouthWest : up && left ? PadAction.NorthWest : null;
+
+            if (diagonal is { } direction)
+
+            {
+
+                e.Handled = true;
+
+                ExecuteInput(direction,fromPad:false);
+
+                return;
+
+            }
+
+        }
+
+        if (matchRequest is not null && key == Key.F4)
+        {
+            e.Handled = true;
+            if (!e.IsRepeat) OpenMatchKeyboard();
+            return;
+        }
+
+        if (matchRequest is not null && MatchSearch.IsKeyboardFocusWithin)
+
+        {
+
+            if (key is Key.Enter or Key.Down)
+
+            {
+
+                MatchCandidates.Focus();
+
+                e.Handled = true;
+
+                return;
+
+            }
+
+            if (key is not (Key.Escape or Key.F2 or Key.F8)) return;
+
+        }
+
+        PadAction? action = key switch
+
+        {
+
+            Key.Left => PadAction.Previous,
+
+            Key.Up => PadAction.Up,
+
+            Key.Right => PadAction.Next,
+
+            Key.Down => PadAction.Down,
+
+            Key.Space when adventureEnabled && !settingsOpen && !detailsOpen => PadAction.Play,
+            Key.Enter => PadAction.Play,
+
+            Key.F1 when detailsOpen => PadAction.Exit,
+
+        Key.PageUp => PadAction.AddTrailer,
+
+        Key.PageDown => PadAction.Details,
+
+            Key.Escape when xmbEnabled && xmbGridCollection is not null => PadAction.Exit,
+            Key.Escape when busy||screenshotReview is not null||managementOpen||matchRequest is not null => PadAction.Exit,
+        Key.Escape => !detailsOpen && !settingsOpen && !horizonEnabled && (xmbEnabled || bladesEnabled || shelf == Shelf.Recent) ? PadAction.Settings : PadAction.Exit,
+
+            Key.F3 => PadAction.Search,
+
+            Key.F5 when !detailsOpen => PadAction.Refresh,
+
+            Key.X => PadAction.X,
+
+            Key.F6 when detailsOpen => PadAction.Details,
+
+            Key.F8 => PadAction.Steam,
+
+            Key.F2 => PadAction.Settings,
+
+            _ => null
+
+        };
+
+        if (action is null) return;
+
+        e.Handled = true;
+
+        if (e.IsRepeat && action is not (PadAction.Previous or PadAction.Next or PadAction.Up or PadAction.Down)) return;
+
+        ExecuteInput(action.Value, fromPad: false);
+
+    }
+
+
+
+    private long detailDirectionAt;
+    private int detailDirectionSources;
+    private CancellationTokenSource? detailDirectionPage;
+    private PadAction? detailDirection;
+
+    private bool IsConfirmEcho(bool fromPad)
+    {
+        var now=Environment.TickCount64;var source=fromPad?1:2;
+        if(now-lastConfirmAt<220&&(confirmSources&source)==0){confirmSources|=source;return true;}
+        lastConfirmAt=now;confirmSources=source;return false;
+    }
+
+    private void ExecuteInput(PadAction action, bool fromPad)
+
+    {
+
+        PromptInput.Use(this, keyboard: !fromPad);
+        if(detailsOpen&&action is PadAction.Up or PadAction.Down or PadAction.Previous or PadAction.Next){
+            var now=Environment.TickCount64;var source=fromPad?1:2;
+            if(detailDirection==action&&ReferenceEquals(detailDirectionPage,detailsRequest)&&now-detailDirectionAt<160&&(detailDirectionSources&source)==0){detailDirectionSources|=source;return;}
+            detailDirection=action;detailDirectionSources=source;detailDirectionPage=detailsRequest;detailDirectionAt=now;
+        }
+        if(action==PadAction.Play&&IsConfirmEcho(fromPad))return;
+
+        if(action is PadAction.Previous or PadAction.Next or PadAction.Up or PadAction.Down)performance.BeginInteraction();
+        HidePointer();
+
+        if (!adventureEnabled && !busy && action is PadAction.Previous or PadAction.Next or PadAction.Up or PadAction.Down)
+
+            PlayThemeNavigation();
+
+        Execute(action);
+
+    }
+
+
+
+    private void Execute(PadAction action)
+
+    {
+
+        if (!startupComplete || collectionClosing) return;
+
+        if (CoverTransitionActive)
+        {
+            if (action == PadAction.Exit && detailsOpen) exitAfterCoverTransition = true;
+            return;
+        }
+
+        if(action==PadAction.Search){if(!busy)OpenLibraryTools();return;}
+
+        if(managementOpen){NavigateManagement(action);return;}
+
+        if (busy) { if(libraryRefreshing){DeferLibraryInput(action);return;}if(action==PadAction.Exit&&launchWatch is not null&&activeGameWindow==IntPtr.Zero)launchWatch.Cancel();else if(action is PadAction.Play or PadAction.X)ResumeRunningGame();return; }
+
+        if (screenshotReview is not null) { NavigateScreenshotReview(action); return; }
+
+        if (matchRequest is not null && NavigateMatchPicker(action)) return;
+
+        if (bladesEnabled && action == PadAction.Settings)
+        {
+            if (detailsOpen) CloseDetails();
+            ChangeBlade(2);
+            return;
+        }
+
+        if (settingsOpen)
+
+        {
+
+            if(bladesEnabled && !ThemePicker.IsDropDownOpen && action is PadAction.AddTrailer or PadAction.Details){ChangeBlade(bladesPage+(action==PadAction.Details?1:-1));return;}
+
+
+            if(ThemePicker.IsDropDownOpen) { NavigateThemePicker(action); return; }
+            if (consoleNameEditor is not null && NavigateConsoleNames(action)) return;
+            if (NavigateSettingsCategories(action)) return;
+            if (settingsRow == SettingsRow.RecompGames && NavigateRecompGames(action)) return;
+            if (settingsRow == SettingsRow.ConsoleNames && NavigateConsoleNames(action)) return;
+
+            if (action is PadAction.Up or PadAction.Down)
+
+            {
+
+                var step = action == PadAction.Down ? 1 : -1;
+
+                var navigation=SettingsNavigation;
+                settingsRow=navigation[Math.Clamp(Array.IndexOf(navigation,settingsRow)+step,0,navigation.Length-1)];
+
+                Render();
+
+                var row = settingsGroups[settingsCategory].Rows.First(item => item.Row == settingsRow).Control;
+
+                if (settingsRow == SettingsRow.ConsoleNames && consoleNameRows.ElementAtOrDefault(consoleNameIndex) is { } consoleRow)
+                    consoleRow.Row.BringIntoView();
+                else row.BringIntoView();
+
+            }
+
+            else if (settingsRow is SettingsRow.WallpaperRandomStart or SettingsRow.WallpaperAudio && action is PadAction.Previous or PadAction.Next)
+
+            {
+
+                settingsRow=action==PadAction.Next?SettingsRow.WallpaperAudio:SettingsRow.WallpaperRandomStart;
+
+                Render();
+
+            }
+
+            else if (settingsRow == SettingsRow.Theme && action is PadAction.Play or PadAction.Previous or PadAction.Next)
+
+            {
+
+                if(action==PadAction.Play) ThemePicker.IsDropDownOpen=true;
+
+                else ApplyTheme((ThemeIndex + (action == PadAction.Next ? 1 : ThemeKeys.Length - 1)) % ThemeKeys.Length);
+
+            }
+
+            else if (settingsRow == SettingsRow.AdventurePixelDetail && action is PadAction.Play or PadAction.Previous or PadAction.Next)
+
+                ChangeAdventurePixelDetail(action == PadAction.Previous ? -1 : 1);
+
+            else if (settingsRow == SettingsRow.StandardBoxes && action == PadAction.Play) { if (StandardBoxesCheck.IsEnabled) StandardBoxesCheck.IsChecked = StandardBoxesCheck.IsChecked != true; }
+            else if (settingsRow == SettingsRow.XmbBoxes && action == PadAction.Play) XmbBoxesCheck.IsChecked = XmbBoxesCheck.IsChecked != true;
+            else if (settingsRow == SettingsRow.StandardAngles && action == PadAction.Play) StandardAnglesCheck.IsChecked = StandardAnglesCheck.IsChecked != true;
+            else if (settingsRow == SettingsRow.StandardSelector && action == PadAction.Play) StandardSelectorCheck.IsChecked = StandardSelectorCheck.IsChecked != true;
+            else if(settingsRow==SettingsRow.BladesGem&&action==PadAction.Play)BladesGemCheck.IsChecked=BladesGemCheck.IsChecked!=true;
+            else if(settingsRow==SettingsRow.BladesOpaqueSides&&action==PadAction.Play)BladesOpaqueSidesCheck.IsChecked=BladesOpaqueSidesCheck.IsChecked!=true;
+            else if(settingsRow==SettingsRow.BladesWhiteText&&action==PadAction.Play)BladesWhiteTextCheck.IsChecked=BladesWhiteTextCheck.IsChecked!=true;
+            else if(settingsRow==SettingsRow.AdventureHD2D&&action==PadAction.Play)AdventureHD2DCheck.IsChecked=AdventureHD2DCheck.IsChecked!=true;
+            else if (settingsRow == SettingsRow.StaticWallpaper && action == PadAction.Play) BrowseStaticWallpaper();
+            else if (settingsRow == SettingsRow.Wallpaper && action == PadAction.Play) BrowseWallpaper();
+
+            else if(settingsRow==SettingsRow.WallpaperRandomStart&&action==PadAction.Play)WallpaperRandomStartCheck.IsChecked=WallpaperRandomStartCheck.IsChecked!=true;
+
+            else if(settingsRow==SettingsRow.WallpaperAudio&&action==PadAction.Play)WallpaperAudioCheck.IsChecked=WallpaperAudioCheck.IsChecked!=true;
+
+            else if (settingsRow == SettingsRow.Wallpaper && action is PadAction.X or PadAction.Refresh) ResetWallpaper();
+
+            else if (settingsRow == SettingsRow.Wallpaper && action == PadAction.Steam) BrowseWallpaperEngine();
+
+            else if (settingsRow == SettingsRow.ScreenshotInterval && action is PadAction.Previous or PadAction.Next)
+
+                ChangeScreenshotInterval(action == PadAction.Previous ? -1 : 1);
+
+            else if(settingsRow==SettingsRow.BladesOpacity&&action is PadAction.Previous or PadAction.Next)
+                BladesOpacitySlider.Value=Math.Clamp(BladesOpacitySlider.Value+(action==PadAction.Next?5:-5),0,100);
+
+            else if (settingsRow is SettingsRow.DiscStrength or SettingsRow.CartridgeStrength or SettingsRow.CartridgeTilt or SettingsRow.CoverSpacing or SettingsRow.XmbSpacing && action is PadAction.Previous or PadAction.Next)
+
+            {
+
+                var slider = settingsRow switch
+                {
+                    SettingsRow.DiscStrength => DiscStrengthSlider,
+                    SettingsRow.CartridgeTilt => CartridgeTiltSlider,
+                    SettingsRow.CoverSpacing => CoverSpacingSlider,
+                    SettingsRow.XmbSpacing => XmbSpacingSlider,
+                    _ => CartridgeStrengthSlider
+                };
+
+                slider.Value = Math.Clamp(slider.Value + (action == PadAction.Next ? 5 : -5), slider.Minimum, slider.Maximum);
+
+            }
+
+            else if (settingsRow == SettingsRow.TrailerDelay && action is PadAction.Previous or PadAction.Next)
+
+                ChangeTrailerDelay(action == PadAction.Previous ? -1 : 1);
+
+            else if (settingsRow == SettingsRow.HomeTrailers && action is PadAction.Play or PadAction.Previous or PadAction.Next)
+
+                ToggleHomeTrailers();
+
+            else if (settingsRow == SettingsRow.TrailerCache && action is PadAction.Play or PadAction.Previous or PadAction.Next)
+                ToggleTrailerCache();
+
+            else if (settingsRow == SettingsRow.CoverOverlays && action is PadAction.Play or PadAction.Previous or PadAction.Next)
+                ToggleCoverOverlays();
+
+            else if (settingsRow == SettingsRow.ScreenshotCleanup && action is PadAction.Play or PadAction.Previous or PadAction.Next)
+
+                ToggleScreenshotCleanup();
+
+            else if(settingsRow==SettingsRow.ThemeSounds&&action==PadAction.Play){themeSounds=!themeSounds;SaveAudioOptions();Render();}
+            else if(settingsRow==SettingsRow.AdventureAmbience&&action==PadAction.Play){adventureAmbience=!adventureAmbience;SaveAudioOptions();Render();}
+            else if(settingsRow==SettingsRow.ControllerSetup&&action==PadAction.Play)OpenControllerSetup();
+            else if (settingsRow == SettingsRow.LibraryTools && action == PadAction.Play) OpenLibraryTools();
+            else if (settingsRow == SettingsRow.SyncLibraryArtwork && action == PadAction.Play) OpenLibraryArtworkSync();
+            else if (settingsRow == SettingsRow.ShortcutFolder && action == PadAction.Play) ChooseShortcutFolder();
+            else if (settingsRow == SettingsRow.ScanSpines && action == PadAction.Play) OpenSpineScan();
+            else if (settingsRow == SettingsRow.ScanShortcuts && action == PadAction.Play) _ = ScanShortcutFolder();
+            else if (settingsRow == SettingsRow.AddShortcut && action == PadAction.Play) _ = PickGameShortcut();
+            else if (settingsRow == SettingsRow.NoSteamLogos && action is PadAction.Play or PadAction.Previous or PadAction.Next)
+            {
+                noSteamLogosCheck.IsChecked = noSteamLogosCheck.IsChecked != true;
+                _ = SaveLogoPreference();
+            }
+            else if (settingsRow == SettingsRow.EpicGames && action == PadAction.Play) OpenEpicGames();
+            else if (settingsRow == SettingsRow.FirstRunSetup && action == PadAction.Play) OpenFirstRunSetup();
+            else if (settingsRow == SettingsRow.Fullscreen && action == PadAction.Play) SetFullscreen(!fullscreen);
+            else if(settingsRow==SettingsRow.UpdateRecovery&&action==PadAction.Play)OpenUpdateRecovery();
+
+
+            else if (settingsRow == SettingsRow.RecentCount && action is PadAction.Previous or PadAction.Next)
+
+                ChangeRecentCount(action == PadAction.Previous ? -1 : 1);
+
+            if (action is PadAction.Exit or PadAction.Settings)
+
+            {
+
+                settingsOpen = false;
+
+                if(bladesEnabled&&!detailsOpen&&bladesPage==2){bladesPage=1;bladesFocus=0;}
+
+                var reopen = detailsOpen && Selected?.Key != settingsDetailKey;
+
+                settingsDetailKey = null;
+
+                if (reopen)
+
+                {
+
+                    CloseDetails();
+
+                    OpenGameDetails();
+
+                }
+
+                Render(true);
+
+                if (detailsOpen && !reopen) ResumeDetailTrailer();
+
+            }
+
+            return;
+
+        }
+
+        if (action == PadAction.Exit && detailsOpen && !mediaExpanded && SupportsCoverTransition)
+        {
+            LeaveDetailsWithCover();
+            return;
+        }
+        if(action!=PadAction.Settings&&NavigateActiveTheme(action))return;
+
+        switch (action)
+
+        {
+
+            case PadAction.Previous:
+
+            case PadAction.Next:
+
+                StepHorizontal(action == PadAction.Next ? 1 : -1);
+
+                break;
+
+            case PadAction.Up:
+
+                if (shelf == Shelf.Recent) EnterStandardCollections(true);
+                else if(shelf==Shelf.Members&&!upperCollections)ReturnToCollections();
+                else if(shelf==Shelf.Collections&&!upperCollections)shelf=Shelf.Recent;
+                else if(shelf==Shelf.Collections&&upperCollections&&!collectionOpening&&SelectedCollection is not null){OpenCollection(collectionIndex);return;}
+
+                Render(true);
+
+                ScrollToShelf();
+
+                break;
+
+            case PadAction.Down:
+
+                if (shelf == Shelf.Recent) EnterStandardCollections(false);
+                else if(shelf==Shelf.Members&&upperCollections)ReturnToCollections();
+                else if(shelf==Shelf.Collections&&upperCollections)shelf=Shelf.Recent;
+
+                else if(shelf==Shelf.Collections&&!upperCollections&&!collectionOpening&&SelectedCollection is not null){OpenCollection(collectionIndex);return;}
+
+                Render(true);
+
+                ScrollToShelf();
+
+                break;
+
+            case PadAction.Play:
+
+                if (shelf == Shelf.Collections && SelectedCollection is not null) OpenCollection(collectionIndex);
+
+                else OpenGameDetails();
+
+                break;
+
+            case PadAction.Details:
+
+            case PadAction.AddTrailer:
+
+                if(shelf is Shelf.Collections or Shelf.Members && library.Collections.Count>0)
+
+                    StepStandardCollection(action==PadAction.Details?1:-1);
+
+                break;
+
+            case PadAction.Exit:
+
+                if(collectionOpening&&!detailsOpen){collectionOpenSequence++;collectionOpening=false;CancelCollectionPreparation();shelf=Shelf.Collections;Render(true);ScrollToShelf();break;}
+                if (detailsOpen) CloseDetails();
+
+                else if (shelf == Shelf.Members) ReturnToCollections();
+
+                else if (shelf == Shelf.Collections && openCollection is not null)
+
+                {
+
+                    openCollection = null;
+
+                    ResetMembers(false);
+
+                }
+
+                else if (shelf == Shelf.Collections) shelf = Shelf.Recent;
+
+                else return;
+
+                Render(true);
+
+                ScrollToShelf();
+
+                break;
+
+            case PadAction.Settings:
+
+                settingsDetailKey = detailsOpen ? Selected?.Key : null;
+
+                if (detailsOpen) { StopGalleryMovie(); CancelTrailerPreparation(); }
+
+                settingsOpen = true;
+                settingsRailFocused = true;
+                settingsCategory = 0;
+                settingsQuitFocused = false;
+
+
+                settingsRow = SettingsRow.Theme;
+
+                Render(true);
+
+                SettingsScroll.ScrollToTop();
+
+                break;
+
+            case PadAction.X when Selected is not null: _ = Play(); break;
+
+            case PadAction.X:
+
+            case PadAction.Refresh: _ = Refresh(); break;
+
+            case PadAction.Steam:
+
+                focusReturnTimer.Stop();
+
+                try { steam.OpenSteam(); }
+
+                catch (Exception ex) when (ex is Win32Exception or InvalidOperationException or IOException)
+
+                { Status.Text = "Steam could not open."; log.Write(ex.ToString()); }
+
+                break;
+
+        }
+
+    }
+
+
+
+    private void StepHorizontal(int step)
+
+    {
+
+        static int Move(int index, int amount, int length) => Math.Clamp(index + amount, 0, Math.Max(0, length - 1));
+
+        switch (shelf)
+
+        {
+
+            case Shelf.Recent:
+                var next = Move(recentIndex, step, recent.Count);
+                if (next == recentIndex) return;
+                recentIndex = next;
+                if (ThemeIndex == 0 && !statusMedia && Selected is { } game)
+                {
+                    RenderStandardGameSelection(game,Cases,recentIndex);
+                    return;
+                }
+                break;
+
+            case Shelf.Collections: collectionOpenSequence++;var indices=StandardCollectionIndices;if(indices.Length>0)collectionIndex=indices[Move(Math.Max(0,StandardCollectionPosition),step,indices.Length)];break;
+
+            case Shelf.Members:
+                var nextMember = Move(memberIndex, step, openCollection?.Games.Count ?? 0);
+                if (nextMember == memberIndex) return;
+                memberIndex = nextMember;
+                if (ThemeIndex == 0 && !statusMedia && Selected is { } member)
+                {
+                    RenderStandardGameSelection(member,MembersRow,memberIndex);
+                    return;
+                }
+                break;
+
+        }
+
+        Render(true);
+
+    }
+
+
+
+    private async Task Play()
+
+    {
+
+        if (Selected is not { } game) return;
+
+        var launchedFromHome=!detailsOpen&&!adventureEnabled;
+        if(detailsOpen)SetDetailFocus(DetailFocus.Play);
+
+        while(checkingPrimaryAction)await Task.Delay(25,closing.Token);
+
+        await RefreshPrimaryAction();
+
+        if(Selected?.Key!=game.Key)return;
+
+        if(ResumeRunningGame())return;
+
+        if(busy)return;
+
+        var installation=primaryAction?.Key==game.Key?primaryAction.Installation:SteamInstallation.Read(game,library.Libraries);
+
+        if(!installation.Installed){await OpenSteamInstall(game,installation);return;}
+
+        if(!game.IsShortcut&&game.InstallDirectory is null&&installation.Directory is { } installed)game=game with{InstallDirectory=installed};
+
+        focusReturnTimer.Stop();returnFocusUntil=0;
+
+        CancelHover();
+
+        StopGalleryMovie();
+
+        homeLaunchPromoted=false;
+        busy = true;sessionWork=true;UpdateGameWorkBudget();
+
+        PlayButton.IsEnabled = false;
+
+        DetailPlayButton.IsEnabled = false;
+
+        LaunchMessage.Text = DetailStatus.Text = Status.Text = "Opening Steam Big Picture…";
+
+        LaunchShield.Visibility = Visibility.Visible;
+
+        Topmost = fullscreen;
+
+        var refreshHistory = false;
+
+        var screenshots = Array.Empty<string>();
+
+        var capture = screenshotterGame == game.Key ? NewScreenshotSession(game) : null;
+
+        using var captureCancellation = CancellationTokenSource.CreateLinkedTokenSource(closing.Token);
+
+        using var launchCancellation=CancellationTokenSource.CreateLinkedTokenSource(closing.Token);launchWatch=launchCancellation;
+
+        var launchIntro=BeginLaunchPresentation(game,launchCancellation.Token);
+        var handoffWatch=System.Diagnostics.Stopwatch.StartNew();
+
+        Task<string[]>? captureTask = null;
+
+        pad.Reset();
+
+        try
+
+        {
+
+            await pad.SetGameInput(true);
+            log.Write("Released SteamBoy DirectInput devices before game startup.");
+            if (!await steam.PrepareBigPicture(launchCancellation.Token))
+
+            {
+
+                DetailStatus.Text = Status.Text = "Steam Big Picture did not open. Open it in Steam, then try again.";
+
+                await Restore();
+
+                return;
+
+            }
+
+            LaunchMessage.Text = DetailStatus.Text = Status.Text = $"Launching {game.Name}…";
+
+            var dispatched=false;var attached=IntPtr.Zero;SessionOutcome outcome;
+
+            void Handoff(IntPtr window){launchIntro.GetAwaiter().GetResult();Dispatcher.Invoke(()=>{
+                    launchCancellation.Token.ThrowIfCancellationRequested();
+                    if(!HandoffToGameWindow(window,launchCancellation.Token))return;
+                    var firstHandoff=activeGameWindow==IntPtr.Zero;
+
+                    BeginUsage(game);activeGame=game;activeGameWindow=window;workGameWindow=window;workGamePid=Desktop.WindowProcessId(window);
+
+                    if(firstHandoff){performance.Record("Game handoff",handoffWatch.Elapsed.TotalMilliseconds);if(launchedFromHome)PromoteHomeLaunch(game);}
+
+                    if(attached!=IntPtr.Zero)lock(gameStatusLock)manualGameWindows[game.Key]=(window,Desktop.WindowProcessId(window));
+
+                    primaryAction=new(game.Key,"Resume",window,installation);UpdatePrimaryActionLabels();
+
+                    LaunchCancelHint.Visibility=Visibility.Collapsed;LaunchMessage.Text=$"Playing {game.Name}";
+
+                    if (capture is not null)
+
+                    {
+
+                        capture.Follow(window);
+
+                        captureTask ??= capture.Capture(captureCancellation.Token);
+
+                    }
+
+            });}
+
+            while(true){
+
+            outcome = await Task.Run(() => session.RunAsync(game, () => Dispatcher.Invoke(() =>
+
+            {
+
+                closing.Token.ThrowIfCancellationRequested();
+
+                if(!dispatched){steam.Launch(game);dispatched=true;}
+
+            }), message => Dispatcher.BeginInvoke(() => DetailStatus.Text = Status.Text = message), launchCancellation.Token,
+
+                Handoff, library.Root, Handoff,attachExisting:dispatched,attachedWindow:attached));
+
+            if(outcome.Result!=SessionResult.StartupTimedOut)break;
+
+            var recovery=ChooseToolAction(this,"Still waiting for "+game.Name,new[]{"Keep looking (does not launch again)","Choose the game window","Return to SteamBoy"});
+
+            if(recovery==0)continue;
+
+            if(recovery==1){var windows=Desktop.GameWindows();var selection=ChooseToolAction(this,"Choose the game window",windows.Select(w=>w.Title));if(selection>=0&&selection<windows.Count){attached=windows[selection].Handle;continue;}}
+
+            break;
+
+            }
+
+            captureCancellation.Cancel();
+
+            if (captureTask is not null)
+
+            {
+
+                SetScreenshotterGame(null);
+
+                screenshots = await captureTask;
+
+            }
+
+            if (closing.IsCancellationRequested) return;
+
+            DetailStatus.Text = Status.Text = outcome.Result switch
+
+            {
+
+                SessionResult.Exited => $"Returned from {game.Name}",
+
+                SessionResult.StartupTimedOut => "Game window not detected. Check the log or set TrackPaths.",
+
+                _ => "Steam launch requested. Set TrackPaths to restore automatically for this shortcut."
+
+            };
+
+            refreshHistory = outcome.Result == SessionResult.Exited;
+
+            if(refreshHistory)ReadyAfterGame();
+            if (outcome.Result != SessionResult.Untracked) await Restore(refreshHistory);
+
+
+        }
+
+        catch (OperationCanceledException) when (closing.IsCancellationRequested) { }
+
+        catch (OperationCanceledException) when (launchCancellation.IsCancellationRequested){session.Detach();Status.Text=DetailStatus.Text="Returned to SteamBoy. The game was not closed.";await Restore();}
+
+        catch (Exception ex)
+
+        {
+
+            if (captureTask is not null)
+
+            {
+
+                captureCancellation.Cancel();
+
+                SetScreenshotterGame(null);
+
+            }
+
+            log.Write(ex.ToString());
+
+            DetailStatus.Text = Status.Text = $"Launch failed. Details in {log.Path}";
+
+            if (!closing.IsCancellationRequested) await Restore();
+
+        }
+
+        finally
+
+        {
+
+            launchCancellation.Cancel();if(!detailsReturning)ClearLaunchPresentation();
+            EndUsage();sessionWork=false;UpdateGameWorkBudget();
+            captureCancellation.Cancel();launchWatch=null;if(capture is not null)SetScreenshotterGame(null);
+
+            busy = false;
+
+            activeGame=null;activeGameWindow=IntPtr.Zero;primaryAction=null;
+
+            if (!closing.IsCancellationRequested)
+
+            {
+
+                Topmost = fullscreen;
+
+                if(!detailsReturning)LaunchShield.Visibility = Visibility.Collapsed;
+
+                PlayButton.IsEnabled = DetailPlayButton.IsEnabled = true;
+
+                focusReturnTimer.Start();
+
+            }
+
+        }
+
+        if (refreshHistory && !closing.IsCancellationRequested)
+
+        {
+
+            await FinishDetailsReturn();
+            if (screenshots.Length > 0) await ReviewScreenshots(game, screenshots);
+
+            if (!closing.IsCancellationRequested){await RefreshLibrary(detailsOpen);await RefreshPrimaryAction();}
+
+        }
+
+    }
+
+
+
+    private void ReadyAfterGame()
+    {
+        activeGame=null;activeGameWindow=IntPtr.Zero;primaryAction=null;
+        if(homeLaunchPromoted){homeLaunchPromoted=false;returningDiscMotion=Cases.StopFeaturedMotion();Cases.FeaturedLaunching=false;Render(false);CancelDetailsReturn();ClearLaunchPresentation();}else BeginDetailsReturn();gameHandoffTimer?.Stop();handoffWindow=IntPtr.Zero;if(!detailsReturning)ClearLaunchPresentation();EndUsage();activeGame=null;activeGameWindow=IntPtr.Zero;primaryAction=null;
+        sessionWork=false;busy=false;steamUiHandoff=false;
+        PlayButton.IsEnabled=DetailPlayButton.IsEnabled=true;
+        returnFocusUntil=Environment.TickCount64+6000;
+        _ = pad.SetGameInput(false);pad.Reset();inputTimer.Start();focusReturnTimer.Start();UpdateGameWorkBudget();
+    }
+
+    private async Task Restore(bool afterGame = false)
+
+    {
+
+        if (afterGame) { returnFocusUntil=Environment.TickCount64+6000;Desktop.MinimizeBigPicture(); }
+
+        Topmost = fullscreen;
+
+        WindowState = WindowState.Normal;
+        steamUiHandoff=false;inputTimer.Start();focusReturnTimer.Start();
+        Desktop.Activate(this);
+        if(afterGame){steam.ExitBigPicture();Focus();System.Windows.Input.Keyboard.Focus(this);log.Write("Game return restored SteamBoy with controller polling enabled.");return;}
+
+        var consecutive = 0;
+
+        for (var attempt = 0; attempt < 8 && !closing.IsCancellationRequested; attempt++)
+
+        {
+
+            consecutive = Desktop.Activate(this) ? consecutive + 1 : 0;
+
+            if (consecutive == 3)
+
+            {
+
+                pad.Reset();
+
+                Topmost = fullscreen;
+
+                Focus();System.Windows.Input.Keyboard.Focus(this);
+                log.Write("Launcher restored and activated.");
+
+                if (afterGame)
+
+                {
+
+
+
+                    focusReturnTimer.Start();
+
+                }
+
+                return;
+
+            }
+
+            if (attempt < 7) await Task.Delay(150);
+
+        }
+
+        if (closing.IsCancellationRequested) return;
+
+        Topmost = fullscreen;
+
+        Desktop.Signal(this);
+
+        log.Write("Launcher restored. Windows left another window in the foreground.");
+
+    }
+
+
+
+    internal async Task TakeForeground()
+
+    {
+
+        FakeSteam.Windows.GuideLauncher.SetVisible(true);
+
+        startupComplete = true;
+
+        Render(false);
+        UpdateLayout();
+        await Dispatcher.InvokeAsync(() => { }, DispatcherPriority.ContextIdle);
+
+        ShowActivated = true;
+
+        Topmost = fullscreen;
+
+        Desktop.Activate(this);
+
+        inputTimer.Start();
+
+        focusReturnTimer.Start();
+
+        if (!detailsOpen && WallpaperMovie.Source is not null) WallpaperMovie.Play();
+
+    }
+
+
+
+    internal void HideResident()
+
+    {
+
+        FakeSteam.Windows.GuideLauncher.SetVisible(false);
+
+        startupComplete = false;
+
+        inputTimer.Stop();
+
+        focusReturnTimer.Stop();
+
+        CancelHover();
+
+        StopGalleryMovie();
+
+        WallpaperMovie.Pause();
+
+        Topmost = false;
+
+        Hide();
+
+    }
+
+
+
+    internal void ResetToHome()
+
+    {
+
+        HidePointer();
+        ResetVideoChoiceForLaunch();
+
+        adventure?.ResetHome();
+
+        xmbColumn=0;xmbGameIndex=0;xmbGridCollection=null;bladesPage=1;bladesFocus=0;bladesInCollection=false;
+        horizonSection = horizonIndex = 0;
+        horizonAllGames = false;
+        horizonFolderId = null;
+
+        settingsOpen = false;
+
+        settingsDetailKey = null;
+
+        CloseDetails();
+
+        CloseScreenshotReview();
+
+        openCollection = null;
+
+        ResetMembers(false);
+
+        shelf = Shelf.Recent;
+
+        scrollTimer.Stop();
+
+        scrollTarget = 0;
+
+        HomeScroll.ScrollToVerticalOffset(RecentPage.TranslatePoint(new Point(),HomeRows).Y);
+
+        Render(false);
+
+        ScrollToShelf();
+
+    }
+
+
+
+    private void KeepReturnFocus()
+
+    {
+        if(!IsVisible||closing.IsCancellationRequested||managementWorking)return;
+        if(YieldToScreenSnip())return;
+
+        if (closing.IsCancellationRequested || WindowState != WindowState.Normal || (busy&&Environment.TickCount64>returnFocusUntil) || steamUiHandoff)
+
+        {
+
+            return;
+
+        }
+
+        if (IsActive || Desktop.ForegroundOwnedBy(this)) return;
+
+        Desktop.MinimizeBigPicture();steam.ExitBigPicture();
+
+        if (Desktop.Activate(this))
+
+        {
+
+            pad.Reset();
+
+            log.Write("Reclaimed SteamBoy focus from another window.");
+
+        }
+
+    }
+
+
+
+    private void PlayClicked(object sender, RoutedEventArgs e) => Execute(PadAction.Play);
+
+    private void DetailPlayClicked(object sender, RoutedEventArgs e) { if (!ResumeRunningGame()&&!busy) _ = Play(); }
+
+    private void NextCollectionClicked(object sender, RoutedEventArgs e) => Execute(PadAction.Details);
+
+    private void PreviousCollectionClicked(object sender, RoutedEventArgs e) => Execute(PadAction.AddTrailer);
+
+    private void XClicked(object sender, RoutedEventArgs e) => Execute(PadAction.X);
+
+    private void SteamClicked(object sender, RoutedEventArgs e) => Execute(PadAction.Steam);
+
+    private void SettingsClicked(object sender, RoutedEventArgs e) => Execute(PadAction.Settings);
+
+    private void FewerRecent(object sender, RoutedEventArgs e) => ChangeRecentCount(-1);
+
+    private void MoreRecent(object sender, RoutedEventArgs e) => ChangeRecentCount(1);
+
+    private void ExitClicked(object sender, RoutedEventArgs e) => Execute(PadAction.Exit);
+
+
+
+    private void QuitMenuClicked(object sender, RoutedEventArgs e) { if(settingsOpen&&!busy)OpenQuitMenu(); }
+
+    internal void QuitCompletely()
+
+    {
+
+        ExitResident = true;
+
+        Close();
+
+        Application.Current.Shutdown();
+
+    }
+
+}
+
+
+
+
+
+
+

@@ -1,0 +1,52 @@
+**/bin/
+**/obj/
+launcher.json
+*.log
+.vs/
+
+# Local installations and account data
+/.build/
+/dist/
+/library-data/
+/Shortcuts/
+/backups/
+/.codex-attachments/
+/aes_vid/
+*.lnk
+*.vdf
+steamgriddb-key.bin*
+
+# Locally imported artwork
+/assets/Adventure/Imported/
+/assets/Spines/
+/assets/Steam/
+/assets/SteamTheme/
+/assets/Collection Covers/*
+!/assets/Collection Covers/3DS.png
+!/assets/Collection Covers/DS.png
+!/assets/Collection Covers/Epic.png
+!/assets/Collection Covers/Gamecube.png
+!/assets/Collection Covers/GBA.png
+!/assets/Collection Covers/GBC.png
+!/assets/Collection Covers/N64.png
+!/assets/Collection Covers/Non-Steam.png
+!/assets/Collection Covers/ps1.png
+!/assets/Collection Covers/ps2.png
+!/assets/Collection Covers/ps3.png
+!/assets/Collection Covers/ps4.png
+!/assets/Collection Covers/ps5.png
+!/assets/Collection Covers/PSP.png
+!/assets/Collection Covers/vita.png
+!/assets/Collection Covers/gameboy.png
+!/assets/Collection Covers/NES.png
+!/assets/Collection Covers/wii.png
+!/assets/Collection Covers/wiiu.png
+!/assets/Collection Covers/SNES.png
+!/assets/Collection Covers/Steam.png
+!/assets/Collection Covers/Switch 2.png
+!/assets/Collection Covers/Switch.png
+!/assets/Collection Covers/Xbox.png
+!/assets/Collection Covers/XBOX360.png
+*.af
+*.afdesign
+/tests/visual-baselines/

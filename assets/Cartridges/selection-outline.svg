@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg">
+  <filter id="outline" x="-25%" y="-25%" width="150%" height="150%" primitiveUnits="userSpaceOnUse">
+    <feMorphology in="SourceAlpha" operator="dilate" radius="10" result="gap"/>
+    <feMorphology in="SourceAlpha" operator="dilate" radius="15" result="outerEdge"/>
+    <feComposite in="outerEdge" in2="gap" operator="out" result="stroke"/>
+    <feFlood flood-color="white" result="white"/>
+    <feComposite in="white" in2="stroke" operator="in" result="outline"/>
+    <feMerge>
+      <feMergeNode in="outline"/>
+      <feMergeNode in="SourceGraphic"/>
+    </feMerge>
+  </filter>
+</svg>
