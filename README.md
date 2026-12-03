@@ -147,3 +147,8 @@ I wanted something that felt like a console rather than a PC running a bunch of 
 ## Who made it?
 
 Codex did the coding, I made all the main visual assets (Cover overlays/cartridges/collection covers, etc). The pixel graphics for the adventure theme came from decomped games and some of it is generated.
+
+## Where did you get that poster?
+
+I either made it myself or I found it on Steamgrid.
+
