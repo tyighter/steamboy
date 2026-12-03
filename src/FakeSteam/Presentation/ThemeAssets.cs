@@ -53,6 +53,7 @@ public sealed partial class ThemeAssets
     public string? Poster { get; }
     internal string AdventureImportDirectory => Path.Combine(ImageFilePicker.FindProjectDirectory(settings),"assets","Adventure","Imported");
     internal string CartridgeDirectory => Path.Combine(ImageFilePicker.FindProjectDirectory(settings),"assets","Cartridges");
+    internal static string PackagedCartridgeDirectory => Path.Combine(AppContext.BaseDirectory, "assets", "Cartridges");
     internal string CartridgeTemplatesPath => Path.Combine(settings.BaseDirectory, "cartridge-templates.json");
     internal string? CartridgeOverride(Game game) =>
         cartridgeTemplates.GetValueOrDefault(game.Key) is { } template && CartridgeVisual.IsMediaTemplate(template) ? template : null;
@@ -77,6 +78,7 @@ public sealed partial class ThemeAssets
         posters = new SteamPosters(settings, library, log);
         artworkCollections = library.Collections;
         var overlayRoot = Path.Combine(ImageFilePicker.FindProjectDirectory(settings), "assets", "overlays");
+        if (!Directory.Exists(overlayRoot)) overlayRoot = Path.Combine(AppContext.BaseDirectory, "assets", "overlays");
         if (!Directory.Exists(overlayRoot)) overlayRoot = Path.Combine(AppContext.BaseDirectory, "overlays");
         overlays = new CoverOverlays(overlayRoot, Path.Combine(settings.BaseDirectory, "image-cache", "cover-overlays"), log);
         TryRead(N64BadgePreferences, text =>

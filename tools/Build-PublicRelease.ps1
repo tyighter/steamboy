@@ -49,10 +49,20 @@ Release and corresponding source: https://github.com/yt-dlp/yt-dlp/releases/tag/
 License notices: https://github.com/yt-dlp/yt-dlp/blob/2026.10.26/THIRD_PARTY_LICENSES.txt
 "@ | Set-Content -LiteralPath (Join-Path $licenses 'yt-dlp-source-and-licenses.txt')
 
-$allowlist = '^(SteamBoy\.(exe|dll|deps\.json|runtimeconfig\.json|Update\.ps1)|Microsoft\.Web\.WebView2\.(Core|WinForms|Wpf)\.(dll|xml)|ScreenRecorderLib\.(dll|xml|pdb)|Microsoft\.Windows\.SDK\.NET\.dll|WinRT\.Runtime\.dll|WebView2Loader\.dll|startup\.wav|library-data\\runtime\\tools\\yt-dlp-2026\.10\.26\.exe|START-HERE\.md|licenses\\[^\\]+\.txt|assets\\(Collection Covers|no steam logos)\\[^\\]+\.png|overlays\\.+\.png|runtimes\\win-x64\\native\\WebView2Loader\.dll)$'
+$allowlist = '^(SteamBoy\.(exe|dll|deps\.json|runtimeconfig\.json|Update\.ps1)|Microsoft\.Web\.WebView2\.(Core|WinForms|Wpf)\.(dll|xml)|ScreenRecorderLib\.(dll|xml|pdb)|Microsoft\.Windows\.SDK\.NET\.dll|WinRT\.Runtime\.dll|WebView2Loader\.dll|startup\.wav|library-data\\runtime\\tools\\yt-dlp-2026\.10\.26\.exe|START-HERE\.md|licenses\\[^\\]+\.txt|assets\\(Collection Covers|no steam logos)\\[^\\]+\.png|assets\\overlays\\.+\.png|assets\\Cartridges\\([^\\]+\.png|layout\.json)|runtimes\\win-x64\\native\\WebView2Loader\.dll)$'
 foreach ($file in Get-ChildItem -LiteralPath $stage -Recurse -File) {
     $relative = $file.FullName.Substring($stage.Length + 1)
     if ($relative -notmatch $allowlist) { throw "Unexpected public package file: $relative" }
+}
+
+$cartridgeDirectory = Join-Path $stage 'assets/Cartridges'
+$layout = Get-Content -LiteralPath (Join-Path $cartridgeDirectory 'layout.json') -Raw | ConvertFrom-Json
+foreach ($template in $layout.PSObject.Properties) {
+    $file = $template.Value.File
+    if (!$file -or [IO.Path]::GetFileName($file) -ne $file -or
+        !(Test-Path -LiteralPath (Join-Path $cartridgeDirectory $file) -PathType Leaf)) {
+        throw "Missing or invalid disc/cartridge file for $($template.Name): $file"
+    }
 }
 
 Compress-Archive -Path (Join-Path $stage '*') -DestinationPath $archive

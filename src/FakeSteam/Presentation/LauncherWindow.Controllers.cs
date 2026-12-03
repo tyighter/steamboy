@@ -1,11 +1,11 @@
-﻿using System.Windows;
+using System.Windows;
 using System.Windows.Threading;
 using FakeSteam.Windows;
 namespace FakeSteam.Presentation;
 public partial class LauncherWindow
 {
-    private void UpdateRecoveryClicked(object sender,RoutedEventArgs e)=>OpenUpdateRecovery();
-    private void OpenUpdateRecovery(){var executable=Environment.ProcessPath!;var prior=UpdateRecovery.VersionOf(UpdateRecovery.Previous(executable));if(prior is null){ChooseToolAction(this,"Update recovery",["No previous version is available yet. Backups are retained after an update."]);return;}if(ChooseToolAction(this,"Current "+typeof(LauncherWindow).Assembly.GetName().Version+" / Previous "+prior,["Keep current version","Restore previous version and restart (keep settings)"])==1){try{UpdateRecovery.StartRollback(executable,Path.Combine(settings.BaseDirectory,"launcher.json"));QuitCompletely();}catch(Exception ex)when(ex is IOException or UnauthorizedAccessException or System.ComponentModel.Win32Exception){log.Write(ex.ToString());Status.Text="Could not start update recovery: "+ex.Message;}}}
+    private void UpdateRecoveryClicked(object sender,RoutedEventArgs e)=>OpenSteamBoyUpdates();
+    private void OpenUpdateRecovery(Window owner){var executable=Environment.ProcessPath!;var prior=UpdateRecovery.VersionOf(UpdateRecovery.Previous(executable));if(prior is null){ChooseToolAction(owner,"Update recovery",["No previous version is available yet. Backups are retained after an update."]);return;}if(ChooseToolAction(owner,"Current "+typeof(LauncherWindow).Assembly.GetName().Version+" / Previous "+prior,["Keep current version","Restore previous version and restart (keep settings)"])==1){try{UpdateRecovery.StartRollback(executable,Path.Combine(settings.BaseDirectory,"launcher.json"));QuitCompletely();}catch(Exception ex)when(ex is IOException or UnauthorizedAccessException or System.ComponentModel.Win32Exception){log.Write(ex.ToString());Status.Text="Could not start update recovery: "+ex.Message;}}}
     private static string ControllerButtonNames(ushort bits)=>string.Join(" / ",new[]{(0x1000,"A"),(0x2000,"B"),(0x4000,"X"),(0x8000,"Y"),(0x100,"LB"),(0x200,"RB"),(0x20,"View"),(0x10,"Menu"),(1,"Up"),(2,"Down"),(4,"Left"),(8,"Right")}.Where(b=>(bits&b.Item1)!=0).Select(b=>b.Item2));
     private void ControllerSetupClicked(object sender,RoutedEventArgs e)=>OpenControllerSetup();
     private void OpenControllerSetup()

@@ -1,4 +1,4 @@
-﻿param([string]$Source,[Parameter(Mandatory=$true)][string]$Destination,[switch]$RecoverOnly,[int]$WaitForPid=0,[string]$RestartConfig)
+param([string]$Source,[Parameter(Mandatory=$true)][string]$Destination,[switch]$RecoverOnly,[int]$WaitForPid=0,[string]$RestartConfig,[switch]$InApp)
 $ErrorActionPreference='Stop'
 if($PSVersionTable.PSEdition -eq 'Desktop'){$env:PSModulePath=[IO.Path]::Combine([Environment]::GetFolderPath('System'),'WindowsPowerShell','v1.0','Modules')}
 $Destination=[IO.Path]::GetFullPath($Destination).TrimEnd('\')
@@ -21,7 +21,22 @@ function RecoverPending {
  RemoveGenerated $backup
  Write-Output 'Recovered interrupted update.'
 }
+$downloadStage = $null
+$launcherLock = $null
+$claimed = $false
+if ($InApp) {
+    $downloadStage = [IO.Path]::GetDirectoryName([IO.Path]::GetFullPath($Source))
+    if ([IO.Path]::GetDirectoryName($downloadStage) -ne $store -or
+        [IO.Path]::GetFileName($downloadStage) -notmatch '^download-[0-9a-f]{32}$' -or
+        [IO.Path]::GetFileName($Source) -ne 'payload') { throw 'Invalid update staging path' }
+}
+
+try {
 if($WaitForPid -gt 0){Wait-Process -Id $WaitForPid -Timeout 30 -ErrorAction SilentlyContinue;if(Get-Process -Id $WaitForPid -ErrorAction SilentlyContinue){throw 'Launcher is still running'}}
+if ($InApp) {
+    $launcherLock = [Threading.Mutex]::new($false, 'Local\SteamBoy.Main', [ref]$claimed)
+    if (!$claimed) { throw 'SteamBoy is still running' }
+}
 RecoverPending
 if(!$RecoverOnly){
  if(!$Source){throw 'Source is required for an update'}
@@ -56,4 +71,17 @@ if(!$RecoverOnly){
  Write-Output 'Updated and verified the complete portable build.'
  }catch{RecoverPending;throw}
 }
+} catch {
+    if (!$InApp) { throw }
+    $message = "SteamBoy could not install the update.`r`n$($_.Exception.Message)"
+    if (!$claimed -or (Test-Path -LiteralPath $pending)) { $RestartConfig = $null }
+} finally {
+    if ($downloadStage) { try { RemoveGenerated $downloadStage } catch { Write-Warning $_.Exception.Message } }
+    if ($launcherLock) { $launcherLock.Dispose() }
+}
 if($RestartConfig){Start-Process -FilePath (Join-Path $Destination 'SteamBoy.exe') -ArgumentList ('--config '+[char]34+$RestartConfig+[char]34) -WindowStyle Hidden}
+if ($message) {
+    Add-Type -AssemblyName System.Windows.Forms
+    [void][Windows.Forms.MessageBox]::Show($message, 'SteamBoy update')
+    exit 1
+}

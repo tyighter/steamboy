@@ -158,6 +158,7 @@ public partial class LauncherWindow : Window
         wallpaperPlayback=LoadWallpaperPlayback();
 
         InitializeComponent();
+        SettingsVersionText.Text = $"v{ReleaseUpdates.InstalledVersion.ToString(3)}";
         PromptInput.Configure(this, button => (string?)button.Tag switch
         {
             "LB" => "PgUp", "RB" => "PgDn", "Y" => "F8", "View" => "F2", "Menu" => "F3", _ => null
@@ -272,6 +273,7 @@ public partial class LauncherWindow : Window
 
             StartupReady?.Invoke(this, EventArgs.Empty);
             _ = ScanShortcutFolder(startup: true);
+            releaseCheck ??= CheckForSteamBoyUpdate();
 
             log.Write($"Launcher window initialized at {ActualWidth:0} × {ActualHeight:0} DIPs. Rendered {Cases.Children.Count} carousel slots.");
 
@@ -1643,7 +1645,7 @@ public partial class LauncherWindow : Window
             else if (settingsRow == SettingsRow.EpicGames && action == PadAction.Play) OpenEpicGames();
             else if (settingsRow == SettingsRow.FirstRunSetup && action == PadAction.Play) OpenFirstRunSetup();
             else if (settingsRow == SettingsRow.Fullscreen && action == PadAction.Play) SetFullscreen(!fullscreen);
-            else if(settingsRow==SettingsRow.UpdateRecovery&&action==PadAction.Play)OpenUpdateRecovery();
+            else if(settingsRow==SettingsRow.UpdateRecovery&&action==PadAction.Play)OpenSteamBoyUpdates();
 
 
             else if (settingsRow == SettingsRow.RecentCount && action is PadAction.Previous or PadAction.Next)

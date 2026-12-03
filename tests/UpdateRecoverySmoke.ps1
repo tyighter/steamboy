@@ -23,3 +23,16 @@ Assert (!(Test-Path -LiteralPath (Join-Path $target 'new.dll'))) 'Interrupted up
 $refused=$false;try{& $helper -Destination $target -RecoverOnly}catch{$refused=$true}
 Assert $refused 'Corrupt recovery data is rejected before restoring anything'
 Assert ([IO.File]::ReadAllText((Join-Path $target 'SteamBoy.dll')) -eq 'original-dll') 'Rejected recovery leaves the installed build intact'
+
+$appTarget = Join-Path $root 'in-app install'
+$stage = Join-Path $appTarget ('recovery/download-' + [Guid]::NewGuid().ToString('N'))
+$payload = Join-Path $stage 'payload'
+[IO.Directory]::CreateDirectory($payload) | Out-Null
+Copy-Item -Path (Join-Path $source '*') -Destination $payload
+$userData = Join-Path $appTarget 'library-data/runtime'
+[IO.Directory]::CreateDirectory($userData) | Out-Null
+[IO.File]::WriteAllText((Join-Path $userData 'launcher.json'), 'existing settings')
+& $helper -Source $payload -Destination $appTarget -InApp
+Assert (!(Test-Path -LiteralPath $stage)) 'In-app update clears its download staging directory'
+Assert ([IO.File]::ReadAllText((Join-Path $userData 'launcher.json')) -eq 'existing settings') 'In-app update preserves settings'
+Assert ([IO.File]::ReadAllText((Join-Path $appTarget 'SteamBoy.dll')) -eq 'release-b-SteamBoy.dll') 'In-app update installs the payload'

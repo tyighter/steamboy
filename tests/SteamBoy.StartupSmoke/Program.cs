@@ -62,6 +62,14 @@ class Check {
     Invoke(window,"SelectSettingsCategory",Category("Library"),true);
     Require(((FrameworkElement)Field(window,"EpicGamesRow")).IsVisible && Category("Epic Games") < 0,
         "Epic importing is a Library setting");
+    var flag = (FrameworkElement)Field(window, "SettingsUpdateFlag");
+    var updateType = typeof(LauncherWindow).Assembly.GetType("FakeSteam.Windows.ReleaseUpdate")!;
+    var update = Activator.CreateInstance(updateType, new Version(0, 1, 1), new Uri("https://github.com/tyighter/steamboy/releases"), 1L, "")!;
+    Invoke(window, "SetAvailableUpdate", update);
+    Require(flag.IsVisible && ((TextBlock)Field(window, "SettingsUpdateText")).Text.Contains("0.1.1"),
+        "Settings shows the available update version outside the System category");
+    typeof(LauncherWindow).GetMethod("SetAvailableUpdate", Hidden)!.Invoke(window, [null]);
+    Require(flag.Visibility == Visibility.Collapsed, "Settings hides the update flag when no update is available");
     Invoke(window,"SelectSettingsCategory",Category("System"),true);
     Require(((FrameworkElement)Field(window,"QuitSettingsRow")).Visibility==Visibility.Visible,"Quit is available in System");
     Require(((FrameworkElement)Field(window,"FirstRunSetupRow")).IsVisible,"Steam and artwork setup can be reopened from System");

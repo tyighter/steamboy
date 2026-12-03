@@ -198,7 +198,7 @@ internal static class CartridgeVisual
 
         var artworkCache=PreparedArtwork.GetOrCreateValue(theme);
         var widePath=theme.SteamArt(game,SteamArtworkSlot.Wide);
-        var shellPath=preview?.Shell??System.IO.Path.Combine(theme.CartridgeDirectory,layout.File);
+        var shellPath=preview?.Shell??ResolveTemplatePath(theme,layout.File);
         long Stamp(string? path)=>path is not null&&File.Exists(path)?File.GetLastWriteTimeUtc(path).Ticks:0;
         var artworkKey=game.Key+"|"+game.Name+"|"+key+"|"+JsonSerializer.Serialize(layout)+"|"+widePath+"|"+Stamp(widePath)+"|"+Stamp(shellPath);
         if(!artworkCache.TryGetValue(artworkKey,out var physical)){
@@ -680,7 +680,7 @@ internal static class CartridgeVisual
 
     private static Layout? ReadLayout(ThemeAssets theme,string key){
 
-        var path=System.IO.Path.Combine(theme.CartridgeDirectory,"layout.json");
+        var path=ResolveTemplatePath(theme,"layout.json");
         var bundled = Layouts.Value.GetValueOrDefault(key);
 
         try{if(File.Exists(path)&&JsonSerializer.Deserialize<Dictionary<string,Layout>>(File.ReadAllText(path))?.TryGetValue(key,out var live)==true)
@@ -696,7 +696,7 @@ internal static class CartridgeVisual
 
         if(System.IO.Path.GetFileName(file)!=file)return null;
 
-        var live=System.IO.Path.Combine(theme.CartridgeDirectory,file);
+        var live=ResolveTemplatePath(theme,file);
 
         if(File.Exists(live))return theme.BoxImage(live,fullResolution?-1:440);
 
@@ -706,6 +706,12 @@ internal static class CartridgeVisual
 
         }catch(Exception ex)when(ex is IOException or InvalidOperationException or NotSupportedException){return null;}
 
+    }
+
+    private static string ResolveTemplatePath(ThemeAssets theme, string file)
+    {
+        var local = System.IO.Path.Combine(theme.CartridgeDirectory, file);
+        return File.Exists(local) ? local : System.IO.Path.Combine(ThemeAssets.PackagedCartridgeDirectory, file);
     }
 
     // New cartridge templates can mark the artwork opening in green, just like the supplied 3DS asset.

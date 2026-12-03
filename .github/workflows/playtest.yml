@@ -41,4 +41,4 @@ jobs:
         run: |
           gh release create "$GITHUB_REF_NAME" SteamBoy-*-win-x64.zip \
             --repo "$GITHUB_REPOSITORY" --verify-tag --title "SteamBoy ${GITHUB_REF_NAME#v}" \
-            --notes "Initial Windows playtest. See the README for features and installation."
+            --notes "Windows x64 playtest. See the README for features and installation."

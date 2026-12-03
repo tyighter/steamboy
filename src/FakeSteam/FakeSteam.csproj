@@ -11,7 +11,7 @@
     <UseWindowsForms>true</UseWindowsForms>
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <ApplicationIcon>../../assets/SteamBoy.ico</ApplicationIcon>
-    <Version>0.1.0</Version>
+    <Version>0.1.1</Version>
     <PublishReadyToRun>true</PublishReadyToRun>
     <PublishSingleFile>false</PublishSingleFile>
     <Product>SteamBoy</Product>
@@ -53,6 +53,8 @@
   <ItemGroup><Content Include="../../tools/Update-SteamBoy.ps1" Link="SteamBoy.Update.ps1" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest"/></ItemGroup>
   <ItemGroup><Content Include="../../assets/startup.wav" Link="startup.wav" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest"/></ItemGroup>
   <ItemGroup>
+    <Content Include="../../assets/Cartridges/*.png;../../assets/Cartridges/layout.json"
+             Link="assets/Cartridges/%(Filename)%(Extension)" CopyToPublishDirectory="PreserveNewest" />
     <Content Include="../../assets/Collection Covers/3DS.png;../../assets/Collection Covers/DS.png;../../assets/Collection Covers/Epic.png;../../assets/Collection Covers/Gamecube.png;../../assets/Collection Covers/GBA.png;../../assets/Collection Covers/GBC.png;../../assets/Collection Covers/N64.png;../../assets/Collection Covers/Non-Steam.png;../../assets/Collection Covers/ps1.png;../../assets/Collection Covers/ps2.png;../../assets/Collection Covers/ps3.png;../../assets/Collection Covers/ps4.png;../../assets/Collection Covers/ps5.png;../../assets/Collection Covers/SNES.png;../../assets/Collection Covers/Steam.png;../../assets/Collection Covers/Switch 2.png;../../assets/Collection Covers/Switch.png;../../assets/Collection Covers/Xbox.png;../../assets/Collection Covers/XBOX360.png"
              Link="assets/Collection Covers/%(Filename)%(Extension)"
              CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
@@ -63,11 +65,11 @@
              Link="assets/no steam logos/%(Filename)%(Extension)"
              CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <Content Include="../../assets/overlays/**/*.png" Exclude="../../assets/overlays/*.png"
-             Link="overlays/%(RecursiveDir)%(Filename)%(Extension)"
+             Link="assets/overlays/%(RecursiveDir)%(Filename)%(Extension)"
              CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
-    <Content Include="../../assets/overlays/Gamcube Exclusive.png" Link="overlays/Gamcube Exclusive.png"
+    <Content Include="../../assets/overlays/Gamcube Exclusive.png" Link="assets/overlays/Gamcube Exclusive.png"
              CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest"/>
-    <Content Include="../../assets/overlays/N64 exclusive.png" Link="overlays/N64 exclusive.png"
+    <Content Include="../../assets/overlays/N64 exclusive.png" Link="assets/overlays/N64 exclusive.png"
              CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>
