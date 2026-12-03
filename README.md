@@ -50,6 +50,8 @@ As of now, SteamBoy has platform-specific artwork and packaging support for:
 - Xbox: Xbox and Xbox 360.
 - PC: Steam and Epic Games.
 
+![Advance Wars details in SteamBoy with Game Boy Advance cartridge art and gameplay screenshots](docs/screenshots/advance-wars.png)
+
 The automatic cover overlays are optional.
 
 ![Platform collections with the Nintendo 64 collection selected](docs/screenshots/steamboy-04.png)
