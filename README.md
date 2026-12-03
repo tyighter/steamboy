@@ -50,7 +50,7 @@ As of now, SteamBoy has platform-specific artwork and packaging support for:
 - Xbox: Xbox and Xbox 360.
 - PC: Steam and Epic Games.
 
-The automatic cover overlays are optional, as is the Steam branding on supported packaging.
+The automatic cover overlays are optional.
 
 ![Platform collections with the Nintendo 64 collection selected](docs/screenshots/steamboy-04.png)
 
