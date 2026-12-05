@@ -11,7 +11,8 @@
     <UseWindowsForms>true</UseWindowsForms>
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <ApplicationIcon>../../assets/SteamBoy.ico</ApplicationIcon>
-    <Version>0.1.3</Version>
+    <Version>0.1.4</Version>
+    <SkiaSharpVersion>4.155.2</SkiaSharpVersion>
     <PublishReadyToRun>true</PublishReadyToRun>
     <PublishSingleFile>false</PublishSingleFile>
     <Product>SteamBoy</Product>
@@ -21,13 +22,19 @@
     <ImplicitUsings>disable</ImplicitUsings>
   </PropertyGroup>
   <ItemGroup>
+    <Content Include="../../assets/Workbench/*.png" Link="assets/Workbench/%(Filename)%(Extension)" CopyToPublishDirectory="PreserveNewest" />
+    <Content Include="../../assets/Adventure/*.png" Link="assets/Adventure/%(Filename)%(Extension)" CopyToPublishDirectory="PreserveNewest" />
+    <Content Include="../../assets/Adventure/OpenRPG/*.png" Link="assets/Adventure/OpenRPG/%(Filename)%(Extension)" CopyToPublishDirectory="PreserveNewest" />
     <Resource Include="../../assets/SteamBoy.ico" Link="Branding/SteamBoy.ico" />
     <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.3912.50"/>
     <PackageReference Include="ScreenRecorderLib" Version="7.0.1" GeneratePathProperty="true" ExcludeAssets="build"/>
+    <PackageReference Include="SkiaSharp" Version="$(SkiaSharpVersion)" GeneratePathProperty="true" />
+    <PackageReference Include="SkiaSharp.NativeAssets.Win32" Version="$(SkiaSharpVersion)" GeneratePathProperty="true" />
     <Reference Include="ScreenRecorderLib" HintPath="$(PkgScreenRecorderLib)/build/x64/ScreenRecorderLib.dll" Private="true" />
     <Resource Include="../../assets/ScreenRecorderLib-LICENSE.txt" Link="Licenses/ScreenRecorderLib.txt" />
     <Resource Include="../../assets/Cartridges/*.png;../../assets/Cartridges/layout.json" Link="Cartridges/%(Filename)%(Extension)" />
     <Resource Include="../../assets/Prompts/*.png" Link="Prompts/%(Filename)%(Extension)" />
+    <Resource Include="../../assets/Workbench/*.png" Link="Workbench/%(Filename)%(Extension)" />
     <Resource Include="../../assets/Effects/Liquid.ps" Link="Effects/Liquid.ps" />
     <Resource Include="../../assets/Adventure/OpenRPG/*.png" Link="Adventure/OpenRPG/%(Filename)%(Extension)" />
     <Resource Include="../../assets/Adventure/*.png" Link="Adventure/%(Filename)%(Extension)" />
@@ -52,6 +59,10 @@
   </Target>
   <ItemGroup><Content Include="../../tools/Update-SteamBoy.ps1" Link="SteamBoy.Update.ps1" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest"/></ItemGroup>
   <ItemGroup><Content Include="../../assets/startup.wav" Link="startup.wav" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest"/></ItemGroup>
+  <ItemGroup Condition="'$(PkgSkiaSharp)' != '' And '$(PkgSkiaSharp_NativeAssets_Win32)' != ''">
+    <Content Include="$(PkgSkiaSharp)/LICENSE.txt" Link="licenses/SkiaSharp-LICENSE.txt" CopyToPublishDirectory="PreserveNewest" />
+    <Content Include="$(PkgSkiaSharp_NativeAssets_Win32)/THIRD-PARTY-NOTICES.txt" Link="licenses/SkiaSharp-THIRD-PARTY-NOTICES.txt" CopyToPublishDirectory="PreserveNewest" />
+  </ItemGroup>
   <ItemGroup>
     <Content Include="../../assets/Cartridges/*.png;../../assets/Cartridges/layout.json"
              Link="assets/Cartridges/%(Filename)%(Extension)" CopyToPublishDirectory="PreserveNewest" />

@@ -9,15 +9,14 @@ public sealed partial class ThemeAssets
     private sealed record SpineEntry(string Folder,string? Imported,double? Depth,int Rotation,bool Logo,bool Generated);
     private readonly Dictionary<string,SpineEntry> organized = new(StringComparer.Ordinal);
     private string spineLibrary = "";
-    private IReadOnlyList<SteamCollection> spineCollections = [];
     private LauncherLog? spineLog;
     internal Func<Game, string?>? MatchedSpine { get; set; }
     internal string SpineFolder(Game game){var entry=organized.GetValueOrDefault(game.Key)??organized.GetValueOrDefault("artwork:"+game.ArtworkId);var folder=entry is null?spineLibrary:Path.GetFullPath(Path.Combine(spineLibrary,entry.Folder));return Directory.Exists(folder)?folder:Directory.Exists(spineLibrary)?spineLibrary:ImageFilePicker.FindProjectDirectory(settings);}
-    internal string EditableSpineFolder(Game game){var entry=organized.GetValueOrDefault(game.Key)??organized.GetValueOrDefault("artwork:"+game.ArtworkId);var relative=entry?.Folder??Path.Combine(SpinePlatform(CasePlatform(game,spineCollections)),SpineName(game.Name));var root=Path.GetFullPath(spineLibrary);var folder=Path.GetFullPath(Path.Combine(root,relative));if(!folder.StartsWith(root.TrimEnd(Path.DirectorySeparatorChar)+Path.DirectorySeparatorChar,StringComparison.OrdinalIgnoreCase))throw new IOException("Spine folder leaves the project spine library.");return folder;}
-    private void LoadSpineLibrary(string themeRoot,IReadOnlyList<SteamCollection> collections,LauncherLog log)
+    internal string EditableSpineFolder(Game game){var entry=organized.GetValueOrDefault(game.Key)??organized.GetValueOrDefault("artwork:"+game.ArtworkId);var relative=entry?.Folder??Path.Combine(SpinePlatform(CasePlatform(game)),SpineName(game.Name));var root=Path.GetFullPath(spineLibrary);var folder=Path.GetFullPath(Path.Combine(root,relative));if(!folder.StartsWith(root.TrimEnd(Path.DirectorySeparatorChar)+Path.DirectorySeparatorChar,StringComparison.OrdinalIgnoreCase))throw new IOException("Spine folder leaves the project spine library.");return folder;}
+    private void LoadSpineLibrary(string themeRoot,LauncherLog log)
     {
         spineLibrary=settings.SpineLibrary is { } folder ? settings.Resolve(folder) : Path.GetFullPath(Path.Combine(themeRoot,"..","Spines"));
-        spineCollections=collections;spineLog=log;
+        spineLog=log;
         try
         {
             var index=Path.Combine(spineLibrary,"index.json");
@@ -41,7 +40,7 @@ public sealed partial class ThemeAssets
     {
         organized.TryGetValue(game.Key,out var entry);
         entry ??= organized.GetValueOrDefault("artwork:"+game.ArtworkId);
-        var relative=entry?.Folder ?? Path.Combine(SpinePlatform(CasePlatform(game,spineCollections)),SpineName(game.Name));
+        var relative=entry?.Folder ?? Path.Combine(SpinePlatform(CasePlatform(game)),SpineName(game.Name));
         var folder=Path.GetFullPath(Path.Combine(spineLibrary,relative));
         if(!folder.StartsWith(spineLibrary.TrimEnd(Path.DirectorySeparatorChar)+Path.DirectorySeparatorChar,StringComparison.OrdinalIgnoreCase))
             return (null,null,null,depth,rotation,logo,false,default,0);
@@ -94,9 +93,7 @@ public sealed partial class ThemeAssets
         string? Image(string name) => new[]{".png",".jpg",".jpeg",".webp",".bmp"}
             .Select(extension=>Path.Combine(folder,name+extension)).FirstOrDefault(File.Exists);
     }
-    internal bool PokemonCollectionMember(Game game) => spineCollections.Any(collection =>
-        (ConsoleCollections.Key(collection.Name) is "pokemon" or "pokémon") &&
-        collection.Games.Any(member=>member.Key==game.Key));
+    internal bool PokemonCollectionMember(Game game) => collectionArtwork.PokemonMembers.Contains(game.Key);
     private static string SpinePlatform(string key) => key switch {
         "gba"=>"GBA","gbc"=>"GBC","gb"=>"Game Boy","ds"=>"DS","3ds"=>"3DS","snes"=>"SNES","nes"=>"NES","n64"=>"N64",
         "gamecube"=>"GameCube","switch"=>"Switch","switch2"=>"Switch 2","wii"=>"Wii","wiiu"=>"Wii U","xbox"=>"Xbox","xbox360"=>"Xbox 360",

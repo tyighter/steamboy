@@ -53,10 +53,6 @@ public partial class WallpaperEnginePicker
                             System.Text.RegularExpressions.RegexOptions.IgnoreCase);
                         var check = new CheckBox { Content = label, IsChecked = (!live||saved.ContainsKey(property.Name)) && value.ValueKind == JsonValueKind.True,
                             Foreground = System.Windows.Media.Brushes.White, MinHeight=36, VerticalContentAlignment=VerticalAlignment.Center };
-                        row.Children.Add(new TextBlock{Text=label,TextWrapping=TextWrapping.Wrap,Margin=new Thickness(0,0,0,8),FontSize=21});
-                        void UpdateToggleLabel()=>check.Content=check.IsChecked==true ? "On" : "Off";
-                        check.Checked+=(_,_)=>UpdateToggleLabel();check.Unchecked+=(_,_)=>UpdateToggleLabel();UpdateToggleLabel();
-                        check.SetResourceReference(StyleProperty,"WallpaperOptionToggle");
                         editor = check; read = () => check.IsChecked == true;
                         break;
                     case "slider":

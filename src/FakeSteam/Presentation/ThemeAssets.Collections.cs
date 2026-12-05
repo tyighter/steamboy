@@ -8,12 +8,42 @@ namespace FakeSteam.Presentation;
 
 public sealed partial class ThemeAssets
 {
+    private readonly object collectionCoverIndexLock = new();
+    private (DateTime Default, DateTime Overrides)? collectionCoverIndexStamp;
+    private IReadOnlyDictionary<string, string> collectionCoverIndex = new Dictionary<string, string>();
+
+    private IReadOnlyDictionary<string, string> CollectionCoverFiles()
+    {
+        lock (collectionCoverIndexLock)
+        {
+            try
+            {
+                var overrides = Path.Combine(PackagedArtwork.Overrides, "Collection Covers");
+                var stamp = (Directory.GetLastWriteTimeUtc(collectionCoverDirectory), Directory.GetLastWriteTimeUtc(overrides));
+                if (stamp == collectionCoverIndexStamp) return collectionCoverIndex;
+                collectionCoverIndex = new[] { overrides, collectionCoverDirectory }.Where(Directory.Exists)
+                    .SelectMany(folder => Directory.EnumerateFiles(folder)
+                        .Where(path => Path.GetExtension(path).ToLowerInvariant() is ".png" or ".jpg" or ".jpeg" or ".webp")
+                        .OrderBy(path => !Path.GetExtension(path).Equals(".png", StringComparison.OrdinalIgnoreCase))
+                        .ThenBy(path => path, StringComparer.OrdinalIgnoreCase))
+                    .DistinctBy(path => CollectionFileKey(Path.GetFileNameWithoutExtension(path)))
+                    .ToDictionary(path => CollectionFileKey(Path.GetFileNameWithoutExtension(path)));
+                collectionCoverIndexStamp = stamp;
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+            return collectionCoverIndex;
+        }
+    }
+
     public string? CollectionCover(SteamCollection collection)
     {
+        if (collectionImageOverrides.GetValueOrDefault(collection.Id) is { } custom && File.Exists(custom))
+            return custom;
+
         var key=CollectionFileKey(collection.Name);
         var platform = Roles.Platform(collection);
-        if (platform is not null && noSteamLogoCovers.GetValueOrDefault(platform) is { } logoFree && File.Exists(logoFree))
-            return logoFree;
+        if (NoSteamLogos && platform is not null && noSteamLogoCovers.GetValueOrDefault(platform) is { } logoFree && File.Exists(logoFree))
+            return PackagedArtwork.FindOverride(Path.Combine("no steam logos", Path.GetFileName(logoFree))) ?? logoFree;
         var consoleKey=CollectionFileKey((platform ?? ConsoleCollections.Key(collection.Name)) switch
         {
             "gb" => "gameboy",
@@ -21,15 +51,11 @@ public sealed partial class ThemeAssets
             var console => console
         });
         var steamKey = CollectionFileKey(collection.SteamName ?? collection.Name);
-        var mapped=collectionCovers.GetValueOrDefault(collection.Id)??collectionCoverNames.GetValueOrDefault(key)
-            ??collectionCoverNames.GetValueOrDefault(steamKey)??collectionCoverNames.GetValueOrDefault(consoleKey);
-        if(mapped is not null&&File.Exists(mapped))return mapped;
-        // Check for newly supplied covers before using a generated Steam collage.
-        if(Directory.Exists(collectionCoverDirectory)){
-            var added=Directory.EnumerateFiles(collectionCoverDirectory).Where(p=>Path.GetExtension(p).ToLowerInvariant() is ".png" or ".jpg" or ".jpeg" or ".webp")
-                .FirstOrDefault(p=>new[]{key,steamKey,consoleKey}.Contains(CollectionFileKey(Path.GetFileNameWithoutExtension(p))));
-            if(added is not null)return added;
-        }
+        var collectionCoverNames = CollectionCoverFiles();
+        if (collectionCoverNames.GetValueOrDefault(key) is { } named && File.Exists(named)) return named;
+        if (collectionCovers.GetValueOrDefault(collection.Id) is { } mapped && File.Exists(mapped)) return mapped;
+        if (collectionCoverNames.GetValueOrDefault(steamKey) is { } original && File.Exists(original)) return original;
+        if (collectionCoverNames.GetValueOrDefault(consoleKey) is { } consoleCover && File.Exists(consoleCover)) return consoleCover;
         var images=collection.Games.Select(game=>SteamArt(game,SteamArtworkSlot.Poster)).Where(p=>p is not null&&File.Exists(p)).Take(4).Cast<string>().ToArray();
         if(images.Length==0)return null;
         var identity=collection.Id+"|"+string.Join("|",images.Select(p=>p+"|"+new FileInfo(p).Length+"|"+File.GetLastWriteTimeUtc(p).Ticks));

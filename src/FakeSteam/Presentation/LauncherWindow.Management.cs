@@ -58,12 +58,17 @@ public partial class LauncherWindow
                 var index=Array.FindIndex(collections,c=>c.Id==key.Collection);if(index<0)continue;
                 var collection=collections[index];
                 if(collection.Games.Any(g=>g.Key==key.Game)==edit.Add){pendingCollectionEdits.Remove(key);continue;}
-                var games=collection.Games.Where(g=>g.Key!=key.Game);
-                if(edit.Add)games=games.Append(snapshot.Games.Concat(snapshot.Recent).FirstOrDefault(g=>g.Key==key.Game)??edit.Entry);
-                collections[index]=collection with{Games=games.OrderBy(g=>g.Name,StringComparer.CurrentCultureIgnoreCase).ToArray()};
+                var game = snapshot.Games.Concat(snapshot.Recent).FirstOrDefault(g=>g.Key==key.Game) ?? edit.Entry;
+                collections[index] = ApplyMembership(collection, game, edit.Add);
             }
             return snapshot with{Collections=collections};
         }
+    }
+    private static SteamCollection ApplyMembership(SteamCollection collection, Game game, bool add)
+    {
+        var games = collection.Games.Where(member => member.Key != game.Key);
+        if (add) games = games.Append(game);
+        return collection with { Games = games.OrderBy(member => member.Name, StringComparer.CurrentCultureIgnoreCase).ToArray() };
     }
     private void DetailManageClicked(object sender,RoutedEventArgs e){SetDetailFocus(DetailFocus.Manage);OpenManagement();}
     private void DetailConfirmClicked(object sender, RoutedEventArgs e)
@@ -187,7 +192,19 @@ public partial class LauncherWindow
             : returningToRoot ? Math.Clamp(managementRootIndex, 0, items.Count - 1) : 0;
         ManagementItems.Focus();
     }
-    private void CloseManagement(){managementTap=null;ManagementCard.MinHeight=0;ManagementItems.Height=double.NaN;managementOpen=false;managementWorking=false;managementGame=null;ManagementLayer.Visibility=Visibility.Collapsed;ManagementItems.ItemsSource=null;}
+    private void CloseManagement()
+    {
+        var wasOpen = managementOpen;
+        managementTap = null;
+        ManagementCard.MinHeight = 0;
+        ManagementItems.Height = double.NaN;
+        managementOpen = false;
+        managementWorking = false;
+        managementGame = null;
+        ManagementLayer.Visibility = Visibility.Collapsed;
+        ManagementItems.ItemsSource = null;
+        if (wasOpen) RestoreDetailsInput();
+    }
     private void NavigateManagement(PadAction action){
         if(managementWorking)return;
         if(action==PadAction.Settings){CloseManagement();Execute(action);return;}
@@ -221,17 +238,19 @@ public partial class LauncherWindow
             _ => index
         };
     }
-    private bool ConfirmArtwork(Window owner, Game game, SteamArtworkSlot slot, BitmapSource replacement)
+    private bool ConfirmArtwork(Window owner, Game game, SteamArtworkSlot slot, BitmapSource replacement, bool mediaArtwork = false)
     {
         var accepted = false;
-        var sheet = new ControllerSheet(owner, $"Preview {slot} / {game.Name}", ThemeIndex);
+        var sheet = new ControllerSheet(owner, $"Preview {(mediaArtwork ? "disc or cartridge artwork" : slot.ToString())} / {game.Name}", ThemeIndex);
         SteamGridDbPicker.WidenLandscapeViewer(sheet, owner, slot);
         sheet.Preview.Visibility = Visibility.Visible;
         sheet.Preview.Height = Math.Clamp(sheet.Height - 330, 80, 430);
+        AnimatedArtwork.Watch(sheet.Preview);
         sheet.Preview.Source = replacement;
         sheet.PromptButtons["LB"].Visibility = sheet.PromptButtons["RB"].Visibility = Visibility.Collapsed;
-        sheet.SetRows(["Use this image in Steam", "Show current image", "Show replacement image", "Cancel"]);
-        sheet.Status.Text = "Review before replacing Steam artwork. B cancels.";
+        sheet.SetRows([mediaArtwork ? "Use this image" : "Use this image in Steam", "Show current image", "Show replacement image", "Cancel"]);
+        sheet.Status.Text = mediaArtwork ? "Use this image to adjust the crop in Asset Workbench. B cancels."
+            : "Review before replacing Steam artwork. B cancels.";
         sheet.Chosen += i =>
         {
             if (i == 0 || i == 3)
@@ -241,7 +260,9 @@ public partial class LauncherWindow
             }
             else
             {
-                sheet.Preview.Source = i == 1 ? theme?.BoxImage(theme.SteamArt(game, slot), 1000) : replacement;
+                sheet.Preview.Source = i == 1
+                    ? theme?.BoxImage((mediaArtwork ? theme.MediaImageFor(game) : null) ?? theme.SteamArt(game, slot), 1000)
+                    : replacement;
                 sheet.Status.Text = sheet.Preview.Source is null ? "This slot has no current image." : i == 1 ? "Current image" : "Replacement image";
             }
         };
@@ -270,16 +291,17 @@ public partial class LauncherWindow
         ManagementItems.Focus();
     }
 
-    private async Task<(byte[] Bytes, string Format)?> ChooseArtwork(Game game, SteamArtworkSlot slot, string label, bool useSteamGrid, Window? owner = null)
+    private async Task<(byte[] Bytes, string Format)?> ChooseArtwork(Game game, SteamArtworkSlot slot, string label, bool useSteamGrid,
+        Window? owner = null, bool mediaArtwork = false)
     {
         owner ??= this;
         if (useSteamGrid)
         {
                 (byte[] Bytes, string Format)? croppedPoster = null;
                 var browser = new SteamGridDbPicker(owner, settings, game, slot, ThemeIndex, log,
-                    async (owner, art, token) => slot == SteamArtworkSlot.Poster
+                    async (owner, art, token) => slot == SteamArtworkSlot.Poster && art.Format != "webp"
                         ? (croppedPoster = await ChoosePosterCrop(owner, game, art.Bytes, art.Format, token)) is not null
-                        : ConfirmArtwork(owner, game, slot, art.Preview),
+                        : ConfirmArtwork(owner, game, slot, art.Preview, mediaArtwork),
                     gameMedia.LaunchBox.Get(game)?.Title);
                 var resumeFocusTimer = focusReturnTimer.IsEnabled;
                 focusReturnTimer.Stop();
@@ -290,7 +312,8 @@ public partial class LauncherWindow
                     if (resumeFocusTimer && !closing.IsCancellationRequested) focusReturnTimer.Start();
                     pad.Reset();
                 }
-                return artwork is null ? null : slot == SteamArtworkSlot.Poster ? croppedPoster : (artwork.Bytes, artwork.Format);
+                return artwork is null ? null : slot == SteamArtworkSlot.Poster && artwork.Format != "webp"
+                    ? croppedPoster : (artwork.Bytes, artwork.Format);
         }
 
         var picker = new ImageFilePicker(settings, log, pad, $"Choose {label} for {game.Name}") { Owner = owner, Topmost = true };
@@ -304,7 +327,7 @@ public partial class LauncherWindow
         }
         var bitmap = await Task.Run(() => ThemeAssets.Image(imagePath, 1000), closing.Token)
             ?? throw new IOException("That image could not be opened.");
-        if (!ConfirmArtwork(owner, game, slot, bitmap)) return null;
+        if (!ConfirmArtwork(owner, game, slot, bitmap, mediaArtwork)) return null;
         var bytes = await File.ReadAllBytesAsync(imagePath, closing.Token);
         var format = Path.GetExtension(imagePath).Equals(".png", StringComparison.OrdinalIgnoreCase) ? "png" : "jpg";
         return (bytes, format);
@@ -430,7 +453,11 @@ public partial class LauncherWindow
                 {
                     chosen = await ChooseArtwork(game, slot, slot == SteamArtworkSlot.Wide ? "horizontal cover" : slot.ToString(), item.Action == "steamgrid");
                 }
-                finally { ManagementCard.Visibility = Visibility.Visible; }
+                finally
+                {
+                    ManagementCard.Visibility = Visibility.Visible;
+                    if (managementOpen && IsActive) ManagementItems.Focus();
+                }
                 if (chosen is not { } artwork) return;
                 using var activity = BeginArtworkActivity($"Saving {slot.ToString().ToLowerInvariant()} artwork to Steam for {game.Key}.");
                 ManagementStatus.Text = "Saving image in Steam.";
@@ -446,10 +473,16 @@ public partial class LauncherWindow
                 var add=item.Action=="add-collection";
                 var expression=SteamManagementCommands.Collection(game.ArtworkId,item.Value!,add);
                 if(await SteamUiBridge.Evaluate(expression,closing.Token) is not { } result||!result.TryGetProperty("ok",out var success)||!success.GetBoolean())throw new IOException("Steam could not update that collection. Keep Steam open and try again.");
-                lock(pendingCollectionEdits)pendingCollectionEdits[(item.Value!,game.Key)]=(game,add);
+                var collectionId = item.Value!;
+                lock(pendingCollectionEdits)pendingCollectionEdits[(collectionId,game.Key)]=(game,add);
                 ManagementStatus.Text=add?"Added to collection.":"Removed from collection.";
+                UpdateCollectionSnapshot(library.Collections.Select(collection => collection.Id == collectionId
+                    ? ApplyMembership(collection, game, add) : collection).ToArray());
+                CloseManagement();
+                if (theme is { } assets) assets.CollectionRevision++;
+                if (ThemeIndex == 0) ResetStandardCollections();
+                await RefreshEditedArtwork();
             }
-            CloseManagement();await Refresh();
         }catch(Exception ex)when(ex is IOException or UnauthorizedAccessException or InvalidOperationException or FormatException or JsonException){log.Write($"Game management failed: {ex.Message}");ManagementStatus.Text=ex.Message;}
         catch(OperationCanceledException)when(closing.IsCancellationRequested){}
         finally{managementWorking=false;}

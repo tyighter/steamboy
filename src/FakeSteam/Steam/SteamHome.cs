@@ -6,6 +6,7 @@ namespace FakeSteam.Steam;
 public sealed record SteamCollection(string Id, string Name, IReadOnlyList<Game> Games)
 {
     internal const string InstalledSteamId = "steamboy:installed-steam";
+    internal const string PcGamesId = "steamboy:pc-games";
     internal bool IsInstalledSteam => Id == InstalledSteamId;
     internal string? ConsolePlatform { get; init; }
     internal string? SteamName { get; init; }

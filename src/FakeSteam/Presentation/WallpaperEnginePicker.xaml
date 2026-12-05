@@ -9,7 +9,6 @@
             <ResourceDictionary.MergedDictionaries>
                 <ResourceDictionary Source="ControllerPrompts.xaml"/>
             </ResourceDictionary.MergedDictionaries>
-            <Style x:Key="WallpaperOptionToggle" TargetType="CheckBox" BasedOn="{StaticResource ToggleSwitch}"/>
             <Style x:Key="WallpaperOptionChoice" TargetType="ComboBox">
                 <Setter Property="Foreground" Value="White"/>
                 <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="ComboBox">

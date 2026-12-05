@@ -71,12 +71,21 @@ internal sealed class SteamPosters
     internal string? FindSavedResolved(Game game, SteamArtworkSlot slot) =>
         savedResolved.Value.GetValueOrDefault(CacheName(game, slot))?.FirstOrDefault(path => FitsSlot(slot, path));
 
-    internal string? FindPicked(Game game, SteamArtworkSlot slot)
+    internal string? FindPicked(Game game, SteamArtworkSlot slot) =>
+        account is null ? null : FindPickedForAccount(local, account, game, slot);
+
+    internal static string? FindPickedForAccount(string root, string account, Game game, SteamArtworkSlot slot)
     {
-        if (account is null) return null;
-        var stem = PickedStem(local, account, game, slot);
-        return new[] { stem + ".png", stem + ".jpg" }.Where(File.Exists)
+        var stem = PickedStem(root, account, game, slot);
+        return new[] { stem + ".png", stem + ".jpg", stem + ".webp" }.Where(File.Exists)
             .OrderByDescending(File.GetLastWriteTimeUtc).FirstOrDefault(path => FitsSlot(slot, path));
+    }
+
+    internal static IEnumerable<string> CurrentGridPaths(string userDirectory, Game game, SteamArtworkSlot slot)
+    {
+        var grid = Path.Combine(userDirectory, "config", "grid");
+        return CustomArtworkNames(game, slot).SelectMany(stem => new[] { ".png", ".jpg", ".jpeg", ".webp" }
+            .Select(extension => Path.Combine(grid, stem + extension)));
     }
 
     internal static string PickedStem(string root, string account, Game game, SteamArtworkSlot slot) =>
@@ -141,6 +150,14 @@ internal sealed class SteamPosters
 
     private static string? CustomArtwork(Dictionary<string, string[]> files, Game game, SteamArtworkSlot slot)
     {
+        foreach (var stem in CustomArtworkNames(game, slot))
+            if (files.GetValueOrDefault(stem)?.FirstOrDefault(path => FitsSlot(slot, path)) is { } artwork)
+                return artwork;
+        return null;
+    }
+
+    private static IEnumerable<string> CustomArtworkNames(Game game, SteamArtworkSlot slot)
+    {
         var artId = game.ArtworkId.ToString(CultureInfo.InvariantCulture);
         var launchId = game.LaunchId.ToString(CultureInfo.InvariantCulture);
         var suffix = slot switch
@@ -153,10 +170,8 @@ internal sealed class SteamPosters
         };
         var primaryId = slot == SteamArtworkSlot.Wide ? launchId : artId;
         var secondaryId = slot == SteamArtworkSlot.Wide ? artId : launchId;
-        var artwork = files.GetValueOrDefault(primaryId + suffix)?.FirstOrDefault(path => FitsSlot(slot, path));
-        if (artwork is null && secondaryId != primaryId)
-            artwork = files.GetValueOrDefault(secondaryId + suffix)?.FirstOrDefault(path => FitsSlot(slot, path));
-        return artwork;
+        yield return primaryId + suffix;
+        if (secondaryId != primaryId) yield return secondaryId + suffix;
     }
 
     private static bool FitsSlot(SteamArtworkSlot slot, string path) => slot switch
@@ -207,6 +222,12 @@ internal sealed class SteamPosters
         try
         {
             using var stream = File.Open(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+            Span<byte> header = stackalloc byte[12];
+            if (AnimatedArtwork.IsWebP(header[..AnimatedArtwork.ReadHeader(stream, header)]))
+            {
+                var (width, height) = AnimatedArtwork.Dimensions(stream);
+                return portrait ? height > width : width > height;
+            }
             var frames = BitmapDecoder.Create(stream, BitmapCreateOptions.DelayCreation, BitmapCacheOption.None).Frames;
             return frames.Count > 0 && (portrait ? frames[0].PixelHeight > frames[0].PixelWidth
                 : frames[0].PixelWidth > frames[0].PixelHeight);

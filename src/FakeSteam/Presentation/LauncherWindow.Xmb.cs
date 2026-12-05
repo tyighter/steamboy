@@ -10,8 +10,8 @@ public partial class LauncherWindow
     private readonly Dictionary<string, int> xmbPositions = [];
     private bool xmbWired;
     private SteamCollection? xmbGridCollection;
-    private SteamCollection[] XmbConsoles => library.Collections.Where(c => theme?.Roles.IsConsole(c) == true).ToArray();
-    private SteamCollection[] XmbCollections => library.Collections.Where(c => theme?.Roles.IsConsole(c) != true).ToArray();
+    private SteamCollection[] XmbConsoles => theme is null ? [] : GroupedCollections().Consoles;
+    private SteamCollection[] XmbCollections => theme is null ? library.Collections.ToArray() : GroupedCollections().General;
     private int XmbCollectionsColumn => XmbConsoles.Length + 1;
     private int XmbSettingsColumn => XmbCollectionsColumn + 1;
     private IReadOnlyList<Game> XmbGames => xmbGridCollection?.Games ?? (xmbColumn == 0 ? recent :
@@ -52,7 +52,7 @@ public partial class LauncherWindow
         SteamButton.Content = "Next initial";
         SteamButton.IsEnabled = XmbGames.Count > 1;
         XmbView.ShowBoxes = XmbBoxesCheck.IsChecked == true;
-        XmbView.ShowFeaturedMedia = xmbColumn == 0 && !gridOpen;
+        XmbView.ShowFeaturedMedia = cartridgeMediaEnabled && xmbColumn == 0 && !gridOpen;
         XmbView.AngledFeaturedMedia = StandardAnglesCheck.IsChecked == true;
         XmbView.VerticalSpacing = XmbSpacingSlider.Value / 100;
         XmbView.Update(theme, XmbConsoles, XmbGames, xmbColumn, xmbGameIndex,

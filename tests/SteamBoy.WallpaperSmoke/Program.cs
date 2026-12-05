@@ -24,6 +24,11 @@ class Check {
    Invoke(window,"ShowWallpaperOptions");
    var values=(Dictionary<string,object>)Invoke(window,"WallpaperPropertyValues")!;
    Require((bool)values["clock"]==false,"Clock defaults off");Require((string)values["accent"]=="1 0 0","Color reads normalized Wallpaper Engine format");
+   var options=(Panel)Field(window,"WallpaperOptions")!;
+   var clock=options.Children.OfType<Border>().SelectMany(row=>((Panel)row.Child).Children.OfType<CheckBox>()).Single();
+   clock.ApplyTemplate();
+   var clockState=(TextBlock)clock.Template.FindName("StateText",clock);
+   Require(Equals(clock.Content,"Clock")&&clockState.Text=="Off","Wallpaper switches display the setting name and shared Off state");
    Action(window,"Play");var picker=Field(window,"colorPicker")!;Require(picker is not null,"A opens visual color picker");
    Action(window,"Next");Require((Color)picker!.GetType().GetProperty("Value")!.GetValue(picker)! ==Colors.Black,"D-pad selects color preset");
    Action(window,"Exit");Require(Field(window,"colorPicker") is null,"B cancels color picker");
@@ -40,6 +45,7 @@ class Check {
    var changed=(Color)picker!.GetType().GetProperty("Value")!.GetValue(picker)!;Require(changed!=Color.FromRgb(64,128,255),"Controller adjusts hue, saturation and brightness");
    ((FrameworkElement)picker).Width=760;((FrameworkElement)picker).MaxHeight=820;Shot((FrameworkElement)picker,".build/wallpaper-color-picker.png");Action(window,"Play");
    Action(window,"Down");Action(window,"Play");Require((bool)((Dictionary<string,object>)Invoke(window,"WallpaperPropertyValues")!)["clock"],"Controller toggles booleans");
+   Require(clockState.Text=="On","Wallpaper switches display the shared On state after input");
    Action(window,"Down");Action(window,"Next");Require((double)((Dictionary<string,object>)Invoke(window,"WallpaperPropertyValues")!)["speed"]==5.5,"Controller adjusts slider in wallpaper step size");
    Action(window,"Down");Action(window,"Next");Require(((System.Text.Json.JsonElement)((Dictionary<string,object>)Invoke(window,"WallpaperPropertyValues")!)["look"]).GetInt32()==2,"Controller cycles choices preserving numeric values");
    var xmb=new XmbMenu();var stage=(Canvas)Field(xmb,"stage")!;Require(!stage.Children.OfType<System.Windows.Shapes.Path>().Any(),"XMB contains no generated waves");

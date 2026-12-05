@@ -1,6 +1,7 @@
 using System.Collections.Concurrent;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
+using FakeSteam.Steam;
 
 namespace FakeSteam.Presentation;
 
@@ -112,9 +113,11 @@ public partial class LauncherWindow
         var standard = ThemeIndex == 0;
         var boxes = standardBoxes;
         var detail = detailsOpen ? detailGame : null;
+        var collection = openCollection;
         var visible = detail is not null || !standard ? [] : recent.Skip(Math.Max(0, recentIndex - 5)).Take(11)
-            .Concat(openCollection?.Games.Skip(Math.Max(0, memberIndex - 5)).Take(11) ?? [])
-            .DistinctBy(game => game.Key).Select(game => (Game: game, Title: MatchedTitle(game))).ToArray();
+            .Select(game => (Game: game, Collection: (SteamCollection?)null))
+            .Concat(collection?.Games.Skip(Math.Max(0, memberIndex - 5)).Take(11).Select(game => (Game: game, Collection: (SteamCollection?)collection)) ?? [])
+            .Select(item => (item.Game, Title: MatchedTitle(item.Game), item.Collection)).ToArray();
         artworkPrediction?.Cancel();
         if (detail is not null) CancelCollectionPreparation();
         try
@@ -133,10 +136,10 @@ public partial class LauncherWindow
                             Title: MatchedTitle(detail));
                     }
                     if (standard)
-                        foreach (var (game, title) in visible)
+                        foreach (var (game, title, context) in visible)
                         {
                             token.ThrowIfCancellationRequested();
-                            PrepareGameArtwork(game, assets, groups, boxes, title);
+                            PrepareGameArtwork(game, assets, groups, boxes, title, context);
                         }
                     return default;
                 }
@@ -155,6 +158,8 @@ public partial class LauncherWindow
                         DetailPoster.Source = detailArt.Poster;
                         DetailLogo.Source = detailArt.Logo;
                         DetailBackdrop.Source = detailArt.Backdrop;
+                        SetDetailPosterCorners();
+                        UpdateDetailCase();
                     }
                     return;
                 }

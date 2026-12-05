@@ -7,9 +7,15 @@ namespace FakeSteam.Windows;
 internal static class GuideLauncher
 {
     private const string MainName = @"Local\SteamBoy.Main";
+    private const string ListenerName = @"Local\SteamBoy.GuideListener.V2";
+    private const string RunKey = @"Software\Microsoft\Windows\CurrentVersion\Run";
+    private const string RunValue = "SteamBoy Home Button";
+    private const string PreferencesKey = @"Software\SteamBoy";
+    private const string EnabledValue = "HomeButtonListener";
     private static Mutex? main;
     private static readonly EventWaitHandle ShowRequest = new(false, EventResetMode.AutoReset, @"Local\SteamBoy.Show");
     private static readonly EventWaitHandle Visible = new(false, EventResetMode.ManualReset, @"Local\SteamBoy.Visible");
+    private static readonly EventWaitHandle ListenerPreferenceChanged = new(false, EventResetMode.AutoReset, @"Local\SteamBoy.GuideListener.PreferenceChanged");
     public static void RequestShow() => ShowRequest.Set();
     public static void SetVisible(bool visible) { if (visible) Visible.Set(); else Visible.Reset(); }
     public static RegisteredWaitHandle OnShow(Action action) => ThreadPool.RegisterWaitForSingleObject(
@@ -34,26 +40,80 @@ internal static class GuideLauncher
         return created;
     }
 
-    public static void Enable()
+    public static bool IsEnabled => !Equals(Registry.GetValue($@"HKEY_CURRENT_USER\{PreferencesKey}", EnabledValue, 1), 0);
+
+    public static void ApplyPreference() => WithListenerLock(() => ApplyPreference(IsEnabled));
+
+    public static void SetEnabled(bool enabled) => WithListenerLock(() =>
     {
+        var previous = IsEnabled;
+        using var preferences = Registry.CurrentUser.CreateSubKey(PreferencesKey);
+        preferences.SetValue(EnabledValue, enabled ? 1 : 0, RegistryValueKind.DWord);
+        try { ApplyPreference(enabled); }
+        catch
+        {
+            preferences.SetValue(EnabledValue, previous ? 1 : 0, RegistryValueKind.DWord);
+            throw;
+        }
+    });
+
+    private static void ApplyPreference(bool enabled)
+    {
+        using var run = Registry.CurrentUser.CreateSubKey(RunKey);
+        if (!enabled)
+        {
+            run.DeleteValue(RunValue, throwOnMissingValue: false);
+            ListenerPreferenceChanged.Set();
+            return;
+        }
+
         var executable = Environment.ProcessPath!;
-        using var run = Registry.CurrentUser.CreateSubKey(@"Software\Microsoft\Windows\CurrentVersion\Run");
-        run.SetValue("SteamBoy Home Button", $"\"{executable}\" --resident");
-        Process.Start(new ProcessStartInfo(executable, "--guide-listener") {
-            UseShellExecute = false, CreateNoWindow = true, WindowStyle = ProcessWindowStyle.Hidden
-        })?.Dispose();
+        if (Mutex.TryOpenExisting(ListenerName, out var running)) running.Dispose();
+        else
+            Process.Start(new ProcessStartInfo(executable, "--guide-listener") {
+                UseShellExecute = false, CreateNoWindow = true, WindowStyle = ProcessWindowStyle.Hidden
+            })?.Dispose();
+        run.SetValue(RunValue, $"\"{executable}\" --resident");
+    }
+
+    // Coordinate starting and stopping so turning the listener back on cannot race its exit.
+    private static void WithListenerLock(Action action)
+    {
+        using var gate = new Mutex(false, @"Local\SteamBoy.GuideListener.Settings");
+        try { gate.WaitOne(); }
+        catch (AbandonedMutexException) { }
+        try { action(); }
+        finally { gate.ReleaseMutex(); }
     }
 
     public static async Task Listen()
     {
-        using var singleton = new Mutex(false, @"Local\SteamBoy.GuideListener.V2", out var created);
-        if (!created) return;
+        Mutex? singleton = null;
+        WithListenerLock(() =>
+        {
+            if (!IsEnabled) return;
+            var listener = new Mutex(false, ListenerName, out var created);
+            if (created) singleton = listener;
+            else listener.Dispose();
+        });
+        using var listenerLifetime = singleton;
+        if (singleton is null) return;
         var address = GetOrdinal(XInput, new IntPtr(100));
         if (address == IntPtr.Zero) return;
         var read = Marshal.GetDelegateForFunctionPointer<ReadState>(address);
         var held = new bool[4];
         while (true)
         {
+            if (ListenerPreferenceChanged.WaitOne(0))
+            {
+                WithListenerLock(() =>
+                {
+                    if (IsEnabled) return;
+                    singleton.Dispose();
+                    singleton = null;
+                });
+                if (singleton is null) return;
+            }
             for (uint slot = 0; slot < 4; slot++)
             {
                 var down = read(slot, out var state) == 0 && (state.Buttons & 0x0400) != 0;

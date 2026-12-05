@@ -7,7 +7,7 @@ using System.Windows.Threading;
 using FakeSteam.Windows;
 
 namespace FakeSteam.Presentation;
-internal enum FilePickerKind { Images, Wallpaper, VideoFolder, ShortcutFolder, GameShortcut, StaticWallpaper }
+internal enum FilePickerKind { Images, Wallpaper, VideoFolder, ShortcutFolder, GameShortcut, StaticWallpaper, ShortcutTarget }
 
 public partial class ImageFilePicker : Window
 {
@@ -30,13 +30,16 @@ public partial class ImageFilePicker : Window
         FilePickerKind kind = FilePickerKind.Images) : this(settings, log, pad, title, kind, null) { }
 
     internal ImageFilePicker(Settings settings, LauncherLog log, Gamepad pad, string title,
-        FilePickerKind kind, string? initialFolder)
+        FilePickerKind kind, string? initialFolder) : this(settings, log, pad, title, kind, initialFolder, null) { }
+
+    internal ImageFilePicker(Settings settings, LauncherLog log, Gamepad pad, string title,
+        FilePickerKind kind, string? initialFolder, string? initialSelection)
     {
         this.settings=settings;this.kind=kind;this.log=log;projectDirectory=FindProjectDirectory(settings);
         preferencePath=Path.Combine(settings.BaseDirectory,kind switch
         {
             FilePickerKind.Images => "image-picker-default-folder.json",
-            FilePickerKind.ShortcutFolder or FilePickerKind.GameShortcut => "shortcut-picker-default-folder.json",
+            FilePickerKind.ShortcutFolder or FilePickerKind.GameShortcut or FilePickerKind.ShortcutTarget => "shortcut-picker-default-folder.json",
             _ => "wallpaper-picker-default-folder.json"
         });
         defaultDirectory=initialFolder??ReadDefault();InitializeComponent();
@@ -58,7 +61,7 @@ public partial class ImageFilePicker : Window
                 _ => DialogPalette.For(0)
             };
             palette.Apply(Resources);
-            Desktop.Fit(this,settings.Monitor);var available=await Task.Run(()=>Directory.Exists(defaultDirectory));await LoadFolder(available?defaultDirectory:projectDirectory);if(!available)PickerStatus.Text="Default folder unavailable. Opened the project folder instead.";Entries.Focus();};
+            Desktop.Fit(this,settings.Monitor);var available=await Task.Run(()=>Directory.Exists(defaultDirectory));await LoadFolder(available?defaultDirectory:projectDirectory, available ? initialSelection : null);if(!available)PickerStatus.Text="Starting folder unavailable. Opened the project folder instead.";Entries.Focus();};
         Closed+=(_,_)=>{input.Stop();closing.Cancel();previewRequest?.Cancel();VideoPreview.Close();pad.Reset();};
     }
     internal static string FindProjectDirectory(Settings settings)
@@ -76,6 +79,7 @@ public partial class ImageFilePicker : Window
     }
     private static bool IsImage(string path)=>Path.GetExtension(path).ToLowerInvariant() is ".png" or ".jpg" or ".jpeg";
     private bool SelectsShortcutFolder => kind == FilePickerKind.ShortcutFolder;
+    private bool ShowsShortcutFiles => kind is FilePickerKind.GameShortcut or FilePickerKind.ShortcutTarget;
     private bool UsesCurrentFolderOnOpen => kind == FilePickerKind.VideoFolder && CanUseFolder;
     private bool ChoosesFolder => kind is FilePickerKind.VideoFolder or FilePickerKind.ShortcutFolder;
     private bool AcceptsFile(string path)
@@ -85,6 +89,7 @@ public partial class ImageFilePicker : Window
         return kind switch
         {
             FilePickerKind.GameShortcut => extension is ".lnk" or ".exe",
+            FilePickerKind.ShortcutTarget => extension is ".exe" or ".com" or ".cmd" or ".bat" or ".lnk",
             FilePickerKind.Images => IsImage(path),
             FilePickerKind.StaticWallpaper => wallpaperImage,
             FilePickerKind.Wallpaper => wallpaperImage || extension == ".mp4" ||
@@ -103,8 +108,9 @@ public partial class ImageFilePicker : Window
             var entries=await Task.Run(()=>{
                 var options=new EnumerationOptions{IgnoreInaccessible=false,AttributesToSkip=FileAttributes.Hidden|FileAttributes.System};
                 var folders=Directory.EnumerateDirectories(absolute,"*",options).OrderBy(p=>Path.GetFileName(p),StringComparer.CurrentCultureIgnoreCase).Select(p=>new Entry(p,Path.GetFileName(p),true,"Folder"));
-                var images=Directory.EnumerateFiles(absolute,"*",options).Where(AcceptsFile).OrderBy(p=>Path.GetFileName(p),StringComparer.CurrentCultureIgnoreCase).Select(p=>new Entry(p,Path.GetFileName(p),false,Path.GetExtension(p).Equals(".mp4",StringComparison.OrdinalIgnoreCase)?"MP4 video":Path.GetFileName(p).Equals("project.json",StringComparison.OrdinalIgnoreCase)?"Wallpaper Engine project":kind==FilePickerKind.GameShortcut?Path.GetExtension(p).Equals(".lnk",StringComparison.OrdinalIgnoreCase)?"Windows shortcut":"Application":Path.GetExtension(p).TrimStart('.').ToUpperInvariant()+" image"));
-                var files=images.ToArray();
+                var files=Directory.EnumerateFiles(absolute,"*",options).Where(AcceptsFile)
+                    .OrderBy(p=>Path.GetFileName(p),StringComparer.CurrentCultureIgnoreCase)
+                    .Select(p=>new Entry(p,Path.GetFileName(p),false,DescribeFile(p))).ToArray();
                 var folderOption=kind==FilePickerKind.Wallpaper&&files.Any(e=>e.Kind=="MP4 video")
                     ?new[]{new Entry(absolute,"Use this folder for random MP4s",false,"Random MP4 folder")}:Array.Empty<Entry>();
                 return folderOption.Concat(folders).Concat(files).ToArray();
@@ -119,6 +125,15 @@ public partial class ImageFilePicker : Window
             if(!signInAttempted&&path.StartsWith(@"\\",StringComparison.Ordinal)&&NetworkLocations.NeedsSignIn(ex)&&NetworkLocations.SignIn(new System.Windows.Interop.WindowInteropHelper(this).Handle,path)){await LoadFolderCore(path,select,true);return;}
             PickerStatus.Text=path.StartsWith(@"\\",StringComparison.Ordinal)?"That network folder could not be opened. Check the server, share name, and Windows access permissions.":"That folder could not be opened. Choose another folder or drive.";log.Write($"Image folder could not open: {ex.Message}");}}
         finally{if(version==navigationVersion){loading=false;UpdatePrompts();}}
+    }
+    private string DescribeFile(string path)
+    {
+        var extension=Path.GetExtension(path).ToLowerInvariant();
+        if(ShowsShortcutFiles)
+            return extension switch { ".lnk" => "Windows shortcut", ".bat" or ".cmd" => "Command script", _ => "Application" };
+        if(extension==".mp4")return "MP4 video";
+        if(Path.GetFileName(path).Equals("project.json",StringComparison.OrdinalIgnoreCase))return "Wallpaper Engine project";
+        return extension.TrimStart('.').ToUpperInvariant()+" image";
     }
     private void ShowDrives()
     {
@@ -149,7 +164,7 @@ public partial class ImageFilePicker : Window
         if(entry.Path=="::add-network"){OpenNetworkAddress();return;}
         if(entry.Kind=="Random MP4 folder"){ChooseCurrentFolder();return;}
         if(entry.Folder){_=LoadFolder(entry.Path);return;}
-        if(!File.Exists(entry.Path)){PickerStatus.Text="This image is no longer available.";return;}
+        if(!File.Exists(entry.Path)){PickerStatus.Text="This file is no longer available.";return;}
         ResultPath=entry.Path;DialogResult=true;
     }
     private void ChooseCurrentFolder(){if(!loading&&CanUseFolder){ResultPath=currentDirectory;ResultIsFolder=true;DialogResult=true;}}
@@ -167,18 +182,19 @@ public partial class ImageFilePicker : Window
         catch(Exception ex)when(ex is IOException or UnauthorizedAccessException){PickerStatus.Text="The default folder could not be saved.";log.Write(ex.Message);}
     }
     private void UpdateDefaultLabel(){DefaultFolderText.Text="Default folder: "+defaultDirectory;DefaultFolderText.ToolTip=defaultDirectory;}
-    private void UpdatePrompts(){ChoosePrompt.Content=UsesCurrentFolderOnOpen||Entries.SelectedItem is Entry{Kind:"Random MP4 folder"}?"Use this folder":Entries.SelectedItem is Entry{Folder:false}?kind==FilePickerKind.GameShortcut?"Choose game":kind==FilePickerKind.Images?"Choose image":"Choose wallpaper":"Open folder";ChoosePrompt.IsEnabled=!loading&&(UsesCurrentFolderOnOpen||Entries.SelectedItem is Entry);SaveDefaultPrompt.IsEnabled=!loading&&CanUseFolder;SaveDefaultPrompt.Content=SelectsShortcutFolder?"Use this folder":"Use folder as default";}
+    private void UpdatePrompts(){ChoosePrompt.Content=UsesCurrentFolderOnOpen||Entries.SelectedItem is Entry{Kind:"Random MP4 folder"}?"Use this folder":Entries.SelectedItem is Entry{Folder:false}?kind==FilePickerKind.GameShortcut?"Choose game":kind==FilePickerKind.ShortcutTarget?"Choose target":kind==FilePickerKind.Images?"Choose image":"Choose wallpaper":"Open folder";ChoosePrompt.IsEnabled=!loading&&(UsesCurrentFolderOnOpen||Entries.SelectedItem is Entry);SaveDefaultPrompt.IsEnabled=!loading&&CanUseFolder;SaveDefaultPrompt.Content=SelectsShortcutFolder?"Use this folder":"Use folder as default";}
     private async void EntryChanged(object sender,SelectionChangedEventArgs e)
     {
         if(Preview is null)return;
         previewRequest?.Cancel();previewRequest=new CancellationTokenSource();var token=previewRequest.Token;
         Preview.Source=null;PreviewInfo.Text="";UpdatePrompts();
         VideoPreview.Close();VideoPreview.Source=null;
-        if(Entries.SelectedItem is not Entry entry){PreviewName.Text="";PreviewHint.Text=ChoosesFolder?"Select a folder.":kind==FilePickerKind.GameShortcut?"Select a shortcut or application.":"Select a folder or image.";return;}
+        if(Entries.SelectedItem is not Entry entry){PreviewName.Text="";PreviewHint.Text=ChoosesFolder?"Select a folder.":ShowsShortcutFiles?"Select a shortcut or application.":"Select a folder or image.";return;}
         PreviewName.Text=entry.Name;
         if(entry.Kind=="Random MP4 folder"){PreviewHint.Text="Pick a random MP4 from this folder each time SteamBoy starts.";return;}
         if(entry.Folder){PreviewHint.Text=SelectsShortcutFolder?"A opens this folder.\nX uses the current folder.":ChoosesFolder?"Right: open folder\nA: use the current folder":"Open folder to browse files";return;}
         if(kind==FilePickerKind.GameShortcut){PreviewHint.Text="Select to add this game to Steam.";return;}
+        if(kind==FilePickerKind.ShortcutTarget){PreviewHint.Text="Select to use this file as the shortcut target.";return;}
         if(entry.Kind=="MP4 video"){
             try{await Task.Delay(140,token);if(token.IsCancellationRequested)return;VideoPreview.Source=new Uri(entry.Path);VideoPreview.Play();PreviewHint.Text="Loading video preview…";}catch(OperationCanceledException){}return;
         }

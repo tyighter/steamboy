@@ -2,17 +2,19 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
+using System.Windows.Threading;
+using FakeSteam.Steam;
 
 namespace FakeSteam.Presentation;
 
 public partial class LauncherWindow
 {
     private CarouselVisual? detailCase;
-    private (Game Game, ThemeAssets Assets, BitmapSource? Cover, bool Box, double Angle)? detailCaseKey;
+    private (Game Game, ThemeAssets Assets, BitmapSource? Cover, bool Box, double Angle, CollectionBoxType Type, bool CoverColoredSides, int SpineWidth)? detailCaseKey;
     private FrameworkElement? transitionDestination;
     private EventHandler? renderCoverTransition;
     private TaskCompletionSource<bool>? coverTransitionCompletion;
-    private bool exitAfterCoverTransition;
+    private DispatcherTimer? coverTransitionDeadline;
     private bool CoverTransitionActive => transitionDestination is not null;
     private bool SupportsCoverTransition => ThemeIndex == 0 || xmbEnabled;
     private FrameworkElement DetailArtworkElement => detailCase is null ? DetailPoster : DetailCaseHost;
@@ -33,18 +35,16 @@ public partial class LauncherWindow
         }
 
         var cover = DetailPoster.Source as BitmapSource;
-        var key = (game, assets, cover, box, angle);
+        var (type, coverColoredSides) = assets.BoxStyle(game, ArtworkCollectionContext);
+        var key = (game, assets, cover, box, angle, type, coverColoredSides, assets.SpineWidthPixels);
         if (detailCaseKey == key) return;
 
         var art = assets.Get(game);
-        detailCase = GameCase.Create(MatchedTitle(game), cover, box ? assets.SpineImage(art.Spine) : null, box ? art.Depth : 0,
-            spineRotation: art.SpineRotation, spineLogo: art.SpineLogo, sharpCorners: HasSharpCorners(game),
-            platform: assets.CasePlatform(game, library.Collections),
-            steamLogo: box ? assets.BoxImage(assets.SteamArt(game, SteamArtworkSlot.Logo), 900) : null,
-            pokemon: assets.PokemonCollectionMember(game), rightArt: box ? assets.BoxImage(art.RightSide, 0) : null,
-            topArt: box ? assets.BoxImage(art.TopSide, 0) : null, customSpine: art.CustomSpine,
-            alignment: art.Alignment, rightRotation: art.RightSideRotation,
-            defaultCoverFrame: assets.HasDefaultCoverFrame(game, art.Cover));
+        detailCase = GameCase.CreateFromKey(new(MatchedTitle(game), cover, box ? assets.SpineImage(art.Spine) : null,
+            box ? assets.SpineDepth(art.Depth) : 0, false, art.SpineRotation, art.SpineLogo, assets.HasSharpBoxCorners(game, type),
+            assets.CasePlatform(game, library.Collections), box ? assets.BoxImage(assets.SteamArt(game, SteamArtworkSlot.Logo), 900) : null,
+            false, box ? assets.BoxImage(art.RightSide, 0) : null, box ? assets.BoxImage(art.TopSide, 0) : null,
+            art.CustomSpine, art.Alignment, art.RightSideRotation, assets.HasDefaultCoverFrame(game, art.Cover), type, coverColoredSides));
         detailCaseKey = key;
         detailCase.Pose(angle, false, false);
         detailCase.SetPitch?.Invoke(0);
@@ -182,6 +182,9 @@ public partial class LauncherWindow
         DetailCoverTransition.Visibility = Visibility.Visible;
         var completion = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
         coverTransitionCompletion = completion;
+        coverTransitionDeadline = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
+        coverTransitionDeadline.Tick += (_, _) => ClearCoverTransition(completed: true);
+        coverTransitionDeadline.Start();
         TimeSpan? previousFrame = null;
         double elapsed = 0;
         renderCoverTransition = (_, args) =>
@@ -198,9 +201,7 @@ public partial class LauncherWindow
             arriving.Opacity = Smooth(Math.Clamp((progress - .35) / .24, 0, 1));
             departing.Opacity = 1 - Smooth(Math.Clamp((progress - .45) / .24, 0, 1));
             if (progress < 1) return;
-            var returnRequested = exitAfterCoverTransition;
-            ClearCoverTransition(completed: !returnRequested);
-            if (returnRequested && detailsOpen) Dispatcher.BeginInvoke(new Action(LeaveDetailsWithCover));
+            ClearCoverTransition(completed: true);
         };
         CompositionTarget.Rendering += renderCoverTransition;
         return completion.Task;
@@ -210,11 +211,12 @@ public partial class LauncherWindow
 
     private void ClearCoverTransition(bool completed = false)
     {
+        coverTransitionDeadline?.Stop();
+        coverTransitionDeadline = null;
         if (renderCoverTransition is not null) CompositionTarget.Rendering -= renderCoverTransition;
         renderCoverTransition = null;
         if (transitionDestination is { } destination) destination.Visibility = Visibility.Visible;
         transitionDestination = null;
-        exitAfterCoverTransition = false;
         DetailCoverTransition.Children.Clear();
         DetailCoverTransition.Visibility = Visibility.Collapsed;
         coverTransitionCompletion?.TrySetResult(completed);
@@ -224,7 +226,7 @@ public partial class LauncherWindow
     private void LeaveDetailsWithCover()
     {
         var game = detailGame;
-        var from = CarouselMotion.Enabled && !statusMedia && SupportsCoverTransition && game is not null
+        var from = CarouselMotion.Enabled && !libraryRefreshing && !statusMedia && SupportsCoverTransition && game is not null
             ? CaptureCover(DetailArtworkElement, DetailArtworkBounds(DetailCoverTransition)) : null;
         CloseDetails();
         Render(from is null);

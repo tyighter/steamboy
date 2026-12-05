@@ -323,6 +323,20 @@ internal sealed class ShortcutImporter(SteamClient steam, Settings settings, Lau
         finally { gate.Release(); }
     }
 
+    internal async Task<bool> SetLaunchProperties(Game game, Game updated, CancellationToken token)
+    {
+        await gate.WaitAsync(token);
+        try
+        {
+            if (game.UserDirectory is not { } user || !uint.TryParse(Path.GetFileName(user), out var account)) return false;
+            if (!SteamShortcutCommands.Succeeded(await SteamUiBridge.Evaluate(
+                SteamShortcutCommands.EditLaunchProperties(account, game, updated), token))) return false;
+            Remember(updated, false, targetChanged: true);
+            return true;
+        }
+        finally { gate.Release(); }
+    }
+
     internal async Task<Game?> RepairRecompTarget(Game game, string oldTarget, string replacement, CancellationToken token)
     {
         await gate.WaitAsync(token);

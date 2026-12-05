@@ -43,7 +43,6 @@ internal static class CartridgeVisual
         double[] Hole, double[] Pivot, bool Disc, bool Tall, double Scale, double DiscDiameter,bool AutoDiscGeometry=false,double[]? CenterOffset=null,double DiameterScale=1,double[]? LabelOffset=null,double LabelScale=1,
         bool GreenLabel = false, double? DepthToHeight = null);
 
-    internal sealed record MediaPreviewOptions(string Template,string? Shell,double[] CenterOffset,double DiameterScale,double[] LabelOffset,double LabelScale);
     internal static string PlatformTemplate(Game game, ThemeAssets theme, IReadOnlyList<SteamCollection> collections)
     {
         if (game.EpicAppId is not null || collections.Any(collection =>
@@ -95,10 +94,8 @@ internal static class CartridgeVisual
             _ => key
         };
     }
-    internal static System.Text.Json.Nodes.JsonObject TemplateSettings(ThemeAssets theme,string key)=>(System.Text.Json.Nodes.JsonObject)JsonSerializer.SerializeToNode(ReadLayout(theme,key))!;
     internal static string[] MediaTemplates => Layouts.Value.Keys.ToArray();
     internal static bool IsMediaTemplate(string key) => Layouts.Value.ContainsKey(key);
-    internal static string? TemplateFile(ThemeAssets theme,string key)=>ReadLayout(theme,key)?.File;
 
     internal static BitmapSource? TemplateImage(ThemeAssets theme, string key) =>
         ReadLayout(theme, key) is { } layout ? ReadShell(theme, layout.File) : null;
@@ -125,21 +122,30 @@ internal static class CartridgeVisual
 
 
     private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<ThemeAssets,Dictionary<string,PhysicalArtwork>> PreparedArtwork=new();
+    private sealed class LiveLayoutFile
+    {
+        internal (string Path, long Stamp, long Length) Version;
+        internal Dictionary<string, Layout>? Layouts;
+    }
+    private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<ThemeAssets, LiveLayoutFile> LiveLayouts = new();
 
     public static CarouselVisual? Create(Game game,ThemeAssets theme,IReadOnlyList<SteamCollection> collections)=>CreateWithSurface(game,theme,collections,null);
 
-    internal static CarouselVisual? CreateWithSurface(Game game, ThemeAssets theme, IReadOnlyList<SteamCollection> collections, FrameworkElement? effectSurface,MediaPreviewOptions? preview=null)
+    internal readonly record struct MediaPreview(MediaCrop Crop, string? ImagePath);
+
+    internal static CarouselVisual? CreateWithSurface(Game game, ThemeAssets theme, IReadOnlyList<SteamCollection> collections, FrameworkElement? effectSurface, MediaPreview? preview = null)
 
     {
 
-        var key = preview?.Template ?? MediaTemplate(game, theme, collections);
+        if (!theme.CartridgeMediaEnabled && preview is null) return null;
+        var key = MediaTemplate(game, theme, collections);
         var layout=ReadLayout(theme,key);
 
         if(layout is null){key="default";layout=ReadLayout(theme,key);}
 
         if(layout is null)return null;
 
-        var shell=preview?.Shell is {} draftShell?theme.BoxImage(draftShell,-1):ReadShell(theme,layout.File,layout.AutoDiscGeometry || !layout.Disc);
+        var shell=ReadShell(theme,layout.File,layout.AutoDiscGeometry || !layout.Disc);
 
         if(shell is null){key="default";layout=ReadLayout(theme,key);shell=layout is null?null:ReadShell(theme,layout.File,layout.AutoDiscGeometry);}
 
@@ -159,10 +165,14 @@ internal static class CartridgeVisual
 
         }
 
-        if(preview is not null)layout=layout with{CenterOffset=preview.CenterOffset,DiameterScale=preview.DiameterScale,LabelOffset=preview.LabelOffset,LabelScale=preview.LabelScale};
         if(layout.CenterOffset is {Length:2} offset)layout=layout with{Pivot=[layout.Pivot[0]+offset[0],layout.Pivot[1]+offset[1]]};
         layout=layout with{DiscDiameter=layout.DiscDiameter*Math.Clamp(layout.DiameterScale,.6,1.4)};
-        var label = key=="nonsteam"?HandwrittenTitle(game.Name):ThemeAssets.Image(theme.SteamArt(game, SteamArtworkSlot.Wide));
+        var crop = preview?.Crop ?? theme.MediaCropFor(game);
+        var customPath = preview?.ImagePath ?? theme.MediaImageFor(game);
+        var sourcePath = customPath ?? theme.SteamArt(game, SteamArtworkSlot.Wide);
+        var sourceImage = theme.BoxImage(sourcePath, 900);
+        var useSource = customPath is not null || key != "nonsteam" || crop != MediaCrop.Centered || AnimatedArtwork.HasAnimation(sourceImage);
+        var label = useSource && sourceImage is not null ? sourceImage : key == "nonsteam" ? HandwrittenTitle(game.Name) : null;
         if (label is null && (layout.GreenLabel || key is "default" or EpicLibrary.Key)) label = DefaultTitle(game.Name);
 
         const double naturalWidth = 244;
@@ -197,17 +207,20 @@ internal static class CartridgeVisual
         var physicalRadius=width*(fixedDisc?512d/920*Math.Clamp(layout.DiameterScale,.6,1.4):layout.DiscDiameter)/2;
 
         var artworkCache=PreparedArtwork.GetOrCreateValue(theme);
-        var widePath=theme.SteamArt(game,SteamArtworkSlot.Wide);
-        var shellPath=preview?.Shell??ResolveTemplatePath(theme,layout.File);
+        var shellPath=ResolveTemplatePath(theme,layout.File);
         long Stamp(string? path)=>path is not null&&File.Exists(path)?File.GetLastWriteTimeUtc(path).Ticks:0;
-        var artworkKey=game.Key+"|"+game.Name+"|"+key+"|"+JsonSerializer.Serialize(layout)+"|"+widePath+"|"+Stamp(widePath)+"|"+Stamp(shellPath);
+        var artworkKey=game.Key+"|"+game.Name+"|"+key+"|"+JsonSerializer.Serialize(layout)+"|"+crop+"|"+sourcePath+"|"+Stamp(sourcePath)+"|"+Stamp(shellPath);
+        var animatedTextures = ReferenceEquals(label, sourceImage) && AnimatedArtwork.HasAnimation(sourceImage)
+            ? new List<ImageBrush>() : null;
         if(!artworkCache.TryGetValue(artworkKey,out var physical)){
+            if (label is not null && ReferenceEquals(label, sourceImage) && crop != MediaCrop.Centered && labelBounds.Width > 0 && labelBounds.Height > 0)
+                label = crop.Apply(label, labelBounds.Width / labelBounds.Height);
             physical=new PhysicalArtwork(shell,label,width,height,labelBounds,labelClip,layout.Disc,center,physicalRadius,greenLabel,layout.AutoDiscGeometry,cartridgeDepth);
             if(artworkCache.Count>=16)artworkCache.Remove(artworkCache.Keys.First());
             artworkCache[artworkKey]=physical;
         }
 
-        var front = physical.CreateView(spin, out var setFrontYaw);
+        var front = physical.CreateView(spin, out var setFrontYaw, animatedTextures);
 
         FrameworkElement stroke;
 
@@ -290,7 +303,14 @@ internal static class CartridgeVisual
 
         Place(front, left, top);
 
-        var mirror = physical.CreateView(spin, out var setMirrorYaw);
+        var mirror = physical.CreateView(spin, out var setMirrorYaw, animatedTextures);
+        if (animatedTextures is { Count: > 0 }) AnimatedArtwork.Bind(stage, sourceImage!, frame =>
+        {
+            if (crop != MediaCrop.Centered && labelBounds.Width > 0 && labelBounds.Height > 0)
+                frame = crop.Apply(frame, labelBounds.Width / labelBounds.Height);
+            var texture = PhysicalArtwork.Composite(shell, frame, width, height, labelBounds, labelClip, greenLabel, scale: 1.5);
+            foreach (var brush in animatedTextures) brush.ImageSource = texture;
+        });
 
         mirror.RenderTransform = new TransformGroup { Children = { transform, new ScaleTransform(1, -1, 0, height + 3) } };
 
@@ -683,8 +703,23 @@ internal static class CartridgeVisual
         var path=ResolveTemplatePath(theme,"layout.json");
         var bundled = Layouts.Value.GetValueOrDefault(key);
 
-        try{if(File.Exists(path)&&JsonSerializer.Deserialize<Dictionary<string,Layout>>(File.ReadAllText(path))?.TryGetValue(key,out var live)==true)
-            return live with { DepthToHeight = live.DepthToHeight ?? bundled?.DepthToHeight };}
+        try
+        {
+            var file = new FileInfo(path);
+            if (!file.Exists) return bundled;
+            var version = (path, file.LastWriteTimeUtc.Ticks, file.Length);
+            var cache = LiveLayouts.GetValue(theme, static _ => new());
+            lock (cache)
+            {
+                if (cache.Version != version)
+                {
+                    cache.Layouts = JsonSerializer.Deserialize<Dictionary<string, Layout>>(File.ReadAllText(path));
+                    cache.Version = version;
+                }
+                if (cache.Layouts?.GetValueOrDefault(key) is { } live)
+                    return live with { DepthToHeight = live.DepthToHeight ?? bundled?.DepthToHeight };
+            }
+        }
 
         catch(Exception ex)when(ex is IOException or UnauthorizedAccessException or JsonException){}
 
@@ -710,6 +745,8 @@ internal static class CartridgeVisual
 
     private static string ResolveTemplatePath(ThemeAssets theme, string file)
     {
+        if (System.IO.Path.GetExtension(file).Equals(".png", StringComparison.OrdinalIgnoreCase) &&
+            PackagedArtwork.FindOverride(System.IO.Path.Combine("Cartridges", file)) is { } custom) return custom;
         var local = System.IO.Path.Combine(theme.CartridgeDirectory, file);
         return File.Exists(local) ? local : System.IO.Path.Combine(ThemeAssets.PackagedCartridgeDirectory, file);
     }

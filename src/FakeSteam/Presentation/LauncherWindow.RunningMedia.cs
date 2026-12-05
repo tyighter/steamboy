@@ -18,7 +18,7 @@ public partial class LauncherWindow
     }
     private void UpdateRunningArtwork()
     {
-        if(busy||settingsOpen||detailsReturning||CoverTransitionActive||adventureEnabled||Selected is not {} game||primaryAction?.Key!=game.Key)return;
+        if(!cartridgeMediaEnabled||busy||settingsOpen||detailsReturning||CoverTransitionActive||adventureEnabled||Selected is not {} game||primaryAction?.Key!=game.Key)return;
         var running=primaryAction.Window!=IntPtr.Zero&&Desktop.GameWindowOpen(primaryAction.Window,Desktop.WindowProcessId(primaryAction.Window));
         if(detailsOpen||ThemeIndex!=0||shelf!=Shelf.Recent||recent.FirstOrDefault()?.Key!=game.Key){
             if(running&&(launchMedia is null||launchMediaGameKey!=game.Key))ReanchorRunningMedia(game);

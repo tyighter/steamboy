@@ -2,6 +2,7 @@ using System.IO;
 using System.Reflection;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using System.Windows.Media.Media3D;
@@ -16,6 +17,9 @@ class Check {
   var mediaSettingsOnly = args is ["--media-settings"];
   var workbenchOnly = args is ["--workbench-only"];
   var coverMotionOnly = args is ["--cover-motion"];
+  var appearanceOnly = args is ["--appearance-only"];
+  var detailsBackOnly = args is ["--details-back"];
+  var matchGalleryOnly = args is ["--match-gallery"];
   var restart=args is ["--badge-restart-check"];
   var root=Path.GetFullPath(badgeCheck?".build/badge-release-fullscreen":coverMotionOnly?".build/details-cover-motion":".build/details-buttons-runtime");Directory.CreateDirectory(root);File.WriteAllText(Path.Combine(root,"theme.json"),"\"standard\"");File.WriteAllText(Path.Combine(root,"home-trailers.json"),"false");
   if(badgeCheck)File.WriteAllText(Path.Combine(root,"automatic-cover-overlays.json"),"true");
@@ -32,6 +36,8 @@ class Check {
     if(coverMotionOnly){await CheckCoverMotion(window,root);return;}
     if(badgeCheck){await CheckBadgeRelease(window,restart);return;}
     var library=(SteamLibrary)Field(window,"library");var game=library.Collections.First(c=>c.Name.Equals("Gamecube",StringComparison.OrdinalIgnoreCase)).Games.First(g=>g.IsShortcut);
+    if (detailsBackOnly) { await CheckDetailsBack(window, game); return; }
+    if (matchGalleryOnly) { CheckGalleryAfterMatch(window); return; }
     if (mediaSettingsOnly)
     {
       window.GetType().GetField("toolGame",Flags)!.SetValue(window,game);
@@ -40,7 +46,8 @@ class Check {
       await CheckMatchKeyboardAndCache(window,game,root);
       return;
     }
-    await CheckStandardAppearance(window,game,root);
+    await CheckStandardAppearance(window,game,root,appearanceOnly);
+    if (appearanceOnly) return;
     var workbenchCheck = window.Dispatcher.InvokeAsync(async () =>
     {
      Window? workbench = null;
@@ -53,7 +60,12 @@ class Check {
      try
      {
       var rows = (ListBox)Field(workbench,"Rows");
-      string FirstRow() => (string)rows.Items[0];
+      string FirstRow() => rows.Items[0] switch
+      {
+       string caption => caption,
+       ListBoxItem { Content: Button { Content: string caption } } => caption,
+       _ => throw new InvalidOperationException("The Workbench row has no caption.")
+      };
       Require(FirstRow().StartsWith("Choose front cover"),"Workbench opens on the Front tab");
       var previewHost = (Border)Field(workbench,"PreviewHost");
       var previewProgress = (ProgressBar)Field(workbench, "activityProgress");
@@ -68,7 +80,7 @@ class Check {
       slider.Value = 35;
       Require(Descendants(previewHost).OfType<System.Windows.Shapes.Path>().Any(path=>path.Stroke?.Opacity==0),
           "The angled Workbench preview hides its selector outline");
-      foreach (var label in new[] {"Choose left spine artwork","Choose right side artwork","Choose top artwork","Template:"})
+      foreach (var label in new[] {"Choose left spine artwork","Choose right side artwork","Choose top artwork","Choose image"})
       {
        InvokeEnum(workbench,"Navigate","Details");
        Require(FirstRow().StartsWith(label),$"Right shoulder opens Workbench tab with {label}");
@@ -255,6 +267,23 @@ class Check {
   })});app.Run(window);
  }
  static object Field(object o,string name)=>o.GetType().GetField(name,Flags)!.GetValue(o)!;
+ static void CheckGalleryAfterMatch(LauncherWindow window)
+ {
+    Invoke(window, "ClearDetailsMedia");
+    var itemType = typeof(LauncherWindow).Assembly.GetType("FakeSteam.Presentation.MediaItem")!;
+    var video = new Uri("https://www.youtube.com/watch?v=VJatGXHVK-k");
+    var fixtures = Array.CreateInstance(itemType, 1);
+    fixtures.SetValue(Activator.CreateInstance(itemType, ["Matched trailer", video, null, true, null, true]), 0);
+    typeof(LauncherWindow).GetField("gallery", Flags)!.SetValue(window, fixtures);
+    Invoke(window, "AddThumbnail", 0);
+    Invoke(window, "SelectGalleryMedia", 0, false, false);
+    var play = (Button)Field(window, "TrailerButton");
+    Require((int)Field(window,"galleryIndex") == 0 && Equals(play.Content, "Play trailer") &&
+        play.Visibility == Visibility.Visible, "A newly matched trailer shows its thumbnail and a Play trailer action");
+    Require(!(bool)Field(window,"trailerPlaying") && Field(window,"detailsWeb") is null && Field(window,"galleryRequest") is null,
+        "Restoring the matched gallery does not start a native player or a network playback request");
+    Invoke(window, "ClearDetailsMedia");
+ }
  static async Task CheckMatchKeyboardAndCache(LauncherWindow window, Game game, string root)
  {
     window.GetType().GetField("toolGame", Flags)!.SetValue(window, game);
@@ -378,7 +407,7 @@ class Check {
     Invoke(window,"ResetRecent",game.Key);
  }
 
- static async Task CheckStandardAppearance(LauncherWindow window,Game game,string root)
+ static async Task CheckStandardAppearance(LauncherWindow window,Game game,string root,bool appearanceOnly)
  {
   var type=typeof(LauncherWindow);
   var boxes=(CheckBox)Field(window,"StandardBoxesCheck");
@@ -461,6 +490,26 @@ class Check {
   var titleBottom=titleGlass.TranslatePoint(new Point(0,titleGlass.ActualHeight),titleHost).Y;
   Require(!selectedBounds.IsEmpty && titleBottom+20 <= selectedBounds.Top,
       "Standard title glass clears the selected cover on the recent shelf");
+  var title = (TextBlock)Field(window, "GameTitle");
+  var description = (TextBlock)Field(window, "Description");
+  var originalTitle = title.Text;
+  var originalDescription = description.Text;
+  var originalVisibility = description.Visibility;
+  title.Text = "Dune";
+  description.Visibility = Visibility.Collapsed;
+  window.UpdateLayout();
+  var shortPanel = titleGlass.RenderSize;
+  title.Text = "An extended collection title with a subtitle";
+  description.Text = "A short collection description that is visible beneath the title.";
+  description.Visibility = Visibility.Visible;
+  window.UpdateLayout();
+  Require(titleGlass.ActualWidth > shortPanel.Width && titleGlass.ActualHeight > shortPanel.Height &&
+      description.TranslatePoint(new Point(0, description.ActualHeight), titleGlass).Y < titleGlass.ActualHeight,
+      "The title panel grows with the visible text and contains the description");
+  title.Text = originalTitle;
+  description.Text = originalDescription;
+  description.Visibility = originalVisibility;
+  window.UpdateLayout();
   Grid Cover(int index)=>(Grid)Invoke(row,"ArtworkElement",index)!;
   Model3DGroup Model(Grid cover)=>cover.Children.OfType<Viewport3D>().Single().Children.OfType<ModelVisual3D>()
       .Select(visual=>visual.Content).OfType<Model3DGroup>().First(model=>model.Transform is Transform3DGroup);
@@ -468,6 +517,14 @@ class Check {
       .Children[0]).Rotation).Angle;
   double Outline(Grid cover)=>cover.Children.OfType<System.Windows.Shapes.Path>().Single().Stroke.Opacity;
   Require(Math.Abs(Yaw(Cover(2)))>20&&Outline(Cover(1))==0,"Standard covers angle while the selector is hidden by default");
+  Require(((CheckBox)Field(window,"CartridgeMediaCheck")).IsChecked == true, "Cartridge and disc visuals default to on");
+  Invoke(window,"ToggleCartridgeMedia");
+  Require(((CheckBox)Field(window,"CartridgeMediaCheck")).IsChecked == false &&
+      (bool)Field(window,"cartridgeMediaEnabled") == false &&
+      File.ReadAllText(Path.Combine(root,"cartridge-disc-visuals.json")) == "false",
+      "Cartridge and disc visuals can be turned off and persisted without reloading the library");
+  Invoke(window,"ToggleCartridgeMedia");
+  if (appearanceOnly) return;
 
   Action(window,"Settings");
   Require((bool)Field(window,"settingsRailFocused"),"Settings opens on the category rail");
@@ -726,6 +783,68 @@ class Check {
    foreach(var descendant in Descendants(child))yield return descendant;
   }
  }
+ static async Task CheckDetailsBack(LauncherWindow window, Game game)
+ {
+  var details = (Grid)Field(window, "DetailsPanel");
+  var transition = (Canvas)Field(window, "DetailCoverTransition");
+  var menu = (ListBox)Field(window, "ManagementItems");
+  var prompts = (Panel)Field(window, "DetailPrompts");
+  var back = prompts.Children.OfType<Button>().Single(button => Equals(button.Tag, "B"));
+
+  async Task OpenDetails()
+  {
+   typeof(LauncherWindow).GetField("toolGame", Flags)!.SetValue(window, game);
+   Invoke(window, "OpenGameDetails");
+   for (var attempt = 0; attempt < 50 && (!details.IsVisible || transition.IsVisible); attempt++) await Task.Delay(30);
+   Require(details.IsVisible && !transition.IsVisible, "Details are ready to open a menu");
+   window.UpdateLayout();
+  }
+  void Escape()
+  {
+   var focused = Keyboard.FocusedElement as UIElement ?? throw new InvalidOperationException("Keyboard focus was lost");
+   focused.RaiseEvent(new KeyEventArgs(Keyboard.PrimaryDevice, PresentationSource.FromVisual(focused), Environment.TickCount, Key.Escape)
+       { RoutedEvent = Keyboard.PreviewKeyDownEvent });
+  }
+  void ClickBack()
+  {
+   window.UpdateLayout();
+   var point = back.TranslatePoint(new Point(back.ActualWidth / 2, back.ActualHeight / 2), window);
+   var hit = window.InputHitTest(point) as DependencyObject;
+   while (hit is Visual && hit != back) hit = VisualTreeHelper.GetParent(hit);
+   Require(hit == back, "The visible Back glyph receives the pointer hit");
+   back.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+  }
+
+  await OpenDetails();
+  Invoke(window, "OpenManagement", "root");
+  Require(menu.IsKeyboardFocusWithin, "Management owns keyboard focus while open");
+  Escape();
+  Require(!(bool)Field(window, "managementOpen") && details.IsKeyboardFocusWithin, "Closing Management restores keyboard focus to details");
+  Escape();
+  Require(!details.IsVisible, "Esc leaves details after closing an inline menu");
+
+  await OpenDetails();
+  Invoke(window, "OpenManagement", "root");
+  menu.SelectedItem = menu.Items.Cast<object>().Single(item => Equals(item.GetType().GetProperty("Action")!.GetValue(item), "launch-arguments"));
+  _ = window.Dispatcher.BeginInvoke(DispatcherPriority.Background, new System.Action(() =>
+      window.OwnedWindows.OfType<Window>().Single(sheet => sheet.Title.StartsWith("Launch options / ")).Close()));
+  await (Task)Invoke(window, "ChooseManagement")!;
+  await window.Dispatcher.InvokeAsync(() => {}, DispatcherPriority.ContextIdle);
+  Require(details.IsKeyboardFocusWithin, "Closing an owned Launch Arguments dialog gives focus back to details");
+  typeof(LauncherWindow).GetField("transitionDestination", Flags)!.SetValue(window, Field(window, "DetailPoster"));
+  transition.Visibility = Visibility.Visible;
+  ClickBack();
+  Require(!details.IsVisible, "Back leaves details even if cover rendering has stalled");
+
+  await OpenDetails();
+  var refresh = (Task)Invoke(window, "RefreshLibrary", true)!;
+  Require((bool)Field(window, "libraryRefreshing"), "The library scan is still running");
+  ClickBack();
+  Require(!details.IsVisible, "Back works immediately during a library scan");
+  await refresh;
+  Require(!details.IsVisible && Field(window, "detailGame") is null, "A scan finishing after Back leaves the details page closed");
+ }
+
  static async Task CheckCoverMotion(LauncherWindow window,string root)
  {
   var layer=(Canvas)Field(window,"DetailCoverTransition");

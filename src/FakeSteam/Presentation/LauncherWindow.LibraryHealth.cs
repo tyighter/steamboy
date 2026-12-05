@@ -11,7 +11,7 @@ public partial class LauncherWindow
         if(assets.SteamArt(game,SteamArtworkSlot.Wide) is null)issues.Add("Horizontal artwork");
         if(assets.SteamArt(game,SteamArtworkSlot.Hero) is null)issues.Add("Hero artwork");
         if(assets.SteamArt(game,SteamArtworkSlot.Logo) is null)issues.Add("Logo artwork");
-        if((art.Spine is null||!File.Exists(art.Spine))&&!assets.PokemonCollectionMember(game))issues.Add(assets.SteamArt(game,SteamArtworkSlot.Logo) is null?"Spine (text fallback)":"Spine (Steam logo fallback)");
+        if((art.Spine is null||!File.Exists(art.Spine))&&!assets.BoxStyle(game).CoverColoredSides)issues.Add(assets.SteamArt(game,SteamArtworkSlot.Logo) is null?"Spine (text fallback)":"Spine (Steam logo fallback)");
         if(string.IsNullOrWhiteSpace(DisplayMetadata(game)?.Description))issues.Add("Description");
         if(game.IsShortcut&&gameMedia.LaunchBox.Get(game) is null)issues.Add("Metadata match");
         if(!media.Items.Any(m=>m.IsTrailer))issues.Add("No listed trailer");

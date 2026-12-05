@@ -357,6 +357,12 @@ class Check {
  }
  static void CheckLaunchOptionButtons(LauncherWindow window, Game game)
  {
+  var targetFolder = Path.GetFullPath(".build/file-picker-runtime/launch target");
+  var startFolder = Path.Combine(targetFolder, "Working folder");
+  Directory.CreateDirectory(startFolder);
+  var targetPath = Path.Combine(targetFolder, "Current game.exe");
+  File.WriteAllText(targetPath, "");
+  game = game with { Executable = $"\"{targetPath}\" --keep \"existing flags\"", StartDirectory = $"\"{startFolder}\"" };
   typeof(LauncherWindow).GetField("initialized", Hidden)!.SetValue(window, true);
   window.ShowActivated = false;
   window.Show();
@@ -367,7 +373,13 @@ class Check {
    try
    {
     var rows = (ListBox)Field(sheet, "Rows");
-    var add = (Button)((ListBoxItem)rows.Items[1]).Content;
+    var target = (Button)((ListBoxItem)rows.Items[0]).Content;
+    var start = (Button)((ListBoxItem)rows.Items[1]).Content;
+    CheckPathField(target, "Target", targetPath, targetFolder, targetPath);
+    CheckPathField(start, "Start in", startFolder, startFolder, null);
+    var initialCount = rows.Items.Count;
+    var add = ((System.Collections.IEnumerable)rows.Items).OfType<ListBoxItem>().Select(row => row.Content)
+        .OfType<Button>().Single(button => Equals(button.Content, "Add --fullscreen"));
     sheet.UpdateLayout();
     var face = (Border)add.Template.FindName("Surface", add);
     Require(add.IsEnabled && add.ActualHeight >= 34 && face.Background is SolidColorBrush fill &&
@@ -377,7 +389,7 @@ class Check {
     Require(add.ActualWidth < rows.ActualWidth / 2 && actionEnd > rows.ActualWidth - 40,
         "Launch action buttons are compact and aligned to the right edge");
     add.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-    var capsule = (Border)((ListBoxItem)rows.Items[3]).Content;
+    var capsule = (Border)((ListBoxItem)rows.Items[rows.Items.Count - 2]).Content;
     var remove = (Button)((DockPanel)capsule.Child).Children[0];
     sheet.UpdateLayout();
     Require(Equals(remove.Content, "\u00D7") && remove.ActualWidth >= 32 &&
@@ -386,7 +398,35 @@ class Check {
     Require(Math.Abs(capsule.TranslatePoint(new Point(capsule.ActualWidth, 0), rows).X - actionEnd) < 1,
         "Argument capsules share the action buttons' right edge");
     remove.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-    Require(rows.Items.Count == 4 && add.IsEnabled, "The remove button deletes its capsule and re-enables quick add");
+    Require(rows.Items.Count == initialCount && add.IsEnabled, "The remove button deletes its capsule and re-enables quick add");
+
+    void CheckPathField(Button button, string name, string path, string folder, string? selection)
+    {
+     var value = (TextBlock)((StackPanel)button.Content).Children[1];
+     Require(System.Windows.Automation.AutomationProperties.GetName(button) == name && value.Text == path,
+         $"{name} displays the shortcut path");
+     Exception? pickerFailure = null;
+     _ = sheet.Dispatcher.BeginInvoke(DispatcherPriority.Background, new System.Action(async () =>
+     {
+      var picker = sheet.OwnedWindows.OfType<Window>().Single();
+      try
+      {
+       await Wait(() => !(bool)Field(picker, "loading"));
+       Require((string)Field(picker, "currentDirectory") == folder, $"{name} opens at its current path");
+       if (selection is not null)
+       {
+        var entry = ((ListBox)Field(picker, "Entries")).SelectedItem;
+        Require((string?)entry.GetType().GetProperty("Path")!.GetValue(entry) == selection,
+            "The picker highlights the current shortcut target");
+       }
+      }
+      catch (Exception ex) { pickerFailure = ex; }
+      finally { picker.Close(); }
+     }));
+     button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+     if (pickerFailure is not null) throw pickerFailure;
+     Require(value.Text == path, $"Cancelling the {name} picker leaves the value unchanged");
+    }
    }
    catch (Exception ex) { failure = ex; }
    finally { sheet.Close(); }

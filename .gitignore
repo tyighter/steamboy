@@ -17,6 +17,7 @@ launcher.json
 steamgriddb-key.bin*
 
 # Locally imported artwork
+/assets/overrides/
 /assets/Adventure/Imported/
 /assets/Spines/
 /assets/Steam/

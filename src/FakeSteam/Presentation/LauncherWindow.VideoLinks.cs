@@ -23,14 +23,16 @@ public partial class LauncherWindow
     private const string TrailerPickerOrigin = "https://steamboy";
     private const double YouTubeMinimumSize = 200;
 
-    private async Task<CoreWebView2Environment> PrepareVideoBrowser()
+    internal async Task<CoreWebView2Environment> PrepareVideoBrowser()
     {
         if (mediaBrowserEnvironment is null || mediaBrowserEnvironment.IsFaulted)
-            mediaBrowserEnvironment = CoreWebView2Environment.CreateAsync(
-                userDataFolder: Path.Combine(settings.BaseDirectory, "video-browser"),
-                options: new CoreWebView2EnvironmentOptions("--autoplay-policy=no-user-gesture-required"));
+            mediaBrowserEnvironment = CreateVideoBrowser(settings);
         return await mediaBrowserEnvironment;
     }
+
+    internal static Task<CoreWebView2Environment> CreateVideoBrowser(Settings settings) => CoreWebView2Environment.CreateAsync(
+        userDataFolder: Path.Combine(settings.BaseDirectory, "video-browser"),
+        options: new CoreWebView2EnvironmentOptions("--autoplay-policy=no-user-gesture-required"));
 
     internal static string? YouTubeId(Uri uri)
     {

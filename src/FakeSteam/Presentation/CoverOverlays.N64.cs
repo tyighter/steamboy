@@ -22,16 +22,14 @@ internal sealed partial class CoverOverlays
         .Concat(n64BadgeFiles.Value.Keys.Order(StringComparer.OrdinalIgnoreCase))
         .Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
 
-    private static BitmapSource? CompositeN64(BitmapSource frame, BitmapSource cover, BitmapSource? rating,
+    private static Func<BitmapSource, BitmapSource?> PrepareN64(BitmapSource frame, BitmapSource? rating,
         string[] badgePaths, bool preserveBaked)
     {
         var width = frame.PixelWidth;
         var height = frame.PixelHeight;
         var pixels = ReadPixels(frame, PixelFormats.Bgra32);
         var barTop = (int)Math.Round(height * N64BadgeBarStart);
-        var background = ReadPixels(CropToFrame(cover, width, height), PixelFormats.Bgra32);
-        var baked = HasBakedN64Frame(background, pixels, width, height);
-        if (baked && preserveBaked) return null;
+        var original = (byte[])pixels.Clone();
 
         // This template's orange placeholder is composited over the translucent red strip.
         var slot = FindBadgeSlot(pixels, width, height, 0xf57e00);
@@ -44,26 +42,30 @@ internal sealed partial class CoverOverlays
                     red.CopyTo(pixels.AsSpan((y * width + x) * 4, 4));
             }
         }
-        // Keep cover composition off WPF's render channel while the game page is live.
-        if (baked)
+        var badges = badgePaths.Select(path => TrimBadge(ThemeAssets.Image(path, 0, 600))).OfType<BitmapSource>().ToArray();
+        return cover =>
         {
-            var stride = width * 4;
-            for (var y = barTop; y < height; y++)
-                background.AsSpan((2 * barTop - y - 1) * stride, stride).CopyTo(background.AsSpan(y * stride, stride));
-        }
-        BlendN64(background, width, pixels, width, height, 0, 0, baked ? barTop : 0);
-        if (rating is not null && !slot.IsEmpty)
-        {
-            var scale = Math.Min((double)slot.Width / rating.PixelWidth, (double)slot.Height / rating.PixelHeight);
-            var badgeWidth = Math.Max(1, (int)Math.Round(rating.PixelWidth * scale));
-            var badgeHeight = Math.Max(1, (int)Math.Round(rating.PixelHeight * scale));
-            DrawN64Image(background, width, rating, slot.X + (slot.Width - badgeWidth) / 2,
-                slot.Y + (slot.Height - badgeHeight) / 2, badgeWidth, badgeHeight);
-        }
-        DrawN64Badges(background, badgePaths, width, height);
-        var result = BitmapSource.Create(width, height, 96, 96, PixelFormats.Bgra32, null, background, width * 4);
-        result.Freeze();
-        return result;
+            var background = ReadPixels(CropToFrame(cover, width, height), PixelFormats.Bgra32);
+            var baked = HasBakedN64Frame(background, original, width, height);
+            if (baked && preserveBaked) return null;
+            if (baked)
+            {
+                var stride = width * 4;
+                for (var y = barTop; y < height; y++)
+                    background.AsSpan((2 * barTop - y - 1) * stride, stride).CopyTo(background.AsSpan(y * stride, stride));
+            }
+            BlendN64(background, width, pixels, width, height, 0, 0, baked ? barTop : 0);
+            if (rating is not null && !slot.IsEmpty)
+            {
+                var scale = Math.Min((double)slot.Width / rating.PixelWidth, (double)slot.Height / rating.PixelHeight);
+                var badgeWidth = Math.Max(1, (int)Math.Round(rating.PixelWidth * scale));
+                var badgeHeight = Math.Max(1, (int)Math.Round(rating.PixelHeight * scale));
+                DrawN64Image(background, width, rating, slot.X + (slot.Width - badgeWidth) / 2,
+                    slot.Y + (slot.Height - badgeHeight) / 2, badgeWidth, badgeHeight);
+            }
+            DrawN64Badges(background, badges, width, height);
+            return BitmapSource.Create(width, height, 96, 96, PixelFormats.Bgra32, null, background, width * 4);
+        };
     }
 
     private static BitmapSource CropToFrame(BitmapSource cover, int width, int height)
@@ -104,9 +106,8 @@ internal sealed partial class CoverOverlays
         }
     }
 
-    private static void DrawN64Badges(byte[] background, string[] paths, int width, int height)
+    private static void DrawN64Badges(byte[] background, BitmapSource[] badges, int width, int height)
     {
-        var badges = paths.Select(path => TrimBadge(ThemeAssets.Image(path, 0, 600))).OfType<BitmapSource>().ToArray();
         if (badges.Length == 0) return;
 
         // The template already contains the ESRB area and Nintendo seal.

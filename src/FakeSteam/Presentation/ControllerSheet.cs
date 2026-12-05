@@ -59,10 +59,10 @@ internal sealed class ControllerSheet:Window
     };
     internal void ShowActivity(bool active) => activityProgress.Visibility = active ? Visibility.Visible : Visibility.Collapsed;
     internal void SetPreview(FrameworkElement content,double height=300){PreviewHost.Child=content;PreviewHost.Height=height;}
-    internal void SetSidePreview(FrameworkElement content, FrameworkElement? header = null)
+    internal void SetSidePreview(FrameworkElement content, FrameworkElement? header = null, double minimumControlsWidth = 0)
     {
         var body = new Grid { Margin = new Thickness(0, 12, 0, 0) };
-        body.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(2, GridUnitType.Star) });
+        body.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(2, GridUnitType.Star), MinWidth = minimumControlsWidth });
         body.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(3, GridUnitType.Star) });
 
         var layout = (Grid)Rows.Parent;

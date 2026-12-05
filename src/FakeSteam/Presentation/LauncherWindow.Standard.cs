@@ -58,7 +58,7 @@ public partial class LauncherWindow
             RefreshCoverArtwork();
     }
 
-    private Func<int, Task> PrepareStandardCovers(IReadOnlyList<Game> games, ThemeAssets assets)
+    private Func<int, Task> PrepareStandardCovers(IReadOnlyList<Game> games, ThemeAssets assets, SteamCollection? collection = null)
     {
         var groups = library.Collections;
         var boxes = standardBoxes;
@@ -68,7 +68,7 @@ public partial class LauncherWindow
             var title = MatchedTitle(game);
             try
             {
-                await Task.Run(() => PrepareGameArtwork(game, assets, groups, boxes, title), closing.Token);
+                await Task.Run(() => PrepareGameArtwork(game, assets, groups, boxes, title, collection), closing.Token);
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
@@ -120,13 +120,13 @@ public partial class LauncherWindow
     }
     private readonly Dictionary<bool,int> standardGroups=[];
     private readonly Dictionary<string,int> standardMembers=[];
-    private int[] StandardCollectionIndices=>Enumerable.Range(0,library.Collections.Count).Where(i=>(theme?.Roles.IsConsole(library.Collections[i])??ConsoleCollections.IsConsole(library.Collections[i].Name))!=upperCollections).OrderBy(i=>library.Collections[i].Name,StringComparer.CurrentCultureIgnoreCase).ToArray();
+    private int[] StandardCollectionIndices => upperCollections ? GroupedCollections().SortedGeneralIndices : GroupedCollections().SortedConsoleIndices;
     private int StandardCollectionPosition=>Array.IndexOf(StandardCollectionIndices,collectionIndex);
     private void ResetStandardCollections(){
         if(theme is null)return;
         var indices=StandardCollectionIndices;
         if(indices.Length>0&&!indices.Contains(collectionIndex))collectionIndex=indices[0];
-        CollectionsRow.SetItems(indices.Length,true,i=>{var c=library.Collections[indices[i]];return GameCase.Create(c.Name,theme.CollectionImage(c),null,standardBoxes ? .14 : 0,square:true);},i=>library.Collections[indices[i]].Name,i=>OpenCollection(indices[i]));
+        CollectionsRow.SetItems(indices.Length,true,i=>{var c=BrowseCollections[indices[i]];return GameCase.Create(c.Name,theme.CollectionImage(c),null,standardBoxes ? .14 : 0,square:true);},i=>BrowseCollections[indices[i]].Name,i=>OpenCollection(indices[i]));
         var parent=CollectionsPage.Parent as System.Windows.Controls.Panel;
         var host=upperCollections?UpperCollectionsHost:LowerCollectionsHost;
         if(parent!=host){parent?.Children.Remove(CollectionsPage);host.Children.Add(CollectionsPage);}

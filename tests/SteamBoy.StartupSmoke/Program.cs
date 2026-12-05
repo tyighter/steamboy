@@ -24,6 +24,7 @@ class Check {
   var ready=typeof(LauncherWindow).GetEvent("StartupReady",Hidden)!;ready.GetAddMethod(true)!.Invoke(window,new object[]{new EventHandler(async(_,_)=>{
    try{
     Require(window.ForceCursor&&window.Cursor==System.Windows.Input.Cursors.None,"Cursor starts hidden");
+    Invoke(window,"HidePointer");
     window.RaiseEvent(new System.Windows.Input.MouseEventArgs(System.Windows.Input.Mouse.PrimaryDevice,Environment.TickCount){RoutedEvent=System.Windows.Input.Mouse.PreviewMouseMoveEvent});
     Require(window.ForceCursor&&window.Cursor==System.Windows.Input.Cursors.None,"Synthetic mouse events without physical movement keep cursor hidden");
     Console.WriteLine("XMB ready after "+watch.ElapsedMilliseconds+" ms");
@@ -103,8 +104,27 @@ class Check {
     Require(((FrameworkElement)Field(window,"QuitSettingsRow")).Visibility==Visibility.Visible,"Quit is available in System");
     Require(((FrameworkElement)Field(window,"FirstRunSetupRow")).IsVisible,"Steam and artwork setup can be reopened from System");
     Invoke(window,"SelectSettingsCategory",Category("Console collections"),true);
+    var pcConsolidation = (FrameworkElement)Field(window, "MergePcCollectionsRow");
+    Require(ReferenceEquals(((Panel)pcConsolidation.Parent).Children.OfType<FrameworkElement>().First(row => row.IsVisible), pcConsolidation),
+        "PC consolidation is the first visible setting in Console collections");
     Require(((FrameworkElement)Field(window,"NoSteamLogosRow")).IsVisible &&
         ((FrameworkElement)Field(window,"ConsoleNamesRow")).IsVisible,"Console settings contain the logo toggle and name editor");
+    var pcSwitch = (CheckBox)Field(window, "MergePcCollectionsCheck");
+    var logoSwitch = (CheckBox)Field(window, "noSteamLogosCheck");
+    pcSwitch.ApplyTemplate();
+    logoSwitch.ApplyTemplate();
+    Require(ReferenceEquals(pcSwitch.Template, logoSwitch.Template), "Settings use a shared switch template");
+    var toggleState = (TextBlock)pcSwitch.Template.FindName("StateText", pcSwitch);
+    var toggleTrack = (Border)pcSwitch.Template.FindName("Track", pcSwitch);
+    var toggleThumb = (System.Windows.Shapes.Ellipse)pcSwitch.Template.FindName("Thumb", pcSwitch);
+    var pcChecked = pcSwitch.IsChecked;
+    pcSwitch.SetCurrentValue(CheckBox.IsCheckedProperty, false);
+    Require(toggleState.Text == "Off" && toggleThumb.HorizontalAlignment == HorizontalAlignment.Left &&
+        toggleTrack.BorderBrush.ToString() == "#FF9E9E9E", "Off uses a gray outlined track and a left thumb");
+    pcSwitch.SetCurrentValue(CheckBox.IsCheckedProperty, true);
+    Require(toggleState.Text == "On" && toggleThumb.HorizontalAlignment == HorizontalAlignment.Right &&
+        toggleTrack.Background.ToString() == "#FF67B4C3", "On uses a cyan track and a right thumb");
+    pcSwitch.SetCurrentValue(CheckBox.IsCheckedProperty, pcChecked);
     var currentLibrary = (SteamLibrary)Field(window, "library");
     var libraryField = typeof(LauncherWindow).GetField("library", Hidden)!;
     try

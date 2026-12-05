@@ -6,41 +6,80 @@ namespace FakeSteam.Presentation;
 public partial class LauncherWindow
 {
     private bool automaticCoverOverlays;
+    private bool cartridgeMediaEnabled = true;
     private bool coverShelvesNeedRefresh;
     private string CoverOverlayPreference => Path.Combine(settings.BaseDirectory, "automatic-cover-overlays.json");
+    private string CartridgeMediaPreference => Path.Combine(settings.BaseDirectory, "cartridge-disc-visuals.json");
 
     private void LoadCoverOverlayPreference()
     {
-        try
-        {
-            if (File.Exists(CoverOverlayPreference))
-                automaticCoverOverlays = JsonSerializer.Deserialize<bool>(File.ReadAllText(CoverOverlayPreference));
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)
-        { log.Write($"Could not load automatic cover overlays preference: {ex.Message}"); }
+        automaticCoverOverlays = ReadArtworkPreference(CoverOverlayPreference, false);
+        cartridgeMediaEnabled = ReadArtworkPreference(CartridgeMediaPreference, true);
     }
 
-    private void ToggleCoverOverlays()
+    private bool ReadArtworkPreference(string path, bool fallback)
     {
-        var enabled = !automaticCoverOverlays;
+        try
+        {
+            if (File.Exists(path)) return JsonSerializer.Deserialize<bool>(File.ReadAllText(path));
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)
+        { log.Write($"Could not read {Path.GetFileName(path)}: {ex.Message}"); }
+        return fallback;
+    }
+
+    private bool SaveArtworkPreference<T>(string path, T value)
+    {
         try
         {
             Directory.CreateDirectory(settings.BaseDirectory);
-            File.WriteAllText(CoverOverlayPreference + ".pending", JsonSerializer.Serialize(enabled));
-            File.Move(CoverOverlayPreference + ".pending", CoverOverlayPreference, overwrite: true);
+            File.WriteAllText(path + ".pending", JsonSerializer.Serialize(value));
+            File.Move(path + ".pending", path, overwrite: true);
+            return true;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            log.Write($"Could not save automatic cover overlays preference: {ex.Message}");
-            Status.Text = "Cover overlay setting could not be saved.";
-            return;
+            log.Write($"Could not save {Path.GetFileName(path)}: {ex.Message}");
+            SettingsError.Text = "The artwork setting could not be saved.";
+            return false;
         }
-        automaticCoverOverlays = enabled;
-        if (theme is { } assets) assets.CoverOverlaysEnabled = enabled;
-        RefreshCoverArtwork();
     }
 
-    private void ToggleCoverOverlaysClicked(object sender, RoutedEventArgs e) => ToggleCoverOverlays();
+    private async Task ToggleCoverOverlays()
+    {
+        var enabled = !automaticCoverOverlays;
+        if (SaveArtworkPreference(CoverOverlayPreference, enabled))
+        {
+            automaticCoverOverlays = enabled;
+            if (theme is { } assets) assets.CoverOverlaysEnabled = enabled;
+            CancelCollectionPreparation();
+            await RefreshEditedArtwork();
+        }
+        CoverOverlaysButton.IsChecked = automaticCoverOverlays;
+    }
+
+    private async void ToggleCoverOverlaysClicked(object sender, RoutedEventArgs e) => await ToggleCoverOverlays();
+
+    private void ToggleCartridgeMedia()
+    {
+        var enabled = !cartridgeMediaEnabled;
+        if (SaveArtworkPreference(CartridgeMediaPreference, enabled))
+        {
+            cartridgeMediaEnabled = enabled;
+            if (theme is { } assets)
+            {
+                assets.CartridgeMediaEnabled = enabled;
+                assets.CoverRevision++;
+            }
+            nextRecentFeatured = null;
+            if (!enabled) ClearLaunchVisuals();
+            if (ThemeIndex == 0 && theme is not null) ResetRecent(recent.ElementAtOrDefault(recentIndex)?.Key);
+            Render(false);
+        }
+        CartridgeMediaCheck.IsChecked = cartridgeMediaEnabled;
+    }
+
+    private void ToggleCartridgeMediaClicked(object sender, RoutedEventArgs e) => ToggleCartridgeMedia();
 
     private void RefreshCoverArtwork()
     {

@@ -14,13 +14,15 @@ internal sealed class PhysicalArtwork
     private readonly bool disc;
     private readonly Point center;
     private readonly Model3DGroup mesh;
+    private readonly BitmapSource texture;
+    private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<BitmapSource, BitmapSource> GreenMasks = new();
     public BitmapSource Mask { get; }
 
     public PhysicalArtwork(BitmapSource shell,BitmapSource? label,double width,double height,Rect labelBounds,Geometry? labelClip,
         bool disc,Point center,double radius,bool greenLabel,bool measuredDisc,double cartridgeDepth)
     {
         this.width=width;this.height=height;this.disc=disc;this.center=center;
-        var texture=Composite(shell,label,width,height,labelBounds,labelClip,greenLabel);
+        texture=Composite(shell,label,width,height,labelBounds,labelClip,greenLabel);
         if(disc)mesh=DiscMesh(texture,shell,radius,measuredDisc);
         else {
             var body=new Model3DGroup{Children={GameCase.PhysicalCartridgeMesh(texture,width,height,cartridgeDepth)}};
@@ -53,7 +55,7 @@ internal sealed class PhysicalArtwork
         return ObjectLighting.Surface(mesh,new SolidColorBrush(Color.FromArgb(85,28,29,33)),ObjectFinish.Cartridge,false);
     }
 
-    public Canvas CreateView(RotateTransform spin, out Action<double?, bool> setYaw)
+    public Canvas CreateView(RotateTransform spin, out Action<double?, bool> setYaw, List<ImageBrush>? animatedTextures = null)
     {
         // Preserve the straight-on size while giving the printed face and shell the same perspective at an angle.
         var distance = width * 3;
@@ -61,11 +63,11 @@ internal sealed class PhysicalArtwork
         var view=new Viewport3D{Width=width,Height=height,ClipToBounds=false,IsHitTestVisible=false,
             Camera=new PerspectiveCamera(new Point3D(width/2,height/2,distance),new Vector3D(0,0,-1),new Vector3D(0,1,0),fieldOfView)};
         ObjectLighting.AddLights(view);
-        Model3D content=mesh;
+        Model3D content = animatedTextures is null ? mesh : AnimatedArtwork.AnimateTexture(mesh, texture, animatedTextures);
         if(disc){
             var rotation=new AxisAngleRotation3D(new Vector3D(0,0,-1),0);
             BindingOperations.SetBinding(rotation,AxisAngleRotation3D.AngleProperty,new Binding("Angle"){Source=spin});
-            content=new Model3DGroup{Children={mesh},Transform=new RotateTransform3D(rotation,center.X,height-center.Y,0)};
+            content=new Model3DGroup{Children={content},Transform=new RotateTransform3D(rotation,center.X,height-center.Y,0)};
         }
         var model = new ModelVisual3D { Content = content };
         view.Children.Add(model);
@@ -138,14 +140,14 @@ internal sealed class PhysicalArtwork
         return Math.Clamp(hole+.4,outer*.08,outer*.28);
     }
 
-    private static BitmapSource Composite(BitmapSource shell,BitmapSource? label,double width,double height,Rect bounds,Geometry? clip,bool greenLabel)
+    internal static BitmapSource Composite(BitmapSource shell,BitmapSource? label,double width,double height,Rect bounds,Geometry? clip,bool greenLabel,double scale=3)
     {
-        const double scale=3;var drawing=new DrawingVisual();
+        var drawing=new DrawingVisual();
         RenderOptions.SetBitmapScalingMode(drawing, BitmapScalingMode.HighQuality);
         using(var dc=drawing.RenderOpen()){
             dc.PushTransform(new ScaleTransform(scale,scale));dc.DrawImage(shell,new Rect(0,0,width,height));
             if(label is not null&&clip is not null){var translated=clip.Clone();translated.Transform=new TranslateTransform(bounds.X,bounds.Y);dc.PushClip(translated);
-                if(greenLabel)dc.PushOpacityMask(new ImageBrush(GreenMask(shell)){ViewportUnits=BrushMappingMode.Absolute,Viewport=new Rect(0,0,width,height),Stretch=Stretch.Fill});
+                if(greenLabel)dc.PushOpacityMask(new ImageBrush(GreenMasks.GetValue(shell, GreenMask)){ViewportUnits=BrushMappingMode.Absolute,Viewport=new Rect(0,0,width,height),Stretch=Stretch.Fill});
                 dc.DrawRectangle(new ImageBrush(label){Stretch=Stretch.UniformToFill},null,bounds);if(greenLabel)dc.Pop();dc.Pop();}
             dc.Pop();
         }

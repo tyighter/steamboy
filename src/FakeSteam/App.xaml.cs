@@ -47,9 +47,9 @@ public partial class App : Application
             var settings = Settings.Load(config);
             if (e.Args.Length == 0 || resident)
             {
-                try { FakeSteam.Windows.GuideLauncher.Enable(); }
-                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.ComponentModel.Win32Exception)
-                { log.Write($"Could not enable Home-button launcher: {ex.Message}"); }
+                try { FakeSteam.Windows.GuideLauncher.ApplyPreference(); }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.ComponentModel.Win32Exception or System.Security.SecurityException)
+                { log.Write($"Could not apply Home-button listener preference: {ex.Message}"); }
             }
             log.Write($"SteamBoy {typeof(App).Assembly.GetName().Version} started. Settings: {config}. WPF rendering tier {System.Windows.Media.RenderCapability.Tier >> 16}.");
             MainWindow = new Presentation.LauncherWindow(settings, log);

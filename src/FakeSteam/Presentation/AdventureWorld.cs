@@ -15,7 +15,7 @@ internal sealed partial class AdventureWorld : FrameworkElement
     private enum Place { Town, Overworld, Interior }
     private Place place;
     private readonly IReadOnlyList<Game> recents;
-    private readonly IReadOnlyList<SteamCollection> collections;
+    private IReadOnlyList<SteamCollection> collections;
     private ThemeAssets theme;
     private readonly Func<Game, GameMetadata?> metadata;
     private readonly Func<Game, Task<MediaItem[]>> media;
@@ -220,6 +220,25 @@ internal sealed partial class AdventureWorld : FrameworkElement
     internal bool NearWorldRoad=>place==Place.Town&&(position.X<4||position.X>TownWidth-4)&&Enumerable.Range(0,TownRows).Any(row=>Math.Abs(position.Y-(12+row*17))<3);
     internal IReadOnlyList<string> DestinationTowns=>new[]{"Recenthaven"}.Concat(collections.Select(c=>c.Name)).ToArray();
     internal int CurrentTownIndex=>townIndex;
+    internal SteamCollection? CurrentCollection => place == Place.Overworld ? null : collections.ElementAtOrDefault(townIndex - 1);
+
+    internal void UseCollections(IReadOnlyList<SteamCollection> updated)
+    {
+        var currentId = CurrentCollection?.Id;
+        collections = updated;
+        if (currentId is not null)
+        {
+            var index = collections.ToList().FindIndex(collection => collection.Id == currentId);
+            if (index >= 0)
+            {
+                townIndex = index + 1;
+                town = collections[index].Name;
+                games = collections[index].Games;
+            }
+            else EnterTown(0);
+        }
+        InvalidateVisual();
+    }
     internal void WarpTown(int index){if(index<0||index>collections.Count)return;inside=null;dialog=null;conversation=book=false;photos=[];EnterTown(index);position=destination=TownMapPosition+new Vector(0,1.6);cameraPlace=null;BeginAnimation(OpacityProperty,new System.Windows.Media.Animation.DoubleAnimation(0,1,TimeSpan.FromMilliseconds(280)));InvalidateVisual();}
     public event Action? TravelRequested;
     internal IReadOnlyList<Game> TownGames=>games;
@@ -403,41 +422,14 @@ internal sealed partial class AdventureWorld : FrameworkElement
 
     private void DrawInterface(DrawingContext dc,double w,double h)
     {
-        Panel(dc,new Rect(14,12,Math.Min(w-28,580),54));
-        Text(dc,place == Place.Overworld ? "The Atlas of Adventures" : place == Place.Interior ? inside?.Name ?? "" : town,25,20,20,Math.Min(550,w-60));
+        DrawTextPanel(dc, place == Place.Overworld ? "The Atlas of Adventures" : place == Place.Interior ? inside?.Name ?? "" : town,
+            14, 12, 20, Math.Min(w-28, 580));
         var prompt = place == Place.Interior ? "D-pad · Walk    A · Talk / Read    B · Leave    View · Settings" :
             place == Place.Town ? (NearTownMap?"D-pad · Walk    A · Town map / Warp    View · Settings":NearWorldRoad?"D-pad · Walk    Walk left / right · World road    View · Settings":"D-pad · Walk    A · Enter    View · Settings") :
             "D-pad · Walk into a town    B · Recenthaven    View · Settings";
-        if(!settingsVisible){Panel(dc,new Rect(14,h-47,w-28,33));Text(dc,prompt,25,h-39,13,w-50);}
-        if (place == Place.Interior && dialog is null && !book)
-        {
-            
-        }
-        if (dialog is not null)
-        {
-            var area = new Rect(25,h-240,w-50,181);
-            Panel(dc,area);
-            var speaking=GamesmasterSpeaking;
-            var textLeft = speaking ? 150 : 40;
-            if(speaking) AdventurePixelArt.Draw(dc,AdventureSprites.PortraitFor(GamesmasterStyle),Fit(AdventureSprites.PortraitFor(GamesmasterStyle),new Rect(36,h-231,108,153)));
-            Text(dc,speaking ? "The Gamesmaster" : "The Chronicle",textLeft,h-228,18,w-textLeft-40);
-            var body = new FormattedText(dialog,CultureInfo.CurrentCulture,FlowDirection.LeftToRight,font,21,Ink,1) {
-                MaxTextWidth = w-textLeft-45, Trimming = TextTrimming.None
-            };
-            var bodyHeight = conversation ? 60 : 102;
-            synopsisMaximum = Math.Max(0,body.Height-bodyHeight);
-            dc.PushClip(new RectangleGeometry(new Rect(textLeft,h-199,w-textLeft-45,bodyHeight)));
-            var bodyPosition=new Point(textLeft,h-199-(conversation ? 0 : synopsisOffset));
-            body.SetForegroundBrush(Brush("#A6000000"));dc.DrawText(body,bodyPosition+new Vector(1,2));body.SetForegroundBrush(Ink);dc.DrawText(body,bodyPosition);
-            dc.Pop();
-            if(!conversation) Text(dc,"Up / Down · Read on     A / B · Close",textLeft,h-83,12,w-textLeft-45);
-            if (conversation)
-                for(var i=0;i<3;i++){
-                    var y=h-137+i*23;
-                    if(choice==i)HandCursor(dc,textLeft,y);
-                    Text(dc,new[]{inside is not null?GameActionLabel?.Invoke(inside)??"Begin the adventure":"Begin the adventure","Tell me more","Not just yet"}[i],textLeft+30,y,15,w-textLeft-70);
-                }
-        }
+        if (!settingsVisible)
+            DrawTextPanel(dc, CurrentCollection is null ? prompt : prompt + "    X · Edit collection", 14, h-14, 13, w-28, bottom: true);
+        if (dialog is { } message) DrawDialog(dc, message, w, h);
         if (book)
         {
             Panel(dc,new Rect(30,75,w-60,h-135));
@@ -447,6 +439,47 @@ internal sealed partial class AdventureWorld : FrameworkElement
             if (image is not null) mediaOverlays.Add((image,Fit(image,new Rect(50,130,w-100,h-245))));
             else Text(dc,loadingBook ? "Opening the pages…" : "No photographs have reached this town yet.",50,155,17,w-100);
             Text(dc,$"Left / Right · Turn page     B · Close     { (photos.Length==0 ? 0 : page+1) } / {photos.Length}",50,h-95,14,w-100);
+        }
+    }
+
+    private void DrawDialog(DrawingContext dc, string message, double width, double height)
+    {
+        const double margin = 25, padding = 15;
+        var speaking = GamesmasterSpeaking;
+        var textLeft = speaking ? 150 : margin + padding;
+        var textWidth = width - textLeft - margin - padding;
+        if (textWidth <= 36) return;
+
+        var heading = FormatText(speaking ? "The Gamesmaster" : "The Chronicle", 18, textWidth);
+        var body = new FormattedText(message, CultureInfo.CurrentCulture, FlowDirection.LeftToRight, font, 21, Ink, 1)
+            { MaxTextWidth = textWidth, Trimming = TextTrimming.None };
+        var options = conversation ? new[] { inside is not null ? GameActionLabel?.Invoke(inside) ?? "Begin the adventure" : "Begin the adventure",
+            "Tell me more", "Not just yet" }.Select(label => FormatText(label, 15, textWidth - 30)).ToArray() : [];
+        var hint = conversation ? null : FormatText("Up / Down · Read on     A / B · Close", 13, textWidth);
+        var controlsHeight = hint?.Height ?? options.Sum(option => option.Height + 3);
+        var bodyHeight = Math.Min(body.Height, Math.Max(35, height * .44 - heading.Height - controlsHeight - 48));
+        var panelHeight = heading.Height + bodyHeight + controlsHeight + 2 * padding + 17;
+        var textExtent = Math.Max(heading.Width, Math.Max(body.Width, hint?.Width ?? options.Max(option => option.Width + 30)));
+        var top = height - 65 - panelHeight;
+        Panel(dc, new Rect(margin, top, Math.Min(width - 2 * margin, textLeft - margin + textExtent + padding), panelHeight));
+        if (speaking)
+        {
+            var portrait = AdventureSprites.PortraitFor(GamesmasterStyle);
+            AdventurePixelArt.Draw(dc, portrait, Fit(portrait, new Rect(margin + 9, top + 9, 108, panelHeight - 18)));
+        }
+        DrawText(dc, heading, textLeft, top + padding);
+        var bodyTop = top + padding + heading.Height + 6;
+        synopsisMaximum = Math.Max(0, body.Height - bodyHeight);
+        dc.PushClip(new RectangleGeometry(new Rect(textLeft, bodyTop, textWidth, bodyHeight + 2)));
+        DrawText(dc, body, textLeft, bodyTop - (conversation ? 0 : Math.Min(synopsisOffset, synopsisMaximum)));
+        dc.Pop();
+        var y = bodyTop + bodyHeight + 10;
+        if (hint is not null) DrawText(dc, hint, textLeft, y);
+        for (var index = 0; index < options.Length; index++)
+        {
+            if (choice == index) HandCursor(dc, textLeft, y);
+            DrawText(dc, options[index], textLeft + 30, y);
+            y += options[index].Height + 3;
         }
     }
 
@@ -565,12 +598,26 @@ internal sealed partial class AdventureWorld : FrameworkElement
         dc.DrawRectangle(Brush(color),null,new Rect(x,y,Math.Max(0,w),Math.Max(0,h)));
     private void Poster(ImageSource image,Rect bounds,Point? foot=null) =>
         posterOverlays.Add((image,new Rect(bounds.Location+sceneOrigin,bounds.Size),foot is {} p?p+sceneOrigin:null));
-    private void Text(DrawingContext dc,string text,double x,double y,double size,double width) {
-        size=Math.Max(13,size);
-        var formatted=new FormattedText(text,CultureInfo.CurrentCulture,FlowDirection.LeftToRight,font,size,Ink,1) {
-            MaxTextWidth=Math.Max(1,width),MaxTextHeight=size*2.5,Trimming=TextTrimming.CharacterEllipsis
-        };
+    private FormattedText FormatText(string text, double size, double width) =>
+        new(text,CultureInfo.CurrentCulture,FlowDirection.LeftToRight,font,Math.Max(13,size),Ink,1)
+        { MaxTextWidth=Math.Max(1,width),MaxTextHeight=Math.Max(13,size)*2.5,Trimming=TextTrimming.CharacterEllipsis };
+
+    private void Text(DrawingContext dc,string text,double x,double y,double size,double width) =>
+        DrawText(dc, FormatText(text, size, width), x, y);
+
+    private static void DrawText(DrawingContext dc, FormattedText formatted, double x, double y)
+    {
         formatted.SetForegroundBrush(Brush("#A6000000"));dc.DrawText(formatted,new Point(x+1,y+2));formatted.SetForegroundBrush(Ink);dc.DrawText(formatted,new Point(x,y));
+    }
+
+    private void DrawTextPanel(DrawingContext dc, string text, double x, double y, double size, double maxWidth, bool bottom = false)
+    {
+        if (maxWidth <= 24) return;
+        var measured = FormatText(text, size, maxWidth - 24);
+        var height = Math.Ceiling(measured.Height) + 16;
+        if (bottom) y -= height;
+        Panel(dc, new Rect(x, y, Math.Min(maxWidth, Math.Ceiling(measured.Width) + 24), height));
+        DrawText(dc, measured, x + 11, y + 8);
     }
     private static readonly Geometry HandShape=Geometry.Parse("M 2,12 L 8,10 L 12,5 Q 17,3 22,6 L 42,6 Q 48,6 46,10 L 29,13 L 29,17 Q 27,20 24,18 Q 24,23 20,22 Q 18,25 14,22 L 9,23 L 5,21 L 0,22 Z");
     private static void HandCursor(DrawingContext dc,double x,double y){

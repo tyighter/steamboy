@@ -33,20 +33,35 @@ public sealed partial class ThemeAssets
     private readonly Dictionary<uint, (string Path, double Depth, int Rotation, bool Logo)> spines = new();
     private readonly SteamPosters posters;
     private readonly CoverOverlays overlays;
-    private readonly IReadOnlyList<SteamCollection> artworkCollections;
-    private readonly ConcurrentDictionary<string, string> coverTemplates = new();
+    private sealed record CollectionArtwork(IReadOnlyList<SteamCollection> Collections,
+        Dictionary<string, string[]> Platforms, HashSet<string> PokemonMembers)
+    {
+        public ConcurrentDictionary<string, string> Templates { get; } = new();
+    }
+    private volatile CollectionArtwork collectionArtwork = new([], new(), new());
+    private SteamCollection? pcAppearanceCollection;
+    internal IReadOnlyList<SteamCollection> ArtworkCollections => collectionArtwork.Collections;
+    private volatile HashSet<string> overlayExcludedGames = [];
+    private readonly record struct BoxAppearance(CollectionBoxType? Type, bool? ColoredSides);
+    private sealed record BoxPreferences(Dictionary<string, BoxAppearance> Collections, Dictionary<string, BoxAppearance> Games);
+    private volatile BoxPreferences boxPreferences = new(new(), new());
+    private volatile Dictionary<string, string> collectionImageOverrides = new();
     private readonly ConcurrentDictionary<string, string> cartridgeTemplates = new(StringComparer.Ordinal);
     internal Func<Game, GameMetadata?>? CoverMetadata { get; set; }
     internal volatile bool CoverOverlaysEnabled;
+    internal volatile bool PcCoverOverlaysEnabled = true;
+    internal int SpineWidthPixels { get; set; }
+    internal double SpineDepth(double configuredDepth) => SpineWidthPixels == 0 ? configuredDepth : SpineWidthPixels * (1.6 / 600);
+    internal bool CartridgeMediaEnabled { get; set; } = true;
     internal int CoverRevision { get; set; }
+    internal int CollectionRevision { get; set; }
     private readonly BoundedCache<(string Path,int Width,long Stamp),Lazy<BitmapSource?>> boxImages=new(96,128L*1024*1024);
     internal long CachedArtworkBytes=>boxImages.Bytes;
     private readonly JsonElement metadata;
     private readonly JsonElement spineSources;
-    private readonly Dictionary<string, string> catalogPlatforms;
-    internal CollectionRoles Roles {get;}
-    private readonly Dictionary<string,string> collectionCoverNames=new(StringComparer.Ordinal);
+    internal CollectionRoles Roles { get; private set; }
     private readonly Dictionary<string,string> noSteamLogoCovers = new(StringComparer.Ordinal);
+    internal bool NoSteamLogos { get; set; }
     private readonly string collectionCoverDirectory;
     private readonly Dictionary<string, string> collectionCovers = new(StringComparer.Ordinal);
     public string? Wallpaper { get; }
@@ -67,6 +82,7 @@ public sealed partial class ThemeAssets
     public ThemeAssets(Settings settings, SteamLibrary library, LauncherLog log)
     {
         this.settings = settings;Roles=new CollectionRoles(settings);
+        TryRead(MediaCropPath, text => mediaCrops = JsonSerializer.Deserialize<Dictionary<string, MediaAppearance>>(text) ?? new());
         var consolePreferences = ConsolePreferences.Load(settings, library.UserDirectory);
         TryRead(CartridgeTemplatesPath, text =>
         {
@@ -76,21 +92,18 @@ public sealed partial class ThemeAssets
                 if (!string.IsNullOrWhiteSpace(template)) cartridgeTemplates[gameKey] = template;
         });
         posters = new SteamPosters(settings, library, log);
-        artworkCollections = library.Collections;
+        var collectionEdits = new CollectionEdits(settings, library.UserDirectory);
+        UpdateArtworkCollections(library.Collections, collectionEdits);
+        ReloadCollectionImages(collectionEdits);
         var overlayRoot = Path.Combine(ImageFilePicker.FindProjectDirectory(settings), "assets", "overlays");
         if (!Directory.Exists(overlayRoot)) overlayRoot = Path.Combine(AppContext.BaseDirectory, "assets", "overlays");
         if (!Directory.Exists(overlayRoot)) overlayRoot = Path.Combine(AppContext.BaseDirectory, "overlays");
         overlays = new CoverOverlays(overlayRoot, Path.Combine(settings.BaseDirectory, "image-cache", "cover-overlays"), log);
         TryRead(N64BadgePreferences, text =>
             n64BadgeOverrides = JsonSerializer.Deserialize<Dictionary<string, string[]>>(text) ?? []);
-        catalogPlatforms = library.Collections.Where(collection => Roles.Platform(collection) is { } platform &&
-                CollectionRoles.Platforms.Contains(platform))
-            .SelectMany(collection => collection.Games.Select(game => (game.Key, Platform: Roles.Platform(collection)!)))
-            .Distinct().GroupBy(item => item.Key).Where(group => group.Count() == 1)
-            .ToDictionary(group => group.Key, group => group.First().Platform);
         var root = settings.ThemePath is { } theme ? settings.Resolve(theme) :
             Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "homebrew", "themes", "3D Game Boxes");
-        LoadSpineLibrary(root,library.Collections,log);
+        LoadSpineLibrary(root,log);
         var legacy = Path.Combine(root, "spines.css");
         TryRead(legacy, text =>
         {
@@ -130,14 +143,12 @@ public sealed partial class ThemeAssets
             Path.Combine(packagedAssets, "Collection Covers"), Path.Combine(root, "Collection Covers") }
             .FirstOrDefault(Directory.Exists) ?? Path.Combine(projectAssets, "Collection Covers");
         collectionCoverDirectory=coverFolder;
-        if (consolePreferences.NoSteamLogos)
-        {
-            var logoFreeFolder = new[] { Path.Combine(projectAssets, "no steam logos"), Path.Combine(packagedAssets, "no steam logos") }
-                .FirstOrDefault(Directory.Exists);
-            if (logoFreeFolder is not null)
-                foreach (var file in Directory.EnumerateFiles(logoFreeFolder, "*.png"))
-                    noSteamLogoCovers[ConsoleCollections.Key(Path.GetFileNameWithoutExtension(file))] = file;
-        }
+        NoSteamLogos = consolePreferences.NoSteamLogos;
+        var logoFreeFolder = new[] { Path.Combine(projectAssets, "no steam logos"), Path.Combine(packagedAssets, "no steam logos") }
+            .FirstOrDefault(Directory.Exists);
+        if (logoFreeFolder is not null)
+            foreach (var file in Directory.EnumerateFiles(logoFreeFolder, "*.png"))
+                noSteamLogoCovers[ConsoleCollections.Key(Path.GetFileNameWithoutExtension(file))] = file;
         TryRead(Path.Combine(coverFolder, "collections.json"), text =>
         {
             using var json = JsonDocument.Parse(text);
@@ -146,10 +157,6 @@ public sealed partial class ThemeAssets
                 if (Value(item, "id") is { } id && Value(item, "file") is { } file && Path.GetFileName(file) == file)
                     collectionCovers[id] = Path.Combine(coverFolder, file);
         });
-
-        var coverFiles=Directory.Exists(coverFolder)?Directory.EnumerateFiles(coverFolder).Where(p=>Path.GetExtension(p).ToLowerInvariant() is ".png" or ".jpg" or ".jpeg" or ".webp").ToArray():[];
-        foreach(var group in coverFiles.GroupBy(file=>CollectionFileKey(Path.GetFileNameWithoutExtension(file))))collectionCoverNames[group.Key]=group.OrderBy(file=>Path.GetExtension(file).Equals(".png",StringComparison.OrdinalIgnoreCase)?0:1).ThenBy(file=>file,StringComparer.OrdinalIgnoreCase).First();
-        foreach(var collection in library.Collections){var match=coverFiles.FirstOrDefault(file=>Path.GetFileNameWithoutExtension(file).Equals(collection.Name,StringComparison.OrdinalIgnoreCase));match??=coverFiles.Where(file=>CollectionFileKey(Path.GetFileNameWithoutExtension(file))==CollectionFileKey(collection.Name)).Order(StringComparer.OrdinalIgnoreCase).FirstOrDefault();if(match is not null)collectionCovers[collection.Id]=match;else if(collectionCovers.TryGetValue(collection.Id,out var mapped)&&!File.Exists(mapped))collectionCovers.Remove(collection.Id);}
 
         var wallpaperDir = Path.Combine(root, "Wallpapers");
         string? selected = null;
@@ -181,8 +188,11 @@ public sealed partial class ThemeAssets
     {
         if (settings.Games.TryGetValue(game.Key, out var edit) && !string.IsNullOrWhiteSpace(edit.Platform))
             return ConsoleCollections.Key(edit.Platform);
-        var platforms = (collections ?? artworkCollections).Where(collection => collection.Games.Any(member => member.Key == game.Key))
-            .Select(Roles.Platform).OfType<string>().Where(CollectionRoles.Platforms.Contains).Distinct().ToArray();
+        var snapshot = collectionArtwork;
+        var platforms = collections is null || ReferenceEquals(collections, snapshot.Collections)
+            ? snapshot.Platforms.GetValueOrDefault(game.Key) ?? []
+            : collections.Where(collection => collection.Games.Any(member => member.Key == game.Key))
+                .Select(Roles.Platform).OfType<string>().Where(CollectionRoles.Platforms.Contains).Distinct().ToArray();
         if (platforms.Contains("switch2")) return "switch2";
         if (platforms.Contains("xbox360")) return "xbox360";
         return platforms.Length == 1 ? platforms[0] : ConsoleCollections.Key(CatalogPlatform(game).Platform);
@@ -193,18 +203,81 @@ public sealed partial class ThemeAssets
     internal string? SteamArtForExport(Game game, SteamArtworkSlot slot) => posters.FindForExport(game, slot);
     internal void RememberSteamArtwork(Game game, SteamArtworkSlot slot, string file) => posters.Remember(game, slot, file);
 
+    internal void ReloadOverlayExclusions(CollectionEdits edits) =>
+        overlayExcludedGames = edits.OverlayExclusions(AppearanceCollections());
+
+    private IEnumerable<SteamCollection> AppearanceCollections() => pcAppearanceCollection is { } pc
+        ? collectionArtwork.Collections.Append(pc) : collectionArtwork.Collections;
+
+    internal void UpdateArtworkCollections(IReadOnlyList<SteamCollection> collections, CollectionEdits edits,
+        CollectionRoles? roles = null, SteamCollection? pcCollection = null)
+    {
+        if (roles is not null) Roles = roles;
+        pcAppearanceCollection = pcCollection;
+        var platforms = collections.Select(collection => (Collection: collection, Platform: Roles.Platform(collection)))
+            .Where(item => item.Platform is not null && CollectionRoles.Platforms.Contains(item.Platform))
+            .SelectMany(item => item.Collection.Games.Select(game => (game.Key, Platform: item.Platform!)))
+            .GroupBy(item => item.Key).ToDictionary(group => group.Key, group => group.Select(item => item.Platform).Distinct().ToArray());
+        var pokemon = collections.Where(CollectionEdits.IsPokemon).SelectMany(collection => collection.Games)
+            .Select(game => game.Key).ToHashSet();
+        collectionArtwork = new(collections, platforms, pokemon);
+        ReloadOverlayExclusions(edits);
+        ReloadBoxAppearance(edits);
+    }
+
+    internal void ReloadBoxAppearance(CollectionEdits edits)
+    {
+        var selected = edits.BoxAppearance().Where(pair => pair.Value is { BoxType: not null } or { CoverColoredSides: not null })
+            .ToDictionary(pair => pair.Key, pair => new BoxAppearance(
+                pair.Value.BoxType is { } type && Enum.IsDefined(type) ? type : null, pair.Value.CoverColoredSides));
+        var games = new Dictionary<string, BoxAppearance>();
+        foreach (var collection in AppearanceCollections().Where(collection => selected.ContainsKey(collection.Id))
+            .OrderBy(Roles.IsConsole).ThenBy(collection => collection.Id, StringComparer.Ordinal))
+        {
+            var appearance = selected[collection.Id];
+            foreach (var game in collection.Games)
+            {
+                var inherited = games.GetValueOrDefault(game.Key);
+                games[game.Key] = new(inherited.Type ?? appearance.Type, inherited.ColoredSides ?? appearance.ColoredSides);
+            }
+        }
+        boxPreferences = new(selected, games);
+    }
+
+    internal (CollectionBoxType Type, bool CoverColoredSides) BoxStyle(Game game, SteamCollection? collection = null)
+    {
+        var current = boxPreferences;
+        var fallback = current.Games.GetValueOrDefault(game.Key);
+        var active = collection is not null && current.Collections.TryGetValue(collection.Id, out var selected) &&
+            collection.Games.Any(member => member.Key == game.Key) ? selected : default;
+        var pokemon = PokemonCollectionMember(game);
+        return (active.Type ?? fallback.Type ?? (pokemon ? CollectionBoxType.Cardboard : CollectionBoxType.Default),
+            active.ColoredSides ?? fallback.ColoredSides ?? pokemon);
+    }
+
+    internal bool HasSharpBoxCorners(Game game, CollectionBoxType type) => type switch
+    {
+        CollectionBoxType.Cardboard => true,
+        CollectionBoxType.Clamshell => false,
+        _ => CatalogPlatform(game).Platform.Split([';', '|', ',']).Any(ConsoleCollections.HasSharpCorners)
+    };
+
+    internal void ReloadCollectionImages(CollectionEdits edits) => collectionImageOverrides = edits.ImageOverrides();
+
     internal double? PosterArtworkAspect(Game game)
     {
-        if (!CoverOverlaysEnabled || PokemonCollectionMember(game)) return null;
+        if (!CoverOverlaysEnabled || overlayExcludedGames.Contains(game.Key)) return null;
         var key = CoverTemplate(game);
+        if (SkipPcOverlay(game, key)) return null;
         return overlays.ArtworkAspect(key == "nonsteam" ? "non-steam" : key);
     }
 
     internal string? CoverArt(Game game)
     {
         var poster = SteamArt(game, SteamArtworkSlot.Poster);
-        if (poster is null || !CoverOverlaysEnabled || PokemonCollectionMember(game)) return poster;
+        if (poster is null || !CoverOverlaysEnabled || overlayExcludedGames.Contains(game.Key)) return poster;
         var key = CoverTemplate(game);
+        if (SkipPcOverlay(game, key)) return poster;
         var metadata = OverlayMetadata(game);
         if (key == "gamecube" && metadata.GameCubeLaunchExclusive)
             return overlays.ApplyGameCubeExclusive(poster, metadata);
@@ -213,14 +286,21 @@ public sealed partial class ThemeAssets
         return overlays.ApplyN64(poster, metadata, custom ?? AutomaticN64Badges(game, metadata), preserveBaked: custom is null);
     }
 
-    private string CoverTemplate(Game game) =>
-        coverTemplates.GetOrAdd(game.Key, _ => CartridgeVisual.PlatformTemplate(game, this, artworkCollections));
+    private bool SkipPcOverlay(Game game, string key) => !PcCoverOverlaysEnabled &&
+        (key is "nonsteam" or EpicLibrary.Key || key == "default" && (!game.IsShortcut ||
+            ConsoleCollections.Key(CasePlatform(game)) is "pc" or "windows" or "steam"));
+
+    private string CoverTemplate(Game game)
+    {
+        var snapshot = collectionArtwork;
+        return snapshot.Templates.GetOrAdd(game.Key, _ => CartridgeVisual.PlatformTemplate(game, this, snapshot.Collections));
+    }
 
     internal bool HasDefaultCoverFrame(Game game, string? cover)
     {
-        if (!CoverOverlaysEnabled || cover is null || PokemonCollectionMember(game)) return false;
+        if (!CoverOverlaysEnabled || cover is null || overlayExcludedGames.Contains(game.Key)) return false;
         var key = CoverTemplate(game);
-        return overlays.UsesDefaultFrame(key == "nonsteam" ? "non-steam" : key) &&
+        return !SkipPcOverlay(game, key) && overlays.UsesDefaultFrame(key == "nonsteam" ? "non-steam" : key) &&
             !string.Equals(cover, SteamArt(game, SteamArtworkSlot.Poster), StringComparison.OrdinalIgnoreCase);
     }
 
@@ -283,7 +363,9 @@ public sealed partial class ThemeAssets
     {
         var platform = GetMetadata(game).Platform;
         if (platform == "Non-Steam shortcut" && game.EpicAppId is not null) return ("Windows", false);
-        return platform == "Non-Steam shortcut" ? (catalogPlatforms.GetValueOrDefault(game.Key) ?? "", true) : (platform, false);
+        return platform == "Non-Steam shortcut"
+            ? (collectionArtwork.Platforms.GetValueOrDefault(game.Key) is [var inferred] ? inferred : "", true)
+            : (platform, false);
     }
 
     internal (uint? DatabaseId, string? Spine, uint? SteamId) MediaIdentity(Game game)
@@ -309,7 +391,11 @@ public sealed partial class ThemeAssets
         long stamp;try{stamp=File.GetLastWriteTimeUtc(path).Ticks;}catch(Exception ex)when(ex is IOException or UnauthorizedAccessException){return null;}
         var key = (path, width, stamp);
         var cached = boxImages.GetOrAdd(key, k => new Lazy<BitmapSource?>(() =>
-            Image(k.Path, Math.Max(0, k.Width), maxDimension: k.Width switch { -2 => 2048, 0 => 1024, _ => 0 }),
+        {
+            var image = Image(k.Path, Math.Max(0, k.Width), maxDimension: k.Width switch { -2 => 2048, 0 => 1024, _ => 0 });
+            if (image is not null) overlays.AttachAnimation(k.Path, image);
+            return image;
+        },
             LazyThreadSafetyMode.PublicationOnly));
         try{var image=cached.Value;boxImages.SetCost(key,cached,image is null?0:(long)image.PixelWidth*image.PixelHeight*4);return image;}
         catch{boxImages.Remove(key,cached);throw;}
@@ -325,6 +411,10 @@ public sealed partial class ThemeAssets
         try
         {
             using var stream = File.Open(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+            Span<byte> header = stackalloc byte[21];
+            var count = AnimatedArtwork.ReadHeader(stream, header);
+            if (AnimatedArtwork.IsWebP(header[..count]))
+                return AnimatedArtwork.DecodePreview(stream, decodeWidth, maxDimension, () => AnimatedArtwork.OpenFile(path));
             var decodeHeight = 0;
             if (maxDimension > 0)
             {

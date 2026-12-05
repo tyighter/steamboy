@@ -75,9 +75,10 @@ public partial class LauncherWindow
         {
             var token = closing.Token;
             var manualRevision = priorManualRevision ?? manualArtworkRevisions.GetValueOrDefault((game.Key, slot));
+            bool Current() => CanApplyMatchedArtwork(game, entry.DatabaseId, slot, manualRevision);
             try
             {
-                if (!IsCurrentArtworkMatch(game, entry.DatabaseId)) return true;
+                if (!Current()) return true;
                 await matchedArtDownloads.WaitAsync(token);
                 string? file;
                 try
@@ -88,15 +89,13 @@ public partial class LauncherWindow
                         var bytes = await FindAutomaticArtwork(game, entry, slot, token);
                         if (bytes is null) return true;
                         file = await CacheMatchedArtwork(game, entry, slot, bytes, token);
-                        if (!IsCurrentArtworkMatch(game, entry.DatabaseId)) return true;
+                        if (!Current()) return true;
                     }
                     matchedArt[key] = file;
                     _ = Dispatcher.InvokeAsync(QueueMatchedArtworkRefresh);
                 }
                 finally { matchedArtDownloads.Release(); }
 
-                bool Current() => IsCurrentArtworkMatch(game, entry.DatabaseId) &&
-                    manualArtworkRevisions.GetValueOrDefault((game.Key, slot)) == manualRevision;
                 await WriteSteamArtwork(game, slot, file, token, Current);
                 return true;
             }
@@ -109,6 +108,11 @@ public partial class LauncherWindow
             finally { artworkJobs.TryRemove(key, out _); }
         }
     }
+
+    private bool CanApplyMatchedArtwork(Game game, uint match, SteamArtworkSlot slot, int manualRevision) =>
+        IsCurrentArtworkMatch(game, match) && manualArtworkRevisions.GetValueOrDefault((game.Key, slot)) == manualRevision &&
+        (SteamArtworkAccount(game) is not { } account || SteamPosters.FindPickedForAccount(SteamPosters.LocalRoot(settings),
+            account.ToString(CultureInfo.InvariantCulture), game, slot) is null);
 
     private async Task<byte[]?> FindAutomaticArtwork(Game game, LaunchBoxMedia.Entry entry, SteamArtworkSlot slot, CancellationToken token)
     {
@@ -177,8 +181,16 @@ public partial class LauncherWindow
     {
         var file = await Task.Run(async () =>
         {
-            using (var input = new MemoryStream(bytes, writable: false))
+            if ((slot is SteamArtworkSlot.Poster or SteamArtworkSlot.Wide or SteamArtworkSlot.Hero) && AnimatedArtwork.IsWebP(bytes))
             {
+                using var input = new MemoryStream(bytes, writable: false);
+                var (width, height) = AnimatedArtwork.Dimensions(input);
+                if (!SteamGridDb.IsCoverAspect(slot, width, height)) throw new IOException("The WebP image does not fit this artwork slot.");
+                format = "webp";
+            }
+            else
+            {
+                using var input = new MemoryStream(bytes, writable: false);
                 var decoder = BitmapDecoder.Create(input, BitmapCreateOptions.PreservePixelFormat, BitmapCacheOption.OnLoad);
                 if (slot == SteamArtworkSlot.Icon || decoder is not (PngBitmapDecoder or JpegBitmapDecoder))
                 {
@@ -188,14 +200,8 @@ public partial class LauncherWindow
                 else format = decoder is JpegBitmapDecoder ? "jpg" : "png";
             }
             var saved = await CacheSteamArtwork(bytes, format, token);
-            if (SteamArtworkAccount(game) is { } account)
-            {
-                var picked = SteamPosters.PickedStem(SteamPosters.LocalRoot(settings), account.ToString(CultureInfo.InvariantCulture), game, slot);
-                await WriteLocalArtwork(bytes, picked + "." + format, token);
-            }
-            log.Write($"Selected artwork cached ({game.Key}, {slot}).");
             await WriteSteamArtwork(game, slot, saved, token, manual: true, refresh: false);
-            log.Write($"Steam accepted artwork ({game.Key}, {slot}).");
+            log.Write($"Verified artwork saved to Steam ({game.Key}, {slot}).");
             return saved;
         }, token);
         theme?.RememberSteamArtwork(game, slot, file);
@@ -204,8 +210,9 @@ public partial class LauncherWindow
     private async Task<bool> WriteSteamArtwork(Game game, SteamArtworkSlot slot, string path, CancellationToken token,
         Func<bool>? stillCurrent = null, bool manual = false, bool refresh = true, string? replace = null)
     {
-        var account = SteamArtworkAccount(game);
-        if (account is null) throw new IOException("Steam’s active artwork account could not be identified.");
+        var userDirectory = game.UserDirectory ?? library.UserDirectory;
+        if (!uint.TryParse(Path.GetFileName(userDirectory), out var account))
+            throw new IOException("Steam’s active artwork account could not be identified.");
         await steamArtworkWrites.WaitAsync(token);
         try
         {
@@ -213,11 +220,14 @@ public partial class LauncherWindow
             var commandToken = token;
             string? backup = null;
             string command;
-            if (game.IsShortcut && slot == SteamArtworkSlot.Icon)
-                command = SteamShortcutCommands.Icon(account.Value, game.ArtworkId, path);
+            var shortcutIcon = game.IsShortcut && slot == SteamArtworkSlot.Icon;
+            byte[]? artworkBytes = null;
+            if (shortcutIcon)
+                command = SteamShortcutCommands.Icon(account, game.ArtworkId, path);
             else
             {
-                var data = Convert.ToBase64String(await File.ReadAllBytesAsync(path, token));
+                artworkBytes = await File.ReadAllBytesAsync(path, token);
+                var data = Convert.ToBase64String(artworkBytes);
                 var format = SteamArtworkFormat(path)!;
                 if (replace is null)
                     command = SteamManagementCommands.Artwork(game.ArtworkId, data, format, SteamArtworkType(slot), account);
@@ -229,7 +239,7 @@ public partial class LauncherWindow
                             ?? throw new IOException("The previous Steam image could not be backed up.")), "png");
                     backup = await CacheSteamArtwork(previous.Item1, previous.Item2, token);
                     token.ThrowIfCancellationRequested();
-                    command = SteamManagementCommands.ReplaceArtwork(account.Value, game.ArtworkId, data, format,
+                    command = SteamManagementCommands.ReplaceArtwork(account, game.ArtworkId, data, format,
                         SteamArtworkType(slot), Convert.ToBase64String(previous.Item1), previous.Item2);
                     // Finish an in-flight replacement before stopping the batch.
                     commandToken = closing.Token;
@@ -242,7 +252,14 @@ public partial class LauncherWindow
                 token.ThrowIfCancellationRequested();
                 throw new IOException($"Steam could not save the {slot.ToString().ToLowerInvariant()} image. Keep Steam open and try again.");
             }
-            if (manual) manualArtworkRevisions.AddOrUpdate((game.Key, slot), 1, (_, revision) => revision + 1);
+            if (manual)
+            {
+                if (slot != SteamArtworkSlot.Icon && !await WaitForSteamArtwork(userDirectory!, game, slot, path, token))
+                    throw new IOException($"Steam did not write the selected {slot.ToString().ToLowerInvariant()} image to its library.");
+                manualArtworkRevisions.AddOrUpdate((game.Key, slot), 1, (_, revision) => revision + 1);
+                var picked = SteamPosters.PickedStem(SteamPosters.LocalRoot(settings), account.ToString(CultureInfo.InvariantCulture), game, slot);
+                await WriteLocalArtwork(artworkBytes ?? await File.ReadAllBytesAsync(path, token), picked + Path.GetExtension(path), token);
+            }
             if (refresh) _ = Dispatcher.InvokeAsync(() =>
             {
                 if (!closing.IsCancellationRequested && stillCurrent?.Invoke() != false)
@@ -256,9 +273,27 @@ public partial class LauncherWindow
         finally { steamArtworkWrites.Release(); }
     }
 
+    private static async Task<bool> WaitForSteamArtwork(string userDirectory, Game game, SteamArtworkSlot slot,
+        string source, CancellationToken token)
+    {
+        var paths = SteamPosters.CurrentGridPaths(userDirectory, game, slot).ToArray();
+        var start = System.Diagnostics.Stopwatch.GetTimestamp();
+        do
+        {
+            token.ThrowIfCancellationRequested();
+            foreach (var path in paths)
+            {
+                try { if (File.Exists(path) && SameArtwork(source, path)) return true; }
+                catch (IOException) { }
+            }
+            await Task.Delay(100, token).ConfigureAwait(false);
+        } while (System.Diagnostics.Stopwatch.GetElapsedTime(start) < TimeSpan.FromSeconds(2));
+        return false;
+    }
+
     private static string? SteamArtworkFormat(string path) => Path.GetExtension(path).ToLowerInvariant() switch
     {
-        ".png" => "png", ".jpg" or ".jpeg" => "jpg", _ => null
+        ".png" or ".webp" => "png", ".jpg" or ".jpeg" => "jpg", _ => null
     };
 
     private uint? SteamArtworkAccount(Game game) =>
@@ -293,7 +328,8 @@ public partial class LauncherWindow
     private async Task<string> CacheSteamArtwork(byte[] bytes, string format, CancellationToken token)
     {
         var directory = Path.Combine(SteamPosters.LocalRoot(settings), "acquired");
-        var path = Path.Combine(directory, Convert.ToHexString(SHA256.HashData(bytes)) + "." + (format == "jpg" ? "jpg" : "png"));
+        var extension = format is "jpg" or "webp" ? format : "png";
+        var path = Path.Combine(directory, Convert.ToHexString(SHA256.HashData(bytes)) + "." + extension);
         if (!File.Exists(path)) await WriteLocalArtwork(bytes, path, token);
         return path;
     }

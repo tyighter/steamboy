@@ -12,7 +12,7 @@ public partial class LauncherWindow
 
     private string? bladesProfileSource,bladesAvatar;
     private string bladesAccount="Steam account";
-    private IReadOnlyList<Game> BladesGames=>bladesPage==1?recent:bladesPage==0&&bladesInCollection?library.Collections.ElementAtOrDefault(bladesCollection)?.Games??[]:[];
+    private IReadOnlyList<Game> BladesGames=>bladesPage==1?recent:bladesPage==0&&bladesInCollection?BrowseCollections.ElementAtOrDefault(bladesCollection)?.Games??[]:[];
     private int BladesRecentLimit=>Math.Min(Math.Max(0,recent.Count-1),BladesView.GridColumns*2);
     private Game? BladesSelected=>bladesPage==1?recent.ElementAtOrDefault(bladesFocus<2?0:bladesFocus-1):bladesPage==0&&bladesInCollection?BladesGames.ElementAtOrDefault(bladesFocus):null;
     private void RestoreBladesSelection(string key,bool details){if(bladesPage==1){var index=recent.ToList().FindIndex(g=>g.Key==key);if(index>=0)bladesFocus=index==0?(details?1:0):Math.Min(index+1,BladesRecentLimit+1);}else if(bladesPage==0&&bladesInCollection){var index=BladesGames.ToList().FindIndex(g=>g.Key==key);if(index>=0)bladesFocus=index;}}
@@ -57,7 +57,7 @@ public partial class LauncherWindow
         LoadBladesProfile();RefreshBladesAccountStatistics();
         BladesView.AccountStatistics=bladesStatistics;BladesView.InstalledGames=library.Games.Where(g=>g.IsShortcut||g.InstallDirectory is not null).Select(g=>g.Key).Distinct().Count();
         var collectionList=bladesPage==0&&!bladesInCollection;
-        var entries=collectionList?library.Collections.Select(c=>new BladeTile(c.Name,theme.CollectionCover(c))).ToArray():
+        var entries=collectionList?BrowseCollections.Select(c=>new BladeTile(c.Name,theme.CollectionCover(c))).ToArray():
             bladesPage==1?recent.Skip(1).Select(g=>new BladeTile(MatchedTitle(g),null){Game=g}).ToArray():
             BladesGames.Select(g=>{var info=DisplayMetadata(g);var screenshot=bladesScreenshots.TryGetValue(BladesScreenshotKey(g),out var cachedScreenshot)?cachedScreenshot:"";return new BladeTile(MatchedTitle(g),null,info?.Developer,info?.Description,screenshot){Game=g};}).ToArray();
         var max=bladesPage==1?BladesRecentLimit+1:Math.Max(0,entries.Length-1);bladesFocus=Math.Clamp(bladesFocus,0,max);
@@ -78,7 +78,7 @@ public partial class LauncherWindow
             var description = Regex.Replace(info?.Description ?? "", @"\s+", " ").Trim();
             featuredTile = new BladeTile(featured.Name, theme.CoverArt(featured), facts, description);
         }
-        BladesView.Update(theme,bladesPage,bladesFocus,bladesPage==1?"home":bladesPage==2?"settings":bladesInCollection?library.Collections.ElementAtOrDefault(bladesCollection)?.Name??"games":"games",entries,
+        BladesView.Update(theme,bladesPage,bladesFocus,bladesPage==1?"home":bladesPage==2?"settings":bladesInCollection?BrowseCollections.ElementAtOrDefault(bladesCollection)?.Name??"games":"games",entries,
             featuredTile,bladesAccount,bladesAvatar,action,animate,collectionList);
         if(settingsOpen){
             PlayButton.Content=settingsRailFocused?"Open":"Select";PlayButton.IsEnabled=!busy;
@@ -113,7 +113,7 @@ public partial class LauncherWindow
         settingsDetailKey = null;
         bladesPage = page;
         bladesFocus = Math.Clamp(bladePositions.GetValueOrDefault(page), 0,
-            page == 1 ? BladesRecentLimit + 1 : page == 0 ? Math.Max(0, library.Collections.Count - 1) : 0);
+            page == 1 ? BladesRecentLimit + 1 : page == 0 ? Math.Max(0, BrowseCollections.Count - 1) : 0);
         bladesInCollection = false;
         CancelHover();
         Render(true);
@@ -121,7 +121,7 @@ public partial class LauncherWindow
     }
     private void ActivateBlade(){
         if(bladesPage==2){Execute(PadAction.Settings);return;}
-        if(bladesPage==0&&!bladesInCollection){if(library.Collections.Count==0)return;bladesCollection=bladesFocus;var collection=library.Collections[bladesCollection];bladesFocus=Math.Clamp(bladeGamePositions.GetValueOrDefault(collection.Id),0,Math.Max(0,collection.Games.Count-1));bladesInCollection=true;Render(true);return;}
+        if(bladesPage==0&&!bladesInCollection){if(BrowseCollections.Count==0)return;bladesCollection=bladesFocus;var collection=BrowseCollections[bladesCollection];bladesFocus=Math.Clamp(bladeGamePositions.GetValueOrDefault(collection.Id),0,Math.Max(0,collection.Games.Count-1));bladesInCollection=true;Render(true);return;}
         if(Selected is null)return;
         if(bladesPage==1&&bladesFocus==0)_=Play();else OpenGameDetails();
     }
@@ -133,7 +133,7 @@ public partial class LauncherWindow
             case PadAction.Details:ChangeBlade(bladesPage+1);return true;
             case PadAction.Play:ActivateBlade();return true;
             case PadAction.Exit:
-                if(bladesPage==0&&bladesInCollection){if(library.Collections.ElementAtOrDefault(bladesCollection) is {} collection)bladeGamePositions[collection.Id]=bladesFocus;bladesInCollection=false;bladesFocus=bladesCollection;Render(true);}else if(bladesPage!=1)ChangeBlade(1);return true;
+                if(bladesPage==0&&bladesInCollection){if(BrowseCollections.ElementAtOrDefault(bladesCollection) is {} collection)bladeGamePositions[collection.Id]=bladesFocus;bladesInCollection=false;bladesFocus=bladesCollection;Render(true);}else if(bladesPage!=1)ChangeBlade(1);return true;
             case PadAction.Previous:case PadAction.Next:case PadAction.Up:case PadAction.Down:
                 if(bladesPage==2)return true;
                 var previousFocus=bladesFocus;
@@ -144,7 +144,7 @@ public partial class LauncherWindow
                     else if(action==PadAction.Up)bladesFocus=bladesFocus<columns+2?0:bladesFocus-columns;
                     else bladesFocus=Math.Clamp(bladesFocus+(action==PadAction.Down?columns:action==PadAction.Next?1:-1),2,Math.Max(2,BladesRecentLimit+1));
                 }else{
-                    var count=bladesInCollection?BladesGames.Count:library.Collections.Count;
+                    var count=bladesInCollection?BladesGames.Count:BrowseCollections.Count;
                     if(action==PadAction.Next&&(count==0||bladesFocus%columns==columns-1||bladesFocus==count-1)){ChangeBlade(1);return true;}
                     if(action==PadAction.Previous&&bladesFocus%columns==0)return true;
                     bladesFocus=Math.Clamp(bladesFocus+(action==PadAction.Down?columns:action==PadAction.Up?-columns:action==PadAction.Next?1:-1),0,Math.Max(0,count-1));

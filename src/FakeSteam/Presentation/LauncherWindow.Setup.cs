@@ -39,14 +39,23 @@ public partial class LauncherWindow
 
     private async Task SaveLogoPreference()
     {
-        try { ConsolePreferences.SaveLogos(settings, noSteamLogosCheck.IsChecked == true); }
+        if (!noSteamLogosCheck.IsEnabled) return;
+        var enabled = noSteamLogosCheck.IsChecked == true;
+        noSteamLogosCheck.IsEnabled = false;
+        try
+        {
+            await Task.Run(() => ConsolePreferences.SaveLogos(settings, enabled), closing.Token);
+            if (closing.IsCancellationRequested) return;
+            if (theme is { } assets) assets.NoSteamLogos = enabled;
+            RefreshCollectionArtwork();
+        }
+        catch (OperationCanceledException) when (closing.IsCancellationRequested) { }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
             noSteamLogosCheck.IsChecked = ConsolePreferences.Load(settings, null).NoSteamLogos;
             MessageBox.Show(this, ex.Message, "Could not save console artwork preference");
-            return;
         }
-        await RefreshLibrary(true);
+        finally { noSteamLogosCheck.IsEnabled = true; }
     }
 
     internal void OpenFirstRunSetup()

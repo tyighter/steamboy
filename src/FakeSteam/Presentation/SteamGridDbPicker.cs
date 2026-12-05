@@ -9,6 +9,7 @@ using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using System.Windows.Media;
 using FakeSteam.Windows;
+using Microsoft.Web.WebView2.Core;
 
 namespace FakeSteam.Presentation;
 
@@ -27,6 +28,7 @@ internal sealed class SteamGridDbPicker
     private SteamGridDb.Match[] matches = [];
     private SteamGridDb.Cover[] covers = [];
     private CancellationTokenSource? thumbnails;
+    private Task<CoreWebView2Environment>? thumbnailBrowser;
     private readonly SemaphoreSlim matchPosterSlots = new(3);
     private readonly Dictionary<int, ImageSource> matchPosters = [];
     private CancellationTokenSource? request;
@@ -434,9 +436,10 @@ internal sealed class SteamGridDbPicker
     private FrameworkElement ThumbnailCard(SteamGridDb.Cover cover)
     {
         var art = new Image { Stretch = Stretch.Uniform, Margin = new Thickness(0, 0, 0, 3) };
+        var captionText = cover.Author?.Name ?? $"{cover.Width} × {cover.Height}";
         var caption = new TextBlock
         {
-            Text = cover.Author?.Name ?? $"{cover.Width} × {cover.Height}",
+            Text = cover.MayAnimate ? $"Animated · {captionText}" : captionText,
             TextAlignment = TextAlignment.Center,
             TextTrimming = TextTrimming.CharacterEllipsis,
             FontSize = 13
@@ -450,22 +453,74 @@ internal sealed class SteamGridDbPicker
         AutomationProperties.SetName(card, $"Image by {caption.Text}, {cover.Width} by {cover.Height}");
         DockPanel.SetDock(caption, Dock.Bottom);
         card.Children.Add(caption);
-        card.Children.Add(new Grid { Children = { art, placeholder } });
-        if (client is { } connection) _ = LoadThumbnail(connection, cover, art, placeholder, thumbnails!.Token);
+        var media = new Grid { Children = { art, placeholder } };
+        card.Children.Add(media);
+        if (client is { } connection)
+        {
+            var token = thumbnails!.Token;
+            if (cover.VideoThumbnail is { } video)
+            {
+                RoutedEventHandler? loaded = null;
+                loaded = (_, _) =>
+                {
+                    media.Loaded -= loaded;
+                    _ = LoadVideoThumbnail(connection, cover, video, media, art, placeholder, token);
+                };
+                media.Loaded += loaded;
+            }
+            else _ = LoadThumbnail(connection, cover, art, placeholder, token);
+        }
         return card;
+    }
+
+    private async Task LoadVideoThumbnail(SteamGridDb connection, SteamGridDb.Cover cover, Uri video, Grid media,
+        Image art, TextBlock placeholder, CancellationToken token)
+    {
+        if (token.IsCancellationRequested) return;
+        if (await SteamGridVideoPreview.Play(media, video, PrepareThumbnailBrowser, token))
+        {
+            if (!token.IsCancellationRequested) placeholder.Visibility = Visibility.Collapsed;
+            return;
+        }
+        if (!token.IsCancellationRequested) await LoadThumbnail(connection, cover, art, placeholder, token);
+    }
+
+    private Task<CoreWebView2Environment> PrepareThumbnailBrowser()
+    {
+        for (var owner = sheet.Owner; owner is not null; owner = owner.Owner)
+            if (owner is LauncherWindow launcher) return launcher.PrepareVideoBrowser();
+
+        if (thumbnailBrowser is null || thumbnailBrowser.IsFaulted)
+            thumbnailBrowser = LauncherWindow.CreateVideoBrowser(settings);
+        return thumbnailBrowser;
     }
 
     private static async Task LoadThumbnail(SteamGridDb connection, SteamGridDb.Cover cover, Image art, TextBlock placeholder, CancellationToken token)
     {
         try
         {
-            var image = await connection.Thumbnail(cover, token);
-            if (token.IsCancellationRequested) return;
-            art.Source = image;
-            if (image is null) placeholder.Text = "Preview unavailable";
-            else placeholder.Visibility = Visibility.Collapsed;
+            var image = cover.MayAnimate && cover.Thumb == cover.Url
+                ? null : await connection.Thumbnail(cover, token, animate: cover.MayAnimate);
+            token.ThrowIfCancellationRequested();
+            if (image is not null) Show(image);
+
+            if (cover.MayAnimate && !AnimatedArtwork.HasAnimation(image))
+            {
+                var animated = await connection.AnimatedThumbnail(cover, token);
+                token.ThrowIfCancellationRequested();
+                if (animated is not null) Show(animated);
+            }
+
+            if (art.Source is null) placeholder.Text = "Preview unavailable";
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested) { }
+
+        void Show(System.Windows.Media.Imaging.BitmapSource image)
+        {
+            if (AnimatedArtwork.HasAnimation(image)) AnimatedArtwork.Watch(art);
+            art.Source = image;
+            placeholder.Visibility = Visibility.Collapsed;
+        }
     }
 
     private void StopThumbnails()

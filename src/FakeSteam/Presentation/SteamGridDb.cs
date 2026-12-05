@@ -20,7 +20,13 @@ internal sealed class SteamGridDb(string key, HttpClient? transport = null)
 
     internal sealed record Match(int Id, string Name, long? ReleaseDate);
     internal sealed record Artist(string Name);
-    internal sealed record Cover(string Url, string? Thumb, int Width, int Height, Artist? Author);
+    internal sealed record Cover(string Url, string? Thumb, int Width, int Height, Artist? Author)
+    {
+        internal bool MayAnimate => Uri.TryCreate(Url, UriKind.Absolute, out var uri) &&
+            uri.AbsolutePath.EndsWith(".webp", StringComparison.OrdinalIgnoreCase);
+        internal Uri? VideoThumbnail => IsImageUrl(Thumb) && Uri.TryCreate(Thumb, UriKind.Absolute, out var uri) &&
+            uri.AbsolutePath.EndsWith(".webm", StringComparison.OrdinalIgnoreCase) ? uri : null;
+    }
     internal sealed record Artwork(byte[] Bytes, string Format, BitmapSource Preview);
     internal sealed class InvalidKeyException() : IOException("SteamGridDB rejected the API key. Choose API key to replace it.");
     private sealed record Response<T>(bool Success, T? Data);
@@ -46,14 +52,15 @@ internal sealed class SteamGridDb(string key, HttpClient? transport = null)
             SteamArtworkSlot.Icon => ("icons", ""),
             _ => throw new ArgumentOutOfRangeException(nameof(slot))
         };
+        var animated = slot is SteamArtworkSlot.Poster or SteamArtworkSlot.Wide or SteamArtworkSlot.Hero;
         var mimes = slot switch
         {
             SteamArtworkSlot.Logo => "image/png",
             SteamArtworkSlot.Icon => "image/png,image/vnd.microsoft.icon",
-            _ => "image/png,image/jpeg"
+            _ => "image/png,image/jpeg,image/webp"
         };
         return FormattableString.Invariant(
-            $"{category}/{(steam ? "steam" : "game")}/{id}?{dimensions}types=static&mimes={mimes}&nsfw=false&humor=false&epilepsy=false&limit={PageSize}&page={page}");
+            $"{category}/{(steam ? "steam" : "game")}/{id}?{dimensions}types={(animated ? "static,animated" : "static")}&mimes={mimes}&nsfw=false&humor=false&epilepsy=false&limit={PageSize}&page={page}");
     }
 
     internal static string RequestFailure(HttpRequestException exception) => exception.StatusCode is { } status
@@ -74,13 +81,19 @@ internal sealed class SteamGridDb(string key, HttpClient? transport = null)
         return result is { Success: true } ? result.Data ?? [] : throw new IOException("SteamGridDB could not complete the request.");
     }
 
-    internal async Task<BitmapSource?> Thumbnail(Cover cover, CancellationToken token)
+    internal Task<BitmapSource?> Thumbnail(Cover cover, CancellationToken token, bool animate = false) =>
+        cover.VideoThumbnail is null ? ReadThumbnail(cover.Thumb, 2 * 1024 * 1024, animate, token) : Task.FromResult<BitmapSource?>(null);
+
+    internal Task<BitmapSource?> AnimatedThumbnail(Cover cover, CancellationToken token) =>
+        ReadThumbnail(cover.Url, MaxImageBytes, animate: true, token);
+
+    private async Task<BitmapSource?> ReadThumbnail(string? url, int limit, bool animate, CancellationToken token)
     {
         await ThumbnailSlots.WaitAsync(token).ConfigureAwait(false);
         try
         {
-            var bytes = await Download(cover.Thumb, 2 * 1024 * 1024, token).ConfigureAwait(false);
-            return await Task.Run(() => Decode(bytes, 256), token).ConfigureAwait(false);
+            var bytes = await Download(url, limit, token).ConfigureAwait(false);
+            return await Task.Run(() => Decode(bytes, 256, animate), token).ConfigureAwait(false);
         }
         catch (Exception ex) when (ex is IOException or HttpRequestException or NotSupportedException or FormatException or ArgumentException
             or InvalidOperationException or System.Runtime.InteropServices.ExternalException
@@ -97,6 +110,15 @@ internal sealed class SteamGridDb(string key, HttpClient? transport = null)
         return await Task.Run(() =>
         {
             using var stream = new MemoryStream(bytes);
+            if (AnimatedArtwork.IsWebP(bytes))
+            {
+                if (slot is SteamArtworkSlot.Logo or SteamArtworkSlot.Icon)
+                    throw new IOException("This WebP image does not fit this artwork slot.");
+                var preview = AnimatedArtwork.DecodePreview(stream, 1000, 1600, () => new MemoryStream(bytes, writable: false));
+                if (!IsCoverAspect(slot, preview.PixelWidth, preview.PixelHeight))
+                    throw new IOException("The downloaded image does not fit this artwork slot.");
+                return new Artwork(bytes, "webp", preview);
+            }
             var decoder = BitmapDecoder.Create(stream, BitmapCreateOptions.DelayCreation, BitmapCacheOption.None);
             var frame = decoder.Frames[0];
             var format = decoder switch
@@ -128,9 +150,15 @@ internal sealed class SteamGridDb(string key, HttpClient? transport = null)
         _ => width > 0 && height > 0
     };
 
-    private static BitmapSource Decode(byte[] bytes, int width)
+    private static BitmapSource Decode(byte[] bytes, int width, bool animate = false)
     {
         using var stream = new MemoryStream(bytes);
+        if (AnimatedArtwork.IsWebP(bytes))
+        {
+            Func<Stream>? reopen = animate && AnimatedArtwork.IsAnimatedWebP(bytes)
+                ? () => new MemoryStream(bytes, writable: false) : null;
+            return AnimatedArtwork.DecodePreview(stream, width, width * 2, reopen, frameBudget: 8 * 1024 * 1024);
+        }
         var bitmap = new BitmapImage();
         bitmap.BeginInit();
         bitmap.CacheOption = BitmapCacheOption.OnLoad;

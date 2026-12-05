@@ -6,6 +6,7 @@ namespace FakeSteam.Presentation;
 public partial class LauncherWindow
 {
     private int settingsAppearance=-1;
+    private (Brush Control, Brush Hover, Brush Line, Brush Accent) settingsColors;
     private readonly Dictionary<(DependencyObject,DependencyProperty),object> settingsOriginals=[];
     private static SolidColorBrush SettingsBrush(string color)=>(SolidColorBrush)new BrushConverter().ConvertFromString(color)!;
     private void SetSettingsValue(DependencyObject target,DependencyProperty property,object value){
@@ -16,20 +17,19 @@ public partial class LauncherWindow
     }
     private void ApplySettingsAppearance(){
         var index=ThemeIndex;
-        var darkBlades=index==3&&BladesWhiteTextCheck.IsChecked==true;
-        var ink=SettingsBrush(index==3?(BladesWhiteTextCheck.IsChecked==true?"#FFFFFF":"#000000"):index==1?"#E5E9F2":"#FFFFFF");
-        var muted=SettingsBrush(index==3?(BladesWhiteTextCheck.IsChecked==true?"#FFFFFF":"#000000"):index==1?"#C4D3EA":"#B8CDD8");
-        var accent=SettingsBrush(index==3?(darkBlades?"#94CCF5":"#326592"):index==1?"#D9DFEA":"#E7F7FF");
-        var control=SettingsBrush(index==3?(darkBlades?"#172C3D":"#D0E7F6"):index==1?"#182B50":index==2?"#343F5268":"#171717");
-        var hover=SettingsBrush(index==3?(darkBlades?"#294D69":"#B3D9F1"):index==1?"#2B426C":index==2?"#50677F96":"#363636");
-        var line=SettingsBrush(index==3?(darkBlades?"#6594B6":"#527C9B"):index==1?"#8C96AE":"#7095AABD");
         if(settingsAppearance!=index){
+            var darkBlades=index==3&&BladesWhiteTextCheck.IsChecked==true;
+            var ink=SettingsBrush(index==3?(darkBlades?"#FFFFFF":"#000000"):index==1?"#E5E9F2":"#FFFFFF");
+            var muted=SettingsBrush(index==3?(darkBlades?"#FFFFFF":"#000000"):index==1?"#C4D3EA":"#B8CDD8");
+            var accent=SettingsBrush(index==3?(darkBlades?"#94CCF5":"#326592"):index==1?"#D9DFEA":"#E7F7FF");
+            var control=SettingsBrush(index==3?(darkBlades?"#172C3D":"#D0E7F6"):index==1?"#182B50":index==2?"#343F5268":"#171717");
+            var hover=SettingsBrush(index==3?(darkBlades?"#294D69":"#B3D9F1"):index==1?"#2B426C":index==2?"#50677F96":"#363636");
+            var line=SettingsBrush(index==3?(darkBlades?"#6594B6":"#527C9B"):index==1?"#8C96AE":"#7095AABD");
+            settingsColors=(control,hover,line,accent);
             foreach(var ((node,property),value) in settingsOriginals){if(value==DependencyProperty.UnsetValue)node.ClearValue(property);else node.SetValue(property,value);}
             settingsAppearance=index;
             var palette = DialogPalette.For(index);
             palette.Apply(Resources);
-            SettingsPanel.Resources["ToggleOffBrush"] = palette.Tile;
-            SettingsPanel.Resources["ToggleOnBrush"] = index == 0 ? SettingsBrush("#757575") : palette.Selection;
             Resources["SettingsTextBrush"]=index==0?Brushes.White:ink;Resources["SettingsControlBrush"]=control;Resources["SettingsHoverBrush"]=hover;Resources["SettingsAccentBrush"]=index==0?Brushes.White:accent;
             if(index==0)SettingsScroll.Resources.Remove(typeof(System.Windows.Controls.Primitives.ScrollBar));
             else{
@@ -45,56 +45,53 @@ public partial class LauncherWindow
                     if(node is Button button){SetSettingsValue(button,Control.BackgroundProperty,control);SetSettingsValue(button,Control.BorderBrushProperty,line);SetSettingsValue(button,Control.TemplateProperty,SettingsButtonTemplate(index,hover,accent));}
                     if(node is TextBox textField)SetSettingsValue(textField,TextBox.CaretBrushProperty,ink);
                     if(node is TextBox or ComboBox){SetSettingsValue(node,Control.BackgroundProperty,control);SetSettingsValue(node,Control.BorderBrushProperty,line);}
-                    if(node is CheckBox check && !ReferenceEquals(check.Template, FindResource("SettingsToggle"))){
-                        SetSettingsValue(check,Control.TemplateProperty,SettingsCheckTemplate(ink,control,accent));
-                        SetSettingsValue(check,Control.HorizontalContentAlignmentProperty,HorizontalAlignment.Right);
-                    }
                     if(node is Slider slider){SetSettingsValue(slider,Control.ForegroundProperty,accent);SetSettingsValue(slider,Control.TemplateProperty,SettingsSliderTemplate(accent,line));}
                     if(node is Border border&&border!=SettingsPanel&&border.Background is SolidColorBrush filled&&filled.Color.A>0)SetSettingsValue(border,Border.BackgroundProperty,index==3?SettingsBrush(darkBlades?"#7022374A":"#508ED0F5"):index==1?SettingsBrush("#30000000"):SettingsBrush("#182A4155"));
                 }
             }
-        }
-        foreach(var footer in new DependencyObject[]{HomeFooter,DetailFooter}){
-            foreach(var button in SettingsDescendants(footer).OfType<Button>()){button.Foreground=Brushes.White;button.Effect=bladesEnabled?BladesMenu.LetterHalo(true):null;button.Style=(Style)FindResource(bladesEnabled?"BladesPrompt":"XboxPrompt");}
-            if(footer is Panel panel)panel.Background=Brushes.Transparent;
-            if(bladesEnabled)foreach(var text in SettingsDescendants(footer).OfType<TextBlock>()){
-                SetSettingsValue(text,TextBlock.ForegroundProperty,ink);
-                SetSettingsValue(text,EffectProperty,BladesMenu.LetterHalo(darkBlades));
-            }
-        }
-        HomeFooterSurface.Background=bladesEnabled?null:Brushes.Transparent;
-        LayoutBladeFooter();
-        SettingsHeading.Visibility=bladesEnabled?Visibility.Collapsed:Visibility.Visible;
-        System.Windows.Documents.TextElement.SetFontFamily(SettingsPanel,new FontFamily(index==1?"Consolas":"Segoe UI"));
-        SettingsPanel.BorderBrush=index==0?SettingsBrush("#373737"):index==1?new LinearGradientBrush(Color.FromRgb(245,247,251),Color.FromRgb(102,111,132),90):index==3&&BladesView.GemShading
-            ? new LinearGradientBrush(Color.FromArgb(220,205,241,255),Color.FromArgb(188,29,66,102),90) :line;
-        SettingsPanel.BorderThickness=new Thickness(index==1?3:index==3?2:1);
-        SettingsPanel.CornerRadius=new CornerRadius(index==1?5:index==3?16:index==2?20:14);
-        SettingsPanel.Effect=index==1?new DropShadowEffect{BlurRadius=0,ShadowDepth=5,Opacity=.65,Color=Colors.Black}:index==2||index==3&&BladesView.GemShading?new DropShadowEffect{BlurRadius=18,ShadowDepth=5,Direction=270,Opacity=.28,Color=Colors.Black}:null;
-        SettingsPanel.Background=index switch{
-            3=>new LinearGradientBrush
-            {
-                StartPoint = new Point(0,0), EndPoint = new Point(0,1),
-                GradientStops =
-                {
-                    new GradientStop(darkBlades ? Color.FromRgb(49,78,103) : Color.FromRgb(196,230,250),0),
-                    new GradientStop(darkBlades ? Color.FromRgb(33,58,80) : Color.FromRgb(155,201,232),.13),
-                    new GradientStop(darkBlades ? Color.FromRgb(24,46,65) : Color.FromRgb(110,158,195),1)
+            foreach(var footer in new DependencyObject[]{HomeFooter,DetailFooter}){
+                foreach(var button in SettingsDescendants(footer).OfType<Button>()){button.Foreground=Brushes.White;button.Effect=bladesEnabled?BladesMenu.LetterHalo(true):null;button.Style=(Style)FindResource(bladesEnabled?"BladesPrompt":"XboxPrompt");}
+                if(footer is Panel panel)panel.Background=Brushes.Transparent;
+                if(bladesEnabled)foreach(var text in SettingsDescendants(footer).OfType<TextBlock>()){
+                    SetSettingsValue(text,TextBlock.ForegroundProperty,ink);
+                    SetSettingsValue(text,EffectProperty,BladesMenu.LetterHalo(darkBlades));
                 }
-            },
-            1=>new LinearGradientBrush(Color.FromRgb(11,23,148),Color.FromRgb(0,0,47),90),
-            2=>new LinearGradientBrush(Color.FromArgb(170,39,59,77),Color.FromArgb(150,15,27,44),90),
-            _=>SettingsBrush("#F2101010")};
-        if(index==3){if(!BladesView.GemShading)SettingsPanel.Background=SettingsBrush(darkBlades?"#243E52":"#9EC9E6");SettingsPanel.Background.Opacity=BladesView.PaneOpacity;}
-        TextOptions.SetTextRenderingMode(SettingsPanel,index==1?TextRenderingMode.Aliased:TextRenderingMode.Auto);
+            }
+            HomeFooterSurface.Background=bladesEnabled?null:Brushes.Transparent;
+            SettingsHeading.Visibility=bladesEnabled?Visibility.Collapsed:Visibility.Visible;
+            System.Windows.Documents.TextElement.SetFontFamily(SettingsPanel,new FontFamily(index==1?"Consolas":"Segoe UI"));
+            SettingsPanel.BorderBrush=index==0?SettingsBrush("#373737"):index==1?new LinearGradientBrush(Color.FromRgb(245,247,251),Color.FromRgb(102,111,132),90):index==3&&BladesView.GemShading
+                ? new LinearGradientBrush(Color.FromArgb(220,205,241,255),Color.FromArgb(188,29,66,102),90) :line;
+            SettingsPanel.BorderThickness=new Thickness(index==1?3:index==3?2:1);
+            SettingsPanel.CornerRadius=new CornerRadius(index==1?5:index==3?16:index==2?20:14);
+            SettingsPanel.Effect=index==1?new DropShadowEffect{BlurRadius=0,ShadowDepth=5,Opacity=.65,Color=Colors.Black}:index==2||index==3&&BladesView.GemShading?new DropShadowEffect{BlurRadius=18,ShadowDepth=5,Direction=270,Opacity=.28,Color=Colors.Black}:null;
+            SettingsPanel.Background=index switch{
+                3=>new LinearGradientBrush
+                {
+                    StartPoint = new Point(0,0), EndPoint = new Point(0,1),
+                    GradientStops =
+                    {
+                        new GradientStop(darkBlades ? Color.FromRgb(49,78,103) : Color.FromRgb(196,230,250),0),
+                        new GradientStop(darkBlades ? Color.FromRgb(33,58,80) : Color.FromRgb(155,201,232),.13),
+                        new GradientStop(darkBlades ? Color.FromRgb(24,46,65) : Color.FromRgb(110,158,195),1)
+                    }
+                },
+                1=>new LinearGradientBrush(Color.FromRgb(11,23,148),Color.FromRgb(0,0,47),90),
+                2=>new LinearGradientBrush(Color.FromArgb(170,39,59,77),Color.FromArgb(150,15,27,44),90),
+                _=>SettingsBrush("#F2101010")};
+            if(index==3){if(!BladesView.GemShading)SettingsPanel.Background=SettingsBrush(darkBlades?"#243E52":"#9EC9E6");SettingsPanel.Background.Opacity=BladesView.PaneOpacity;}
+            TextOptions.SetTextRenderingMode(SettingsPanel,index==1?TextRenderingMode.Aliased:TextRenderingMode.Auto);
+        }
+        LayoutBladeFooter();
+        if (!settingsOpen) return;
         for (var i = 0; i < settingsCategoryButtons.Count; i++)
         {
             var tab = settingsCategoryButtons[i];
-            tab.Background = i == settingsCategory ? hover : control;
-            tab.BorderBrush = i == settingsCategory && settingsRailFocused && settingsRailAction == SettingsRailAction.None ? accent : line;
+            tab.Background = i == settingsCategory ? settingsColors.Hover : settingsColors.Control;
+            tab.BorderBrush = i == settingsCategory && settingsRailFocused && settingsRailAction == SettingsRailAction.None ? settingsColors.Accent : settingsColors.Line;
         }
-        if(index!=0&&settingsOpen)foreach(var row in SettingsDescendants(SettingsPanel).OfType<Border>().Where(b=>b.Name.EndsWith("Row",StringComparison.Ordinal))){
-            var selected=row.BorderBrush==Brushes.White;SetSettingsValue(row,Border.BackgroundProperty,selected?hover:Brushes.Transparent);if(selected)row.BorderBrush=accent;
+        if(index!=0)foreach(var row in SettingsDescendants(SettingsPanel).OfType<Border>().Where(b=>b.Name.EndsWith("Row",StringComparison.Ordinal))){
+            var selected=row.BorderBrush==Brushes.White;SetSettingsValue(row,Border.BackgroundProperty,selected?settingsColors.Hover:Brushes.Transparent);if(selected)row.BorderBrush=settingsColors.Accent;
         }
     }
     private static ControlTemplate SettingsButtonTemplate(int theme,Brush hover,Brush accent){
@@ -119,5 +116,4 @@ public partial class LauncherWindow
         """;
         return (ControlTemplate)System.Windows.Markup.XamlReader.Parse(xml);
     }
-    private ControlTemplate SettingsCheckTemplate(Brush ink,Brush control,Brush accent)=>(ControlTemplate)FindResource("ToggleSwitchTemplate");
 }

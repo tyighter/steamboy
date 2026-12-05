@@ -144,6 +144,9 @@ internal static partial class GameCase
         return CreateVisual(model, depth, flatPreview);
     }
 
+    internal static CarouselVisual CreateFromKey(CaseKey key) => CreateVisual(Prepared(key), key.Depth, false);
+    internal static void PrepareKey(CaseKey key) => _ = Prepared(key);
+
     private static CarouselVisual CreateVisual(PreparedCase prepared, double depth, bool flatPreview)
     {
         if (flatPreview)
@@ -171,12 +174,16 @@ internal static partial class GameCase
         transform.Children.Add(new RotateTransform3D(yaw));
         transform.Children.Add(new RotateTransform3D(pitch));
 
-        var main=new Model3DGroup{Children={prepared.Main}};
+        var source = (prepared.Front as ImageBrush)?.ImageSource as BitmapSource;
+        var textures = AnimatedArtwork.HasAnimation(source) ? new List<ImageBrush>() : null;
+        var mainMesh = textures is null ? prepared.Main : AnimatedArtwork.AnimateTexture(prepared.Main, source!, textures);
+        var main=new Model3DGroup{Children={mainMesh}};
         var stroke = new SolidColorBrush(Colors.White) { Opacity = 0 };
         main.Transform = transform;
         viewport.Children.Add(new ModelVisual3D { Content = main });
 
-        var reflected = new Model3DGroup{Children={prepared.Reflection}};
+        var reflectionMesh = textures is null ? prepared.Reflection : AnimatedArtwork.AnimateTexture(prepared.Reflection, source!, textures);
+        var reflected = new Model3DGroup{Children={reflectionMesh}};
         var reflection = new Transform3DGroup();
         reflection.Children.Add(transform);
         reflection.Children.Add(new ScaleTransform3D(1, -1, 1, 0, -1.32, 0));
@@ -186,6 +193,10 @@ internal static partial class GameCase
         viewport.Children.Add(reflectionVisual);
         viewport.Children.Add(shadowVisual);
         var frame = new Grid { ClipToBounds = false, Children = { viewport } };
+        if (textures is { Count: > 0 }) AnimatedArtwork.Bind(frame, source!, bitmap =>
+        {
+            foreach (var texture in textures) texture.ImageSource = bitmap;
+        });
         var selector = new System.Windows.Shapes.Path {
             Stroke = stroke, StrokeThickness = 3, StrokeLineJoin = PenLineJoin.Round,
             IsHitTestVisible = false, HorizontalAlignment = HorizontalAlignment.Left,

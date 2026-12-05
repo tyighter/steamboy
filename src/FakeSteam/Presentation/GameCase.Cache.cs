@@ -3,10 +3,11 @@ using System.Windows;
 using System.Windows.Media;
 using System.Windows.Media.Media3D;
 using System.Windows.Media.Imaging;
+using FakeSteam.Steam;
 namespace FakeSteam.Presentation;
 internal static partial class GameCase
 {
-    internal sealed record CaseKey(string Title,BitmapSource? Cover,BitmapSource? Spine,double Depth,bool Square,int SpineRotation,bool SpineLogo,bool SharpCorners,string Platform,BitmapSource? SteamLogo,bool Pokemon,BitmapSource? RightArt,BitmapSource? TopArt,bool CustomSpine,SpineAlignment Alignment,int RightRotation,bool DefaultCoverFrame = false);
+    internal sealed record CaseKey(string Title,BitmapSource? Cover,BitmapSource? Spine,double Depth,bool Square,int SpineRotation,bool SpineLogo,bool SharpCorners,string Platform,BitmapSource? SteamLogo,bool Pokemon,BitmapSource? RightArt,BitmapSource? TopArt,bool CustomSpine,SpineAlignment Alignment,int RightRotation,bool DefaultCoverFrame = false, CollectionBoxType BoxType = CollectionBoxType.Default, bool CoverColoredSides = false);
     private sealed record PreparedCase(Model3DGroup Main,Model3DGroup Reflection,double HalfWidth,double Radius,CollectionShape? Shape,Brush Front,Brush Spine);
     private static readonly BoundedCache<CaseKey,Lazy<PreparedCase>> models=new(48);
     internal static int CachedModelCount=>models.Count;
@@ -21,16 +22,23 @@ internal static partial class GameCase
     private static PreparedCase BuildPrepared(CaseKey data)
     {
         if(Thread.CurrentThread.GetApartmentState()==ApartmentState.STA)Interlocked.Increment(ref UiBuildCount);
-        var (title,cover,spine,depth,square,spineRotation,spineLogo,sharpCorners,platform,steamLogo,pokemon,rightArt,topArt,customSpine,alignment,rightRotation,defaultCoverFrame)=data;
+        var (title,cover,spine,depth,square,spineRotation,spineLogo,sharpCorners,platform,steamLogo,pokemon,rightArt,topArt,customSpine,alignment,rightRotation,defaultCoverFrame,boxType,coverColoredSides)=data;
+        var colorSides = (pokemon || coverColoredSides) && cover is not null;
         Brush front = cover is null
             ? TextTexture(title, rotate: false)
             : new ImageBrush(cover) { Stretch = Stretch.Fill };
         var halfWidth = square ? 1.2 : HalfWidth;
         var collectionShape = square && cover is not null ? CollectionShape.From(cover,title) : null;
-        var finish=pokemon ? ObjectFinish.Cardboard : ObjectLighting.Finish(platform);
+        var finish = boxType switch
+        {
+            CollectionBoxType.Cardboard => ObjectFinish.Cardboard,
+            CollectionBoxType.Clamshell => ObjectFinish.Plastic,
+            _ => pokemon ? ObjectFinish.Cardboard : ObjectLighting.Finish(platform)
+        };
         var key = FakeSteam.Steam.ConsoleCollections.Key(platform);
         var gbc = key == "gbc";
-        var radius = square ? .18 : gbc ? 0 : finish==ObjectFinish.Cardboard ? .010 : sharpCorners ? 0 : CornerRadius;
+        var radius = square ? .18 : boxType == CollectionBoxType.Clamshell ? CornerRadius :
+            gbc ? 0 : finish == ObjectFinish.Cardboard ? .010 : sharpCorners ? 0 : CornerRadius;
         if (depth <= 0)
         {
             var frontOnly = collectionShape is null
@@ -44,10 +52,11 @@ internal static partial class GameCase
             : SpineTexture(title, spine, printDepth, spineRotation, spineLogo);
 
         Brush shell = new SolidColorBrush((Color)ColorConverter.ConvertFromString(key switch {
-            "switch" => "#FFFFFF", "switch2" => "#E60012", "gamecube" or "nintendogamecube" => "#5852A8",
+            "ds" => "#303033", "3ds" or "wii" or "wiiu" or "switch" => "#FFFFFF",
+            "switch2" => "#E60012", "gamecube" or "nintendogamecube" => "#5852A8",
             "ps5" => "#0272E0", "xbox360" => "#A6FF58", _ => "#181818" }));
         Brush right = shell, top = shell;
-        var switchCase = !pokemon && key is ("switch" or "switch2");
+        var switchCase = finish != ObjectFinish.Cardboard && key is ("switch" or "switch2");
         var switchRed = Color.FromRgb(230, 0, 18);
         var generatedSwitchSpine = switchCase && (spine is null || spineLogo) && !customSpine;
         if (generatedSwitchSpine)
@@ -55,12 +64,12 @@ internal static partial class GameCase
                 ? LogoSpine(switchRed, spine, printDepth, spineRotation)
                 : steamLogo is not null ? LogoSpine(switchRed, steamLogo, depth, 90)
                 : TextTexture(title, rotate: true, background: new SolidColorBrush(switchRed));
-        if (key is "snes" or "gba" or "n64") {
+        if (finish == ObjectFinish.Cardboard && key is ("snes" or "gba" or "n64")) {
             right = side.Clone(); right.RelativeTransform = new RotateTransform(180, .5, .5);
             top = side.Clone(); top.RelativeTransform = new RotateTransform(90, .5, .5);
         }
         Brush spineMatte = switchCase ? new SolidColorBrush(switchRed) : shell;
-        var gradientEdges = defaultCoverFrame && !square && !pokemon;
+        var gradientEdges = defaultCoverFrame && !square && !colorSides && key is not ("ds" or "3ds" or "wii" or "wiiu");
         if (gradientEdges)
         {
             // Match the outside edge of the default cover template, including its solid ends.
@@ -76,7 +85,7 @@ internal static partial class GameCase
                 side = steamLogo is null ? TextTexture(title, rotate: true, background: shell)
                     : LogoSpine(shell, steamLogo, depth, 90);
         }
-        if (pokemon && cover is not null)
+        if (colorSides && cover is not null)
         {
             var leftBackground = PosterEdge(cover, false);
             var rightBackground = PosterEdge(cover, true);

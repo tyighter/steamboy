@@ -114,8 +114,7 @@ internal static class AdventureSprites
 
     private static BitmapSource[] Atlas(string file,int columns,int rows)
     {
-        var image = new BitmapImage(new Uri($"pack://application:,,,/SteamBoy;component/Adventure/{file}"));
-        image.Freeze();
+        var image = PackagedArtwork.Image($"Adventure/{file}");
         var frames = new BitmapSource[columns*rows];
         for(var y=0;y<rows;y++)
         for(var x=0;x<columns;x++)

@@ -19,7 +19,6 @@
             <ResourceDictionary.MergedDictionaries>
 
                 <ResourceDictionary Source="ControllerPrompts.xaml"/>
-                <ResourceDictionary Source="ToggleSwitches.xaml"/>
 
             </ResourceDictionary.MergedDictionaries>
 
@@ -30,30 +29,6 @@
             <SolidColorBrush x:Key="SettingsHoverBrush" Color="#363636"/>
 
             <SolidColorBrush x:Key="SettingsAccentBrush" Color="White"/>
-        <ControlTemplate x:Key="SettingsToggle" TargetType="CheckBox">
-            <DockPanel Background="Transparent" MinHeight="44">
-                <Border x:Name="StateBadge" DockPanel.Dock="Right" MinWidth="78" Margin="12,0,0,0" Padding="12,6"
-                        CornerRadius="10" BorderThickness="1" BorderBrush="{DynamicResource SettingsTextBrush}">
-                    <TextBlock x:Name="StateText" Text="Off" TextAlignment="Center" VerticalAlignment="Center"/>
-                </Border>
-                <TextBlock Text="{Binding Content, RelativeSource={RelativeSource TemplatedParent}}" FontSize="22"
-                           TextWrapping="Wrap" VerticalAlignment="Center"/>
-            </DockPanel>
-            <ControlTemplate.Triggers>
-                <Trigger Property="IsChecked" Value="True">
-                    <Setter TargetName="StateText" Property="Text" Value="On"/>
-                    <Setter TargetName="StateText" Property="FontWeight" Value="SemiBold"/>
-                    <Setter TargetName="StateBadge" Property="Background" Value="{DynamicResource SettingsHoverBrush}"/>
-                </Trigger>
-                <Trigger Property="IsEnabled" Value="False">
-                    <Setter Property="Opacity" Value="0.5"/>
-                </Trigger>
-                <Trigger Property="IsKeyboardFocused" Value="True">
-                    <Setter TargetName="StateBadge" Property="BorderThickness" Value="2"/>
-                </Trigger>
-            </ControlTemplate.Triggers>
-        </ControlTemplate>
-
             <Style TargetType="Button">
 
                 <Setter Property="Foreground" Value="White"/>
@@ -172,49 +147,23 @@
                         </TransformGroup>
                     </Grid.RenderTransform>
 
-                    <Border x:Name="HomeTitleGlass" Margin="-14,-8,-14,-8" HorizontalAlignment="Left" VerticalAlignment="Top" CornerRadius="12" BorderBrush="#28FFFFFF" BorderThickness="1" IsHitTestVisible="False">
-
-                        <Border.Clip><RectangleGeometry x:Name="HomeTitleGlassClip" RadiusX="12" RadiusY="12"/></Border.Clip>
-
-                        <Grid>
-
-                            <Rectangle>
-
-                                <Rectangle.Fill><VisualBrush x:Name="HomeTitleWallpaperBrush" Visual="{Binding ElementName=WallpaperLayer}" ViewboxUnits="Absolute" Stretch="Fill"/></Rectangle.Fill>
-
-                                <Rectangle.Effect><BlurEffect Radius="20" RenderingBias="Performance"/></Rectangle.Effect>
-
-                            </Rectangle>
-
-                            <Border Background="#0CFFFFFF"/>
-
-                            <Border>
-
-                                <Border.Background><LinearGradientBrush StartPoint="0,0" EndPoint="0,1"><GradientStop Color="#B018202C" Offset="0"/><GradientStop Color="#9C101720" Offset="1"/></LinearGradientBrush></Border.Background>
-
-                            </Border>
-
-                        </Grid>
-
+                    <Border x:Name="HomeTitleGlass" HorizontalAlignment="Left" VerticalAlignment="Top" Padding="14,8"
+                            CornerRadius="12" BorderBrush="#28FFFFFF" BorderThickness="1" IsHitTestVisible="False">
+                        <Border.Background>
+                            <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
+                                <GradientStop Color="#D018202C" Offset="0"/>
+                                <GradientStop Color="#B8101720" Offset="1"/>
+                            </LinearGradientBrush>
+                        </Border.Background>
+                        <StackPanel>
+                            <TextBlock x:Name="GameTitle" FontSize="114.4" FontWeight="Light" TextWrapping="Wrap"
+                                       TextTrimming="WordEllipsis" MaxHeight="270" AutomationProperties.LiveSetting="Polite"/>
+                            <TextBlock x:Name="Details" FontSize="17.25" Foreground="#D4D4D4" Margin="1,7,0,0" TextWrapping="Wrap"/>
+                            <TextBlock x:Name="Description" FontSize="18.4" Foreground="#DDD" Margin="1,11,0,0"
+                                       MaxWidth="1081" HorizontalAlignment="Left" TextWrapping="Wrap"
+                                       TextTrimming="WordEllipsis" MaxHeight="69" LineHeight="23"/>
+                        </StackPanel>
                     </Border>
-
-                    <StackPanel>
-
-                    <TextBlock x:Name="GameTitle" MinHeight="156" Padding="0,0,0,8" FontSize="114.4" FontWeight="Light" TextTrimming="CharacterEllipsis"
-
-                               AutomationProperties.LiveSetting="Polite"/>
-
-                    <TextBlock x:Name="Details" MinHeight="24" FontSize="17.25" Foreground="#D4D4D4" Margin="1,7,0,0"
-
-                               TextTrimming="CharacterEllipsis"/>
-
-                    <TextBlock x:Name="Description" FontSize="18.4" Foreground="#DDD" Margin="1,11,0,0"
-
-                               MaxWidth="1081" HorizontalAlignment="Left" TextWrapping="Wrap"
-
-                               TextTrimming="CharacterEllipsis" Height="50.6" LineHeight="23"/>
-
-                    </StackPanel>
 
                 </Grid>
 
@@ -291,7 +240,7 @@
 
         <Grid x:Name="AdventureHost" Visibility="Collapsed" Background="#162635"/>
 
-        <Grid x:Name="DetailsPanel" Visibility="Collapsed" Background="#110D10" ClipToBounds="True"
+        <Grid x:Name="DetailsPanel" Visibility="Collapsed" Background="#110D10" ClipToBounds="True" Focusable="True"
 
               TextElement.FontFamily="Segoe UI">
 
@@ -590,6 +539,7 @@
 
 
                 <Border x:Name="DescriptionOutline" Grid.Row="1" Margin="0,21,0,0" BorderThickness="4"
+                        HorizontalAlignment="Left" VerticalAlignment="Top"
 
                         Padding="8,6" PreviewMouseDown="DescriptionClicked">
 
@@ -979,6 +929,22 @@
                     <Border x:Name="CoverOverlaysRow" BorderThickness="1" Padding="12,8">
                         <CheckBox x:Name="CoverOverlaysButton" Content="Automatic cover overlays" FontSize="18" Click="ToggleCoverOverlaysClicked"/>
                     </Border>
+                    <Border x:Name="CartridgeMediaRow" BorderThickness="1" Padding="12,8">
+                        <CheckBox x:Name="CartridgeMediaCheck" Content="Cartridge and disc visuals" FontSize="18" Click="ToggleCartridgeMediaClicked"/>
+                    </Border>
+                    <Border x:Name="PcCoverOverlaysRow" BorderThickness="1" Padding="12,8">
+                        <CheckBox x:Name="PcCoverOverlaysCheck" Content="PC game cover overlays" Click="PcCoverOverlaysClicked"/>
+                    </Border>
+                    <Border x:Name="MergePcCollectionsRow" BorderThickness="1" Padding="12,8">
+                        <CheckBox x:Name="MergePcCollectionsCheck" Content="Combine Steam, Epic and Non-Steam into PC Games" Click="MergePcCollectionsClicked"/>
+                    </Border>
+                    <Border x:Name="SpineWidthRow" BorderThickness="1" Padding="12,8">
+                        <DockPanel>
+                            <TextBox x:Name="SpineWidthField" DockPanel.Dock="Right" Width="90" MaxLength="3" Padding="8"
+                                     AutomationProperties.Name="Universal spine width in pixels" ToolTip="Enter a width from 0 to 600 px. Press Enter to save. Use 0 to turn the override off."/>
+                            <TextBlock Text="Universal spine width (px)" TextWrapping="Wrap" FontSize="22" VerticalAlignment="Center"/>
+                        </DockPanel>
+                    </Border>
                     </StackPanel>
 <StackPanel x:Name="WallpaperSettingsGroup" Margin="0,0,0,18"><TextBlock Text="Wallpaper" FontSize="21" FontWeight="SemiBold" Margin="8,6,0,6"/><Border Background="#181818" CornerRadius="8" Margin="0,10,0,0" Padding="4">
 
@@ -1154,6 +1120,9 @@
 </Border>
 <Border x:Name="AddShortcutRow" BorderThickness="1" Padding="12,8" Margin="0,4,0,0">
                         <Button x:Name="AddShortcutButton" Content="Add game" Click="AddShortcutClicked" HorizontalAlignment="Center"/>
+</Border>
+<Border x:Name="HomeButtonListenerRow" BorderThickness="1" Padding="12,8" Margin="0,4,0,0">
+    <CheckBox x:Name="HomeButtonListenerCheck" Content="Home-button listener" Click="HomeButtonListenerClicked"/>
 </Border>
 <Border x:Name="FullscreenRow" BorderThickness="1" Padding="12,8" Margin="0,4,0,0">
     <CheckBox x:Name="FullscreenCheck" Content="Fullscreen" IsChecked="True" Click="FullscreenClicked"/>
@@ -1635,7 +1604,7 @@
 
         </Grid>
 
-        <Canvas x:Name="DetailCoverTransition" Visibility="Collapsed" Background="Transparent" ClipToBounds="True"/>
+        <Canvas x:Name="DetailCoverTransition" Visibility="Collapsed" IsHitTestVisible="False" ClipToBounds="True"/>
 
         <Grid x:Name="LaunchShield" Visibility="Collapsed" Background="Transparent">
             <Grid x:Name="LaunchSceneSurface" IsHitTestVisible="False">

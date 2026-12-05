@@ -152,7 +152,7 @@ public partial class LauncherWindow
         try
         {
             ShowLaunchPoster(game);await Dispatcher.Yield(DispatcherPriority.Normal);token.ThrowIfCancellationRequested();
-            if(sequence!=launchVisualSequence||theme is null||launchArtwork is null)return;
+            if(sequence!=launchVisualSequence||theme is not { CartridgeMediaEnabled: true }||launchArtwork is null)return;
             var preparation=System.Diagnostics.Stopwatch.StartNew();
             launchMedia=CartridgeVisual.CreateWithSurface(game,theme,library.Collections,LaunchEffectSurface);
             if(launchMedia is null)return;

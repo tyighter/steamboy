@@ -15,25 +15,41 @@ internal sealed partial class CoverOverlays(string root, string cacheDirectory, 
     private readonly record struct OverlayKey(string Poster, string Template, string? Badge, string? N64Order,
         bool PreserveBaked, string? Corner);
     private readonly ConcurrentDictionary<OverlayKey, Lazy<string?>> generated = new();
+    private readonly ConcurrentDictionary<string, (OverlayKey Key, string[]? Badges)> animated = new(StringComparer.OrdinalIgnoreCase);
+
+    internal void AttachAnimation(string path, BitmapSource firstFrame)
+    {
+        if (animated.TryGetValue(path, out var overlay))
+            AnimatedArtwork.RegisterComposition(firstFrame, overlay.Key.Poster, (width, height) =>
+            {
+                var compose = PrepareOverlay(overlay.Key, overlay.Badges, width, height)
+                    ?? throw new IOException("Could not prepare the animated cover overlay.");
+                return frame => compose(frame) ?? frame;
+            });
+    }
 
     public string Apply(string poster, string templateKey, GameMetadata metadata) =>
         ApplyTemplate(poster, templateKey, metadata, templateKey == "n64" ? [] : null, preserveBaked: true);
 
     internal string ApplyN64(string poster, GameMetadata metadata, IReadOnlyList<string> badges, bool preserveBaked) =>
         ApplyTemplate(poster, "n64", metadata, badges, preserveBaked,
-            corner: metadata.N64Exclusive ? Path.Combine(root, "N64 exclusive.png") : null);
+            corner: metadata.N64Exclusive ? Asset("N64 exclusive.png") : null);
 
     internal string ApplyGameCubeExclusive(string poster, GameMetadata metadata) =>
         ApplyTemplate(poster, "gamecube", metadata, null, preserveBaked: false,
-            corner: Path.Combine(root, "Gamcube Exclusive.png"));
+            corner: Asset("Gamcube Exclusive.png"));
 
-    private string TemplatePath(string key) => Path.Combine(root, "Game Covers", (key switch
+    private string Asset(string relative) => PackagedArtwork.FindOverride(Path.Combine("overlays", relative)) ?? Path.Combine(root, relative);
+    private string Replacement(string path) => Asset(Path.GetRelativePath(root, path));
+
+    private string TemplatePath(string key) => Asset(Path.Combine("Game Covers", (key switch
     {
         "gb" => "Gameboy",
         "nes" => "NES",
+        "ds" => "DS",
         "psvita" => "vita",
         _ => key
-    }) + ".png");
+    }) + ".png"));
     internal bool UsesDefaultFrame(string key) => key == "default" || !File.Exists(TemplatePath(key));
 
     internal double? ArtworkAspect(string key)
@@ -61,8 +77,8 @@ internal sealed partial class CoverOverlays(string root, string cacheDirectory, 
         if (!File.Exists(template)) return poster;
         try
         {
-            var badge = FindBadge(metadata.ReleaseDate, metadata.Esrb);
-            var paths = n64Badges?.Select(id => n64BadgeFiles.Value.GetValueOrDefault(id)).OfType<string>().ToArray();
+            var badge = FindBadge(metadata.ReleaseDate, metadata.Esrb) is { } badgeFile ? Replacement(badgeFile) : null;
+            var paths = n64Badges?.Select(id => n64BadgeFiles.Value.GetValueOrDefault(id)).OfType<string>().Select(Replacement).ToArray();
             var key = new OverlayKey(poster, template, badge, paths is null ? null : string.Join('\n', paths),
                 paths is not null && preserveBaked, File.Exists(corner) ? corner : null);
             var result = generated.GetOrAdd(key, entry => new Lazy<string?>(() => Generate(entry, paths)));
@@ -145,38 +161,10 @@ internal sealed partial class CoverOverlays(string root, string cacheDirectory, 
         if (key.Corner is not null) stamps += $"\n{Stamp(key.Corner)}";
         var signature = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(stamps)));
         var output = Path.Combine(cacheDirectory, signature + ".png");
-        if (File.Exists(output)) return output;
-        if (ThemeAssets.Image(key.Template, 0) is not { } frame || ThemeAssets.Image(key.Poster, 0, 1600) is not { } cover)
+        if (File.Exists(output)) return RememberAnimation();
+        if (ThemeAssets.Image(key.Poster, 0, 1600) is not { } cover || PrepareOverlay(key, n64Badges) is not { } compose)
             return null;
-
-        var rating = ThemeAssets.Image(key.Badge, 0);
-        var result = n64Badges is null ? Composite(frame, cover, rating)
-            : CompositeN64(frame, cover, rating, n64Badges, key.PreserveBaked);
-        if (n64Badges is not null && ThemeAssets.Image(key.Corner, 0) is { } n64Corner)
-        {
-            // An existing N64 frame can keep its original badges and still receive the exclusive corner.
-            result ??= CropToFrame(cover, frame.PixelWidth, frame.PixelHeight);
-            var width = result.PixelWidth;
-            var height = result.PixelHeight;
-            var pixels = ReadPixels(result, PixelFormats.Bgra32);
-            DrawN64Image(pixels, width, n64Corner, 0, 0, width, height);
-            result = BitmapSource.Create(width, height, 96, 96, PixelFormats.Bgra32, null, pixels, width * 4);
-            result.Freeze();
-        }
-        else if (result is not null && ThemeAssets.Image(key.Corner, 0) is { } corner)
-        {
-            var bounds = new Rect(0, 0, result.PixelWidth, result.PixelHeight);
-            var visual = new DrawingVisual();
-            using (var context = visual.RenderOpen())
-            {
-                context.DrawImage(result, bounds);
-                context.DrawImage(corner, bounds);
-            }
-            var surface = new RenderTargetBitmap(result.PixelWidth, result.PixelHeight, 96, 96, PixelFormats.Pbgra32);
-            surface.Render(visual);
-            result = surface;
-        }
-        if (result is null) return null;
+        if (compose(cover) is not { } result) return null;
         Directory.CreateDirectory(cacheDirectory);
         var partial = output + "." + Guid.NewGuid().ToString("N") + ".part";
         try
@@ -190,42 +178,118 @@ internal sealed partial class CoverOverlays(string root, string cacheDirectory, 
             File.Move(partial, output, overwrite: true);
         }
         finally { File.Delete(partial); }
-        return output;
+        return RememberAnimation();
+
+        string RememberAnimation()
+        {
+            if (AnimatedArtwork.IsAnimatedFile(key.Poster)) animated.TryAdd(output, (key, n64Badges));
+            return output;
+        }
     }
 
-    private static BitmapSource? Composite(BitmapSource frame, BitmapSource cover, BitmapSource? badge)
+    private static Func<BitmapSource, BitmapSource?>? PrepareOverlay(OverlayKey key, string[]? n64Badges,
+        int outputWidth = 0, int outputHeight = 0)
     {
-        var width = frame.PixelWidth;
-        var height = frame.PixelHeight;
-        var stride = width * 4;
-        var pixels = ReadPixels(frame, PixelFormats.Bgra32);
-        var marks = new byte[width * height];
-        var badgeBounds = FindBadgeSlot(pixels, width, height);
-        var coverBounds = FindCoverSlot(pixels, width, height, badgeBounds, marks);
+        if (ThemeAssets.Image(key.Template, 0) is not { } frame) return null;
+        var rating = ThemeAssets.Image(key.Badge, 0);
+        var corner = ThemeAssets.Image(key.Corner, 0);
+        var resizing = outputWidth > 0 && outputHeight > 0;
+        Func<BitmapSource, BitmapSource?>? composite = n64Badges is null
+            ? PrepareComposite(frame, rating, resizing ? outputWidth : frame.PixelWidth, resizing ? outputHeight : frame.PixelHeight)
+            : PrepareN64(frame, rating, n64Badges, key.PreserveBaked);
+        if (composite is null) return null;
+
+        return cover =>
+        {
+            var result = composite(cover);
+            if (n64Badges is not null)
+            {
+                // A baked N64 cover can retain its badges and still receive the exclusive corner.
+                if (result is null && (corner is not null || resizing)) result = CropToFrame(cover, frame.PixelWidth, frame.PixelHeight);
+                if (result is not null && corner is not null)
+                {
+                    var width = result.PixelWidth;
+                    var height = result.PixelHeight;
+                    var pixels = ReadPixels(result, PixelFormats.Bgra32);
+                    DrawN64Image(pixels, width, corner, 0, 0, width, height);
+                    result = BitmapSource.Create(width, height, 96, 96, PixelFormats.Bgra32, null, pixels, width * 4);
+                }
+                if (result is not null && resizing && (result.PixelWidth != outputWidth || result.PixelHeight != outputHeight))
+                {
+                    var resized = ResizeN64(result, outputWidth, outputHeight);
+                    result = BitmapSource.Create(resized.PixelWidth, resized.PixelHeight, 96, 96, PixelFormats.Bgra32, null,
+                        ReadPixels(resized, PixelFormats.Bgra32), resized.PixelWidth * 4);
+                }
+            }
+            else if (result is not null && corner is not null)
+            {
+                var bounds = new Rect(0, 0, result.PixelWidth, result.PixelHeight);
+                var visual = new DrawingVisual();
+                using (var context = visual.RenderOpen())
+                {
+                    context.DrawImage(result, bounds);
+                    context.DrawImage(corner, bounds);
+                }
+                var surface = new RenderTargetBitmap(result.PixelWidth, result.PixelHeight, 96, 96, PixelFormats.Pbgra32);
+                surface.Render(visual);
+                result = surface;
+            }
+            if (result is { IsFrozen: false }) result.Freeze();
+            return result;
+        };
+    }
+
+    private static Func<BitmapSource, BitmapSource?>? PrepareComposite(BitmapSource frame, BitmapSource? badge, int width, int height)
+    {
+        var templateWidth = frame.PixelWidth;
+        var templateHeight = frame.PixelHeight;
+        var template = ReadPixels(frame, PixelFormats.Bgra32);
+        var marks = new byte[templateWidth * templateHeight];
+        var badgeBounds = FindBadgeSlot(template, templateWidth, templateHeight);
+        var coverBounds = FindCoverSlot(template, templateWidth, templateHeight, badgeBounds, marks);
         if (coverBounds.IsEmpty) return null;
 
-        var drawn = new DrawingVisual();
-        using (var context = drawn.RenderOpen())
+        if (width != templateWidth || height != templateHeight)
         {
-            Draw(context, cover, coverBounds, fill: true);
-            if (badge is not null && !badgeBounds.IsEmpty)
-                Draw(context, badge, badgeBounds, fill: false);
+            var scaledTemplate = new byte[width * height * 4];
+            var scaledMarks = new byte[width * height];
+            for (var y = 0; y < height; y++)
+            for (var x = 0; x < width; x++)
+            {
+                var at = y * width + x;
+                var source = (y * templateHeight / height) * templateWidth + x * templateWidth / width;
+                template.AsSpan(source * 4, 4).CopyTo(scaledTemplate.AsSpan(at * 4, 4));
+                scaledMarks[at] = marks[source];
+            }
+            template = scaledTemplate;
+            marks = scaledMarks;
         }
-        var surface = new RenderTargetBitmap(width, height, 96, 96, PixelFormats.Pbgra32);
-        surface.Render(drawn);
-        var replacement = ReadPixels(surface, PixelFormats.Bgra32);
-        for (var i = 0; i < marks.Length; i++)
+
+        return cover =>
         {
-            if (marks[i] == 0) continue;
-            var offset = i * 4;
-            pixels[offset] = (byte)(replacement[offset] * marks[i] / 255);
-            pixels[offset + 1] = (byte)(replacement[offset + 1] * marks[i] / 255);
-            pixels[offset + 2] = (byte)(replacement[offset + 2] * marks[i] / 255);
-            pixels[offset + 3] = (byte)(pixels[offset + 3] * replacement[offset + 3] / 255);
-        }
-        var result = BitmapSource.Create(width, height, 96, 96, PixelFormats.Bgra32, null, pixels, stride);
-        result.Freeze();
-        return result;
+            var drawn = new DrawingVisual();
+            using (var context = drawn.RenderOpen())
+            {
+                context.PushTransform(new ScaleTransform((double)width / templateWidth, (double)height / templateHeight));
+                Draw(context, cover, coverBounds, fill: true);
+                if (badge is not null && !badgeBounds.IsEmpty) Draw(context, badge, badgeBounds, fill: false);
+                context.Pop();
+            }
+            var surface = new RenderTargetBitmap(width, height, 96, 96, PixelFormats.Pbgra32);
+            surface.Render(drawn);
+            var replacement = ReadPixels(surface, PixelFormats.Bgra32);
+            var pixels = (byte[])template.Clone();
+            for (var i = 0; i < marks.Length; i++)
+            {
+                if (marks[i] == 0) continue;
+                var offset = i * 4;
+                pixels[offset] = (byte)(replacement[offset] * marks[i] / 255);
+                pixels[offset + 1] = (byte)(replacement[offset + 1] * marks[i] / 255);
+                pixels[offset + 2] = (byte)(replacement[offset + 2] * marks[i] / 255);
+                pixels[offset + 3] = (byte)(pixels[offset + 3] * replacement[offset + 3] / 255);
+            }
+            return BitmapSource.Create(width, height, 96, 96, PixelFormats.Bgra32, null, pixels, width * 4);
+        };
     }
 
     private static Int32Rect FindCoverSlot(byte[] pixels, int width, int height, Int32Rect badgeBounds, byte[]? marks = null)

@@ -176,6 +176,7 @@ public partial class LauncherWindow
         ScreenshotReview.Visibility = Visibility.Collapsed;
         ScreenshotPreview.Source = null;
         DetailsPanel.IsEnabled = HomeLayout.IsEnabled = true;
+        RestoreDetailsInput();
         review.Finished.TrySetResult();
     }
 

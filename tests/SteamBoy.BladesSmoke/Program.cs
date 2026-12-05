@@ -10,7 +10,7 @@ using FakeSteam.Steam;
 using FakeSteam.Presentation;
 class Check{
 const BindingFlags Hidden=BindingFlags.Instance|BindingFlags.NonPublic;
-[STAThread]static void Main(){var root=Path.GetFullPath(".build/blades-runtime");Directory.CreateDirectory(root);File.WriteAllText(Path.Combine(root,"theme.json"),"\"standard\"");foreach(var name in new[]{"launchbox-catalog.zip","launchbox-metadata.json","launchbox-media.json","launchbox-matches.json"})File.Copy(Path.GetFullPath("library-data/runtime/"+name),Path.Combine(root,name),true);var app=new Application();var settings=Settings.Load(Path.Combine(root,"launcher.json")) with{Input="keyboard",AnimateWallpaper=false,ThemePath=Path.GetFullPath("assets/SteamTheme")};var win=new LauncherWindow(settings,new LauncherLog(Path.Combine(root,"check.log")));typeof(LauncherWindow).GetEvent("StartupReady",Hidden)!.GetAddMethod(true)!.Invoke(win,new object[]{new EventHandler(async(_,_)=>{try{
+[STAThread]static void Main(string[] args){var root=Path.GetFullPath(".build/blades-runtime");Directory.CreateDirectory(root);File.WriteAllText(Path.Combine(root,"theme.json"),"\"standard\"");foreach(var name in new[]{"launchbox-catalog.zip","launchbox-metadata.json","launchbox-media.json","launchbox-matches.json"})File.Copy(Path.GetFullPath("library-data/runtime/"+name),Path.Combine(root,name),true);var app=new Application();var settings=Settings.Load(Path.Combine(root,"launcher.json")) with{Input="keyboard",AnimateWallpaper=false,ThemePath=Path.GetFullPath("assets/SteamTheme")};var win=new LauncherWindow(settings,new LauncherLog(Path.Combine(root,"check.log")));typeof(LauncherWindow).GetEvent("StartupReady",Hidden)!.GetAddMethod(true)!.Invoke(win,new object[]{new EventHandler(async(_,_)=>{try{
 using(var valid=System.Text.Json.JsonDocument.Parse("{\"level\":11,\"achievements\":1054}")){var stats=typeof(SteamClient).Assembly.GetType("FakeSteam.Steam.SteamAccountStatisticsReader")!.GetMethod("Parse",BindingFlags.Static|BindingFlags.NonPublic)!.Invoke(null,new object[]{valid.RootElement});Require((int?)stats!.GetType().GetProperty("Level")!.GetValue(stats)==11&&(long?)stats.GetType().GetProperty("Achievements")!.GetValue(stats)==1054,"Steam account statistics retain level and unlocked achievement totals");}
 using(var missing=System.Text.Json.JsonDocument.Parse("{\"level\":null,\"achievements\":-1}"))Require(typeof(SteamClient).Assembly.GetType("FakeSteam.Steam.SteamAccountStatisticsReader")!.GetMethod("Parse",BindingFlags.Static|BindingFlags.NonPublic)!.Invoke(null,new object[]{missing.RootElement}) is null,"Unavailable account statistics are not displayed as zero");
 await win.Dispatcher.InvokeAsync(()=>{},DispatcherPriority.ContextIdle);Set(win,"startupComplete",true);Invoke(win,"ApplyTheme",3);Invoke(win,"ResetToHome");await Task.Delay(900);
@@ -28,7 +28,7 @@ var shotFixture=Path.Combine(root,"screenshot-fixture.png");var shotVisual=new D
 var shotGame=new Game("fixture:screenshot","Screenshot fixture",1,1,true);settings.Games[shotGame.Key]=new GameSettings{Screenshots=[shotFixture]};
 var shotService=Field(win,"gameMedia");var shotMethod=shotService.GetType().GetMethod("Screenshot",Hidden)!;
 var cachedShot=await (Task<string?>)shotMethod.Invoke(shotService,new object?[]{shotGame,null,null,CancellationToken.None})!;
-Require(cachedShot is not null&&cachedShot.StartsWith(Path.Combine(root,"image-cache","screenshots"))&&ThemeAssets.Image(cachedShot,64) is not null,"Screenshots are validated and cached inside the project runtime");
+Require(cachedShot == shotFixture && ThemeAssets.Image(cachedShot,64) is not null,"Local screenshots are validated and reused directly from the project runtime");
 var reusedShot=await (Task<string?>)shotMethod.Invoke(shotService,new object?[]{shotGame,null,null,CancellationToken.None})!;Require(reusedShot==cachedShot,"A screenshot is reused from the local cache");
 using(var canceledShot=new CancellationTokenSource()){canceledShot.Cancel();var canceled=false;try{await (Task<string?>)shotMethod.Invoke(shotService,new object?[]{shotGame,null,null,canceledShot.Token})!;}catch(OperationCanceledException){canceled=true;}Require(canceled,"Canceled screenshot selection does not keep loading");}settings.Games.Remove(shotGame.Key);
 var layerView=Field(win,"BladesView");var layers=(Array)Field(layerView,"blades");
@@ -69,8 +69,11 @@ whiteCheck.IsChecked=true;var body=(Canvas)((Array)Field(Field(win,"BladesView")
 Require(body.Children.OfType<TextBlock>().All(t=>t.Foreground==Brushes.White),"White text applies to blade content immediately");Require(body.Children.OfType<TextBlock>().All(t=>t.Effect is System.Windows.Media.Effects.DropShadowEffect),"White blade text carries a dark halo");Require(body.Children.OfType<TextBlock>().All(t=>t.Effect is System.Windows.Media.Effects.DropShadowEffect shade&&shade.Opacity==1&&shade.ShadowDepth==0&&shade.BlurRadius==4),"White lettering has a centered dark edge on light backgrounds");
 Require(ReferenceEquals(tabLabel.Foreground,tabInk),"White text leaves engraved tab labels unchanged");
 double Luminance(Color c){double F(byte v){var x=v/255d;return x<=.04045?x/12.92:Math.Pow((x+.055)/1.055,2.4);}return .2126*F(c.R)+.7152*F(c.G)+.0722*F(c.B);}
-foreach(var field in new[]{"ThemePicker","WallpaperPathField","ThemeSoundsButton"}){var control=(Control)Field(win,field);var color=((SolidColorBrush)control.Background).Color;Require(1.05/(Luminance(color)+.05)>=7,"White text has at least 7:1 contrast on "+field);}
-Require(((LinearGradientBrush)((Border)Field(win,"SettingsPanel")).Background).GradientStops.All(s=>1.05/(Luminance(s.Color)+.05)>=7),"White-text settings panel uses a dark backdrop");
+foreach(var field in new[]{"ThemePicker","WallpaperPathField"}){var control=(Control)Field(win,field);var color=((SolidColorBrush)control.Background).Color;Require(1.05/(Luminance(color)+.05)>=7,"White text has at least 7:1 contrast on "+field);}
+var themeSounds=(CheckBox)Field(win,"ThemeSoundsButton");
+themeSounds.ApplyTemplate();
+var switchInk=((SolidColorBrush)((TextBlock)themeSounds.Template.FindName("StateText",themeSounds)).Foreground).Color;
+Require(((LinearGradientBrush)((Border)Field(win,"SettingsPanel")).Background).GradientStops.All(s=>(Luminance(switchInk)+.05)/(Luminance(s.Color)+.05)>=7),"Switch state text has at least 7:1 contrast against the Blades settings panel");
 
 whiteCheck.IsChecked=false;Require(((Canvas)((Array)Field(Field(win,"BladesView"),"bodies")).GetValue(1)!).Children.OfType<TextBlock>().All(t=>t.Foreground==Brushes.Black && t.Effect is System.Windows.Media.Effects.DropShadowEffect halo && halo.Color.R>240 && halo.ShadowDepth==0),"Black labels use a soft light halo");
 Require(((Canvas)((Array)Field(Field(win,"BladesView"),"bodies")).GetValue(1)!).Opacity==1,"Pane opacity preserves opaque content and posters");
@@ -84,13 +87,22 @@ var recentLimit=(int)typeof(LauncherWindow).GetProperty("BladesRecentLimit",Hidd
 Set(win,"bladesFocus",Math.Min(rowColumns+1,recentLimit+1));Invoke(win,"Render",false);Action(win,"Next");Require((int)Field(win,"bladesPage")==2,"Right edge of Home game row turns to Settings");
 var settingField=typeof(LauncherWindow).GetField("settingsRow",Hidden)!;settingField.SetValue(win,Enum.Parse(settingField.FieldType,"DiscStrength"));Invoke(win,"Render",false);
 var coverPreference=Path.Combine(root,"automatic-cover-overlays.json");
-settingField.SetValue(win,Enum.Parse(settingField.FieldType,"RecentCount"));Action(win,"Down");
+Invoke(win, "SelectSettingsCategory", 0, true);
+for (var step = 0; step < 20 && settingField.GetValue(win)?.ToString() != "CoverOverlays"; step++) Action(win, "Down");
 Require(settingField.GetValue(win)?.ToString()=="CoverOverlays","Controller can focus automatic cover overlays in Settings");
 var coverButton=(CheckBox)Field(win,"CoverOverlaysButton");var coverState=(bool)Field(win,"automaticCoverOverlays");
 Action(win,"Play");
 Require((bool)Field(win,"automaticCoverOverlays")!=coverState && File.ReadAllText(coverPreference)==System.Text.Json.JsonSerializer.Serialize(!coverState),"Confirm toggles and saves automatic cover overlays");
 coverButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
 Require((bool)Field(win,"automaticCoverOverlays")==coverState,"The Settings button also toggles cover overlays");
+Action(win, "Down");
+Require(settingField.GetValue(win)?.ToString() == "CartridgeMedia", "Cartridge and disc visuals is directly below automatic overlays");
+var originalMediaSetting = (bool)Field(win, "cartridgeMediaEnabled");
+Action(win, "Play");
+Require((bool)Field(win, "cartridgeMediaEnabled") != originalMediaSetting, "The controller toggles cartridge and disc visuals live");
+Action(win, "Play");
+if (args is ["--appearance-only"]) return;
+Action(win, "Exit");
 settingField.SetValue(win,Enum.Parse(settingField.FieldType,"DiscStrength"));Invoke(win,"Render",false);
 var discSlider=(Slider)Field(win,"DiscStrengthSlider");var initialStrength=discSlider.Value;Action(win,"Previous");Require((int)Field(win,"bladesPage")==1&&discSlider.Value==initialStrength,"Left while browsing settings returns Home without changing the value");
 Invoke(win,"ChangeBlade",2);Action(win,"Play");settingField.SetValue(win,Enum.Parse(settingField.FieldType,"DiscStrength"));Invoke(win,"Render",false);

@@ -12,3 +12,9 @@ Under **Settings → Console collections**, enable **No Steam logos on console c
 SteamBoy checks GitHub for updates when it starts. When an update is available, use the **Update available** button above **Quit SteamBoy** in Settings. You can also open **Settings → System → Updates and recovery** to check again, install an update, or restore the previous version. SteamBoy asks before installing and restarting.
 
 SteamBoy stores preferences and downloaded artwork beside the app under `library-data`. Keep that folder when upgrading your own installation. Report the steps to reproduce a problem and your SteamBoy version.
+
+## Replace PNG artwork
+
+Next to `SteamBoy.exe`, copy the PNG you want to replace from `assets` to the same relative location under `assets/overrides`. For example, replace `assets/Collection Covers/Gamecube.png` by placing your version at `assets/overrides/Collection Covers/Gamecube.png`. Restart SteamBoy to load it. Remove the override to restore the supplied image.
+
+The same layout works for `no steam logos`, `overlays`, `Cartridges`, `Workbench`, and `Adventure`. Keep the original filename. For cover templates, preserve the transparent areas and the template’s artwork and ESRB placeholder colors so SteamBoy can still crop the cover into the opening. Keep the original canvas size and layout for cartridge templates and sprite sheets. SteamBoy’s in-app updater leaves the `assets/overrides` folder alone.

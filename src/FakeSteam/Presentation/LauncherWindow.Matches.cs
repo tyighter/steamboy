@@ -168,18 +168,17 @@ public partial class LauncherWindow
             await gameMedia.LaunchBox.SavePreviewedMatch(game, entry, token);
             if (token.IsCancellationRequested) return;
             CloseMatchPicker(resumeTrailer: false);
-            Focus();
+            RestoreDetailsInput();
             ApplyDetailsMetadata(game, entry.Metadata);
-            if (automaticCoverOverlays) QueueMatchedArtworkRefresh();
             DetailStatus.Text = "Match saved. Syncing artwork to Steam…";
             ClearDetailsMedia();
             MediaGallery.Visibility = GalleryFrame.Visibility = Visibility.Hidden;
             TrailerButton.Visibility = Visibility.Collapsed;
             MediaStatus.Text = "Loading screenshots and trailers…";
             MediaStatus.Visibility = Visibility.Visible;
-            _ = LoadDetailsMedia(game);
-            activity.Report("Fetching match artwork and syncing to Steam…");
-            await StartMatchedArtwork(game, entry, closing.Token);
+            _ = LoadDetailsMedia(game, autoplay: false);
+            _ = FinishMatchArtwork(game, entry);
+            if (automaticCoverOverlays) QueueMatchedArtworkRefresh();
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested) { }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException or System.Xml.XmlException)
@@ -199,6 +198,20 @@ public partial class LauncherWindow
         }
     }
 
+    private async Task FinishMatchArtwork(Game game, LaunchBoxMedia.Entry entry)
+    {
+        try { await StartMatchedArtwork(game, entry, closing.Token); }
+        catch (OperationCanceledException) when (closing.IsCancellationRequested) { }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException or ArgumentException
+            or NotSupportedException or FormatException or System.Runtime.InteropServices.ExternalException)
+        {
+            log.Write($"Could not sync LaunchBox artwork for {game.Key}: {ex.Message}");
+            if (!closing.IsCancellationRequested && IsCurrentArtworkMatch(game, entry.DatabaseId) && detailGame?.Key == game.Key &&
+                DetailStatus.Text == "Match saved. Syncing artwork to Steam…")
+                DetailStatus.Text = "Match saved. Artwork could not sync to Steam.";
+        }
+    }
+
     private void CloseMatchPicker(bool resumeTrailer = true)
     {
         if (matchRequest is null || resumeTrailer && savingMatch) return;
@@ -215,7 +228,7 @@ public partial class LauncherWindow
         ChooseMatchButton.IsEnabled = false;
         if (resumeTrailer)
         {
-            Focus();
+            RestoreDetailsInput();
             ResumeDetailTrailer();
         }
     }

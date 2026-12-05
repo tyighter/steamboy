@@ -91,7 +91,7 @@ public sealed class XmbMenu : Grid
                         var poster = tile.Game is { } game ? theme.BoxImage(theme.CoverArt(game), 300) : null;
                         return new Border { Width = 150, Height = 224, Background = new SolidColorBrush(Color.FromRgb(22, 31, 44)),
                             Child = poster is null ? new TextBlock { Text = tile.Title, Foreground = Brushes.White, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(10) }
-                                : new Image { Source = poster, Stretch = Stretch.UniformToFill } };
+                                : AnimatedArtwork.View(poster, Stretch.UniformToFill) };
                     }, false);
                 FadeIn(posterGrid, animate);
             }
@@ -100,7 +100,7 @@ public sealed class XmbMenu : Grid
         }
 
         var previousColumn = lastColumn;
-        var nextColumns = string.Join('|', consoles.Select(c => c.Id + ":" + c.Name));
+        var nextColumns = theme.CollectionRevision + "/" + string.Join('|', consoles.Select(c => c.Id + ":" + c.Name));
         var changedTheme = !ReferenceEquals(theme, lastTheme);
         if (columnSignature != nextColumns || changedTheme || columns.Children.Count == 0)
         {
@@ -109,7 +109,8 @@ public sealed class XmbMenu : Grid
         }
         else if (column != lastColumn || !animate) MoveColumns(column, animate);
 
-        var nextSignature = ShowBoxes + "/" + ShowFeaturedMedia + "/" + AngledFeaturedMedia + "/" + CartridgeTilt + "/" + VerticalSpacing + "/" + theme.CoverRevision + "/" +
+        var revision = collections is null ? theme.CoverRevision : theme.CollectionRevision;
+        var nextSignature = ShowBoxes + "/" + ShowFeaturedMedia + "/" + AngledFeaturedMedia + "/" + CartridgeTilt + "/" + VerticalSpacing + "/" + revision + "/" +
             (collections is null ? itemSignature : string.Join('|', collections.Select(c => c.Id + ":" + c.Name)));
         var game = items.ElementAtOrDefault(selected);
         if (column == lastColumn && selected == lastIndex && signature == nextSignature && !changedTheme)
@@ -162,10 +163,12 @@ public sealed class XmbMenu : Grid
     private readonly Dictionary<int, FrameworkElement> folderViews = [];
     private IReadOnlyList<SteamCollection>? folderItems;
     private ThemeAssets? folderTheme;
+    private int folderRevision;
     private void BuildFolders(ThemeAssets theme, IReadOnlyList<SteamCollection> items, int selected, bool animate)
     {
-        if (!ReferenceEquals(theme, folderTheme) || folderItems is null || !items.SequenceEqual(folderItems))
+        if (!ReferenceEquals(theme, folderTheme) || folderRevision != theme.CollectionRevision || folderItems is null || !items.SequenceEqual(folderItems))
         {
+            folderRevision = theme.CollectionRevision;
             folders.Children.Clear();
             folderViews.Clear();
             folderItems = items;
@@ -278,7 +281,7 @@ public sealed class XmbMenu : Grid
             var useBox = ShowBoxes && offset == 0;
             if (ShowFeaturedMedia && index == 0)
             {
-                if (frame.Tag is not CarouselVisual && CartridgeVisual.Create(items[index], theme, collections) is { } featured)
+                if (frame.Tag is not CarouselVisual && CartridgeVisual.Create(items[index], theme, theme.ArtworkCollections) is { } featured)
                 {
                     frame.Tag = featured;
                     frame.BorderThickness = new Thickness(0);
@@ -317,18 +320,17 @@ public sealed class XmbMenu : Grid
                 var game = items[index];
                 var name = titles[index];
                 var poster = theme.BoxImage(theme.CoverArt(game), 540);
-                frame.BorderThickness = new Thickness(useBox ? 0 : 2);
                 frame.BorderBrush = Brushes.White;
                 frame.Background = useBox ? Brushes.Transparent : new SolidColorBrush(Color.FromRgb(22,31,44));
                 if (useBox)
                 {
                     var art = theme.Get(game);
-                    var box = GameCase.Create(name, poster, theme.SpineImage(art.Spine), art.Depth,
-                        spineRotation: art.SpineRotation, spineLogo: art.SpineLogo,
-                        platform: theme.CasePlatform(game), steamLogo: theme.BoxImage(theme.SteamArt(game, SteamArtworkSlot.Logo), 900),
-                        pokemon: theme.PokemonCollectionMember(game), rightArt: theme.BoxImage(art.RightSide, 0),
-                        topArt: theme.BoxImage(art.TopSide, 0), customSpine: art.CustomSpine,alignment:art.Alignment,
-                        rightRotation: art.RightSideRotation, defaultCoverFrame: theme.HasDefaultCoverFrame(game, art.Cover));
+                    var (type, coverColoredSides) = theme.BoxStyle(game, collections.ElementAtOrDefault(lastColumn - 1));
+                    var box = GameCase.CreateFromKey(new(name, poster, theme.SpineImage(art.Spine), theme.SpineDepth(art.Depth),
+                        false, art.SpineRotation, art.SpineLogo, theme.HasSharpBoxCorners(game, type), theme.CasePlatform(game),
+                        theme.BoxImage(theme.SteamArt(game, SteamArtworkSlot.Logo), 900), false,
+                        theme.BoxImage(art.RightSide, 0), theme.BoxImage(art.TopSide, 0), art.CustomSpine, art.Alignment,
+                        art.RightSideRotation, theme.HasDefaultCoverFrame(game, art.Cover), type, coverColoredSides));
                     box.Pose(GameCase.SelectedArtworkYaw, false, false);
                     box.HideFloor?.Invoke();
                     frame.Child = box.Element;
@@ -355,9 +357,10 @@ public sealed class XmbMenu : Grid
                 {
                     frame.Child = poster is null
                         ? new TextBlock { Text = name, Foreground = Brushes.White, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(12), FontSize = 18 }
-                        : new Image { Source = poster, Stretch = Stretch.UniformToFill };
+                        : AnimatedArtwork.View(poster, Stretch.UniformToFill);
                 }
             }
+            frame.BorderThickness = new Thickness(frame.Tag is false && offset == 0 ? 2 : 0);
             // The list straddles the category strip, with a gap for its icon and label.
             var y=GameY(offset);
             // Recycled edge posters enter from their own edge rather than flying across the selected poster.

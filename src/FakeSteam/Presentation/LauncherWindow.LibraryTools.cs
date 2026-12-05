@@ -50,13 +50,13 @@ public partial class LauncherWindow
 
             sheet.Heading.Text="Library tools / "+new[]{"Search","Maintenance","Backup and recovery","Performance and diagnostics"}[tab];sheet.Query.Visibility=tab==0?Visibility.Visible:Visibility.Collapsed;
 
-            if(tab==0){var query=sheet.Query.Text.Trim();collectionRows=filter==6?library.Collections.Where(c=>LibrarySearch.Matches(c.Name,query)).ToList():[];
+            if(tab==0){var query=sheet.Query.Text.Trim();collectionRows=filter==6?BrowseCollections.Where(c=>LibrarySearch.Matches(c.Name,query)).ToList():[];
 
                 var filtered=all.Where(g=>LibrarySearch.Matches(g.Name,query));filtered=filter switch{1=>filtered.Where(g=>SteamInstallation.Read(g,library.Libraries).Installed),2=>filtered.Where(g=>favourites.Contains(g.Key)),3=>filtered.Where(g=>recentKeys.Contains(g.Key)),4=>filtered.OrderByDescending(g=>recentAdded.GetValueOrDefault(g.Key)),5=>filtered.Where(g=>running.Contains(g.Key)),6=>[],_=>filtered};gameRows=filtered.Take(1000).ToList();
 
                 sheet.SetRows(filter==6?collectionRows.Select(c=>$"{c.Name}  /  {c.Games.Count} games"):gameRows.Select(g=>$"{(favourites.Contains(g.Key)?"[Favourite] ":"")}{g.Name}  /  {theme.GetMetadata(g).Platform}"));sheet.Status.Text=$"{names[filter]} · {sheet.Rows.Items.Count} results\nA Open · B Back · X Keyboard · Y Filter · LB / RB Page · View Favourite";
 
-            }else if(tab==1){sheet.SetRows(new[]{"Scan artwork, spines, metadata and trailers","Refresh metadata and media indexes","Download missing trailers in the background",gameMedia.DownloadsPaused?"Resume trailer downloads":"Pause trailer downloads",$"Trailer storage: {gameMedia.CacheBytes()/1073741824d:0.00} / {gameMedia.CacheLimitGiB} GB (A cycles limit)","Remove trailers not played in 90 days","Apply trailer storage limit now","Cancel queued trailer downloads","Asset workbench","Collection roles","Scan for missing left spines"});sheet.Status.Text="Manual images, imported trailers, screenshots and match choices are preserved. B cancels a running batch. LB / RB Page.";}
+            }else if(tab==1){sheet.SetRows(new[]{"Scan artwork, spines, metadata and trailers","Refresh metadata and media indexes","Download missing trailers in the background",gameMedia.DownloadsPaused?"Resume trailer downloads":"Pause trailer downloads",$"Trailer storage: {gameMedia.CacheBytes()/1073741824d:0.00} / {gameMedia.CacheLimitGiB} GB (A cycles limit)","Remove trailers not played in 90 days","Apply trailer storage limit now","Cancel queued trailer downloads","Asset workbench","Collection roles","Scan for missing left spines","Edit collections"});sheet.Status.Text="Manual images, imported trailers, screenshots and match choices are preserved. B cancels a running batch. LB / RB Page.";}
 
             else if(tab==2){sheet.SetRows(new[]{"Create backup","Restore a backup","Open backups folder","Restore saved collection memberships in Steam",$"Roll back SteamBoy ({UpdateRecovery.VersionOf(UpdateRecovery.Previous(Environment.ProcessPath!))??"no previous version saved"})"});sheet.Status.Text="Backups include preferences, match choices, manual media, collection memberships, Steam custom artwork and project assets. A rollback backup is created before restoring. Games and automatic trailer downloads are excluded.";}
 
@@ -114,6 +114,7 @@ public partial class LauncherWindow
                 else if(index==8)await ChooseAssetWorkbench(sheet);
                 else if(index==9)await OpenCollectionRoles(sheet);
                 else if(index==10) await Work(token => ReviewMissingLeftSpines(sheet, token));
+                else if(index==11)ChooseCollectionToEdit(sheet);
 
                 else await Work(token=>Task.Run(()=>$"Removed {gameMedia.TrimCache(oldOnly:index==5)} downloaded trailers. Manual media was preserved.",token));
 
@@ -136,7 +137,7 @@ public partial class LauncherWindow
 
         Paint();try{sheet.ShowDialog();}finally{progressTimer.Stop();libraryTools=null;pad.Reset();}
 
-        if(chosen is not null){CloseDetails();settingsOpen=false;toolGame=chosen;OpenGameDetails();}else if(chosenCollection is not null){CloseDetails();settingsOpen=false;if(adventureEnabled)adventure?.VisitCollection(chosenCollection.Id);else if(bladesEnabled){bladesCollection=library.Collections.ToList().FindIndex(c=>c.Id==chosenCollection.Id);bladesPage=0;bladesInCollection=true;bladesFocus=0;Render();}else if(xmbEnabled)OpenXmbCollection(chosenCollection);else if(horizonEnabled)OpenHorizonCollectionFromSearch(chosenCollection);else OpenCollection(library.Collections.ToList().FindIndex(c=>c.Id==chosenCollection.Id));}else if(detailsOpen)ResumeDetailTrailer();else UpdateSelectionPreview();
+        if(chosen is not null){CloseDetails();settingsOpen=false;toolGame=chosen;OpenGameDetails();}else if(chosenCollection is not null){CloseDetails();settingsOpen=false;if(adventureEnabled)adventure?.VisitCollection(chosenCollection.Id);else if(bladesEnabled){bladesCollection=BrowseCollections.ToList().FindIndex(c=>c.Id==chosenCollection.Id);bladesPage=0;bladesInCollection=true;bladesFocus=0;Render();}else if(xmbEnabled)OpenXmbCollection(chosenCollection);else if(horizonEnabled)OpenHorizonCollectionFromSearch(chosenCollection);else OpenCollection(BrowseCollections.ToList().FindIndex(c=>c.Id==chosenCollection.Id));}else if(detailsOpen)ResumeDetailTrailer();else UpdateSelectionPreview();
 
     }
 

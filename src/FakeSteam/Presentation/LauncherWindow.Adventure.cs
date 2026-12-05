@@ -271,7 +271,7 @@ public partial class LauncherWindow
 
         {
 
-            adventure=new AdventureWorld(recent,library.Collections,theme,DisplayMetadata,
+            adventure=new AdventureWorld(recent,BrowseCollections,theme,DisplayMetadata,
 
                 async game => (await gameMedia.Read(game,library.UserDirectory,theme.MediaIdentity(game).SteamId,closing.Token)).Items.ToArray(),
 

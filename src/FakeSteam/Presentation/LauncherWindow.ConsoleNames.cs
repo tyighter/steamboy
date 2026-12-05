@@ -146,11 +146,11 @@ public partial class LauncherWindow
                 await Task.Run(() => ConsolePreferences.Load(settings, snapshot.UserDirectory)
                     .SaveName(settings, snapshot, row.Console, value));
                 CloseConsoleNameEditor();
-                await RefreshLibrary(true);
+                await RefreshCollectionLabels();
             }
-            else CloseConsoleNameEditor();
-            Render();
+            else { CloseConsoleNameEditor(); Render(); }
         }
+        catch (OperationCanceledException) when (closing.IsCancellationRequested) { }
         catch (Exception ex) when (ex is ArgumentException or IOException or UnauthorizedAccessException)
         {
             SettingsError.Text = ex.Message;

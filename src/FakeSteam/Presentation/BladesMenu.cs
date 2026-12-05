@@ -182,7 +182,8 @@ public sealed partial class BladesMenu : Grid
         animate&=CarouselMotion.Enabled;
         repaint=()=>UpdateCore(theme,blade,blade==1?homeFocus:focus,heading,items,featured,account,avatar,action,false,collections,frameOnly);
         if(!ReferenceEquals(assets,theme)){assets=theme;signature="";}
-        var key=$"{assets?.CoverRevision}/{AccountStatistics}/{InstalledGames}/{GemShading}/{WhiteText}/{blade}/{(blade==1?0:focus)}/{collections}/{frameOnly}/{heading}/{account}/{avatar}/{featured}/"+string.Join('|',items.Select(i=>i.Title+":"+i.Artwork+":"+i.Game?.Key+":"+i.Subtitle+":"+i.Description+":"+i.Preview));
+        var artworkRevision = collections ? theme.CollectionRevision : theme.CoverRevision;
+        var key=$"{artworkRevision}/{AccountStatistics}/{InstalledGames}/{GemShading}/{WhiteText}/{blade}/{(blade==1?0:focus)}/{collections}/{frameOnly}/{heading}/{account}/{avatar}/{featured}/"+string.Join('|',items.Select(i=>i.Title+":"+i.Artwork+":"+i.Game?.Key+":"+i.Subtitle+":"+i.Description+":"+i.Preview));
         if(key==signature)
         {
             if(blade==1)
@@ -265,43 +266,86 @@ public sealed partial class BladesMenu : Grid
     private void Home(Canvas content,int focus,IReadOnlyList<BladeTile> items,BladeTile? featured,string account,string? avatar,string action,bool animate){
         homeItems=items.Take(homeGrid.Columns*2).ToArray();
         homePlayButton=homeDetailsButton=null;
-        var profile=Card(490,225);Place(profile,100,130);content.Children.Add(profile);var pc=new Canvas();profile.Child=pc;
-        
-        var portrait=Picture(avatar,100,100);Place(portrait,18,65);pc.Children.Add(portrait);
-        var name=Text(account,28,Brushes.Black);name.Width=335;name.TextTrimming=TextTrimming.CharacterEllipsis;Place(name,18,12);pc.Children.Add(name);
+        var profile=Card(490,225);Place(profile,100,130);content.Children.Add(profile);
+        var profileContent = new StackPanel { Margin = new Thickness(18, 12, 18, 16) };
+        profile.Child = profileContent;
+        var name = Text(account, 28, Brushes.Black);
+        name.TextWrapping = TextWrapping.Wrap;
+        profileContent.Children.Add(name);
+        var profileFacts = new DockPanel { Margin = new Thickness(0, 12, 0, 0) };
+        profileContent.Children.Add(profileFacts);
+        var portrait = Picture(avatar, 100, 100);
+        portrait.Margin = new Thickness(0, 0, 16, 0);
+        portrait.VerticalAlignment = VerticalAlignment.Top;
+        DockPanel.SetDock(portrait, Dock.Left);
+        profileFacts.Children.Add(portrait);
+        var stats = new StackPanel();
+        profileFacts.Children.Add(stats);
         var values=new[]{("Games installed",InstalledGames.ToString("N0")),("Steam Level",AccountStatistics.Level?.ToString("N0")??"—"),("Achievements",AccountStatistics.Achievements?.ToString("N0")??"—")};
-        for(var i=0;i<values.Length;i++){
-            pc.Children.Add(At(Text(values[i].Item1,22,Brushes.Black),134,62+i*34));
-            var number=Text(values[i].Item2,22,Brushes.Black);number.Width=115;number.TextAlignment=TextAlignment.Right;Place(number,350,62+i*34);pc.Children.Add(number);
+        foreach (var (label, value) in values)
+        {
+            var stat = new DockPanel { Margin = new Thickness(0, 0, 0, 5) };
+            var number = Text(value, 22, Brushes.Black);
+            number.Margin = new Thickness(12, 0, 0, 0);
+            DockPanel.SetDock(number, Dock.Right);
+            var caption = Text(label, 22, Brushes.Black);
+            caption.TextWrapping = TextWrapping.Wrap;
+            stat.Children.Add(number);
+            stat.Children.Add(caption);
+            stats.Children.Add(stat);
         }
-        var featuredCard=RaisedRecentGlass(BodyWidth-738,225);Place(featuredCard,620,130);content.Children.Add(featuredCard);var fc=new Canvas();featuredCard.Child=fc;
+        var featuredCard = RaisedRecentGlass(BodyWidth - 738);
+        Place(featuredCard, 620, 130);
+        content.Children.Add(featuredCard);
         if(featured is not null){
-            fc.Children.Add(At(Picture(featured.Artwork,130,195),12,13));
-            var text = new StackPanel { Width = BodyWidth - 913 };
+            var featuredBody = new DockPanel { Margin = new Thickness(12) };
+            var poster = Picture(featured.Artwork, 130, 195);
+            poster.VerticalAlignment = VerticalAlignment.Top;
+            poster.Margin = new Thickness(0, 0, 18, 0);
+            DockPanel.SetDock(poster, Dock.Left);
+            featuredBody.Children.Add(poster);
+            var text = new StackPanel { Margin = new Thickness(0, 3, 0, 0) };
+            featuredBody.Children.Add(text);
+            featuredCard.Child = featuredBody;
             var title=Text(featured.Title,29,Brushes.Black);
             title.MaxHeight=70;title.TextWrapping=TextWrapping.Wrap;title.TextTrimming=TextTrimming.CharacterEllipsis;
             text.Children.Add(title);
             if (!string.IsNullOrWhiteSpace(featured.Subtitle))
             {
                 var facts = Text(featured.Subtitle, 19, Brushes.Black);
-                facts.TextTrimming = TextTrimming.CharacterEllipsis;
+                facts.TextWrapping = TextWrapping.Wrap;
                 text.Children.Add(facts);
             }
             if (!string.IsNullOrWhiteSpace(featured.Description))
             {
                 var summary = Text(featured.Description, 17, Brushes.Black);
                 summary.Margin = new Thickness(0, 3, 0, 0);
-                summary.TextTrimming = TextTrimming.CharacterEllipsis;
+                summary.TextWrapping = TextWrapping.Wrap;
+                summary.TextTrimming = TextTrimming.WordEllipsis;
+                summary.MaxHeight = 68;
                 text.Children.Add(summary);
             }
-            Place(text,160,16);fc.Children.Add(text);
-            homePlayButton=Button(action,()=>PlayRequested?.Invoke(),220);Place(homePlayButton,160,145);fc.Children.Add(homePlayButton);
-            homeDetailsButton=Button("Details",()=>DetailsRequested?.Invoke(),220);Place(homeDetailsButton,395,145);fc.Children.Add(homeDetailsButton);
-        }else fc.Children.Add(At(Text("Your recently played games will appear here.",26,Brushes.Black),24,70));
-        content.Children.Add(At(Text("Recently played",24,Brushes.Black),110,377));
+            var commands = new WrapPanel { Margin = new Thickness(0, 9, 0, 0) };
+            homePlayButton=Button(action,()=>PlayRequested?.Invoke(),180);
+            homePlayButton.Margin = new Thickness(0, 0, 10, 0);
+            homeDetailsButton=Button("Details",()=>DetailsRequested?.Invoke(),180);
+            commands.Children.Add(homePlayButton);
+            commands.Children.Add(homeDetailsButton);
+            text.Children.Add(commands);
+        }else {
+            var empty = Text("Your recently played games will appear here.", 26, Brushes.Black);
+            empty.Margin = new Thickness(16);
+            empty.TextWrapping = TextWrapping.Wrap;
+            empty.VerticalAlignment = VerticalAlignment.Center;
+            featuredCard.Child = empty;
+        }
+        featuredCard.Measure(new Size(featuredCard.Width, double.PositiveInfinity));
+        profile.Measure(new Size(profile.Width, double.PositiveInfinity));
+        var shelfTop = Math.Max(377, 152 + Math.Max(profile.DesiredSize.Height, featuredCard.DesiredSize.Height));
+        content.Children.Add(At(Text("Recently played",24,Brushes.Black),110,shelfTop));
         var key=WhiteText+"/home/"+CoverKey+"/"+string.Join('|',homeItems.Select(i=>i.Title+i.Artwork+i.Game?.Key));
         homeGrid.Configure(key,homeItems,focus>=2&&focus-2<homeItems.Count?focus-2:-1,RecentRowPitch,249,false,(tile,on)=>Poster(tile,166,249,on),animate);
-        Place(homeGrid,(BodyWidth-homeGrid.Width+24)/2,420);content.Children.Add(homeGrid);
+        Place(homeGrid,(BodyWidth-homeGrid.Width+24)/2,shelfTop+43);content.Children.Add(homeGrid);
         homeCaption=Text("",17,Brushes.Black);homeCaption.Width=BodyWidth-188;homeCaption.TextTrimming=TextTrimming.CharacterEllipsis;
         Place(homeCaption,100,stage.Height-105);content.Children.Add(homeCaption);
         SelectHome(focus,animate);
@@ -320,7 +364,7 @@ public sealed partial class BladesMenu : Grid
     }
     private void GridItems(Canvas content,int focus,IReadOnlyList<BladeTile> items,string heading,bool collections,bool animate){
         collectionGrid.ListMode=false;collectionGrid.ListOffsetChanged=null;collectionGrid.Width=BodyWidth-188;
-        var key=WhiteText+"/"+heading+"/"+collections+"/"+CoverKey+"/"+string.Join('|',items.Select(i=>i.Title+i.Artwork+i.Game?.Key));
+        var key=WhiteText+"/"+heading+"/"+collections+"/"+CoverKey+"/"+assets?.CollectionRevision+"/"+string.Join('|',items.Select(i=>i.Title+i.Artwork+i.Game?.Key));
         collectionGrid.Configure(key,items,focus,collections?250:300,collections?170:240,true,(tile,on)=>Poster(tile,collections?170:160,collections?170:240,on),animate);
         Place(collectionGrid,100,150);content.Children.Add(collectionGrid);
         if(items.Count==0)content.Children.Add(At(Text("Nothing here yet",28,Brushes.Black),100,180));
@@ -333,9 +377,9 @@ public sealed partial class BladesMenu : Grid
         return brush;
     }
     internal static Brush FrostTint(bool dark)=>new SolidColorBrush(Color.FromArgb(92,245,250,249));
-    private Border FrostPanel(double w,double h)=>new(){Tag="BladeFrost",Width=w,Height=h,CornerRadius=new CornerRadius(14),Background=FrostTint(WhiteText),BorderBrush=new SolidColorBrush(Color.FromArgb(95,245,255,246)),BorderThickness=new Thickness(1)};
+    private Border FrostPanel(double w,double h)=>new(){Tag="BladeFrost",Width=w,MinHeight=h,CornerRadius=new CornerRadius(14),Background=FrostTint(WhiteText),BorderBrush=new SolidColorBrush(Color.FromArgb(95,245,255,246)),BorderThickness=new Thickness(1)};
     private Border Card(double w,double h){var panel=FrostPanel(w,h);panel.Effect=new System.Windows.Media.Effects.DropShadowEffect{BlurRadius=8,ShadowDepth=2,Opacity=.16};return panel;}
-    private static Border RaisedRecentGlass(double width, double height)
+    private static Border RaisedRecentGlass(double width)
     {
         var face = new LinearGradientBrush
         {
@@ -368,7 +412,7 @@ public sealed partial class BladesMenu : Grid
         {
             Tag = "RaisedRecentGlass",
             Width = width,
-            Height = height,
+            MinHeight = 225,
             CornerRadius = new CornerRadius(20),
             BorderThickness = new Thickness(2),
             BorderBrush = bevel,
@@ -383,7 +427,7 @@ public sealed partial class BladesMenu : Grid
             }
         };
     }
-    private Border Picture(string? art,double w,double h){var bitmap=string.IsNullOrEmpty(art)?null:assets?.BoxImage(art,(int)Math.Ceiling(w*2));return new Border{Width=w,Height=h,Background=new SolidColorBrush(Color.FromArgb(70,22,27,30)),Child=bitmap is null?null:new Image{Source=bitmap,Stretch=Stretch.Uniform}};}
+    private Border Picture(string? art,double w,double h){var bitmap=string.IsNullOrEmpty(art)?null:assets?.BoxImage(art,(int)Math.Ceiling(w*2));return new Border{Width=w,Height=h,Background=new SolidColorBrush(Color.FromArgb(70,22,27,30)),Child=bitmap is null?null:AnimatedArtwork.View(bitmap,Stretch.Uniform)};}
     private string CoverKey => $"{System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode(assets!)}/{assets?.CoverRevision}";
     private string? TileArtwork(BladeTile tile) => tile.Game is { } game ? assets?.CoverArt(game) : tile.Artwork;
     private Border Poster(BladeTile tile,double w,double h,bool selected){var art=TileArtwork(tile);var image=Picture(art,w,h);if(art is null){var label=Text(tile.Title,26,Brushes.Black);label.TextAlignment=TextAlignment.Center;label.TextWrapping=TextWrapping.Wrap;label.VerticalAlignment=VerticalAlignment.Center;image.Child=label;}return new Border{Width=w+14,Height=h+14,Padding=new Thickness(3),CornerRadius=new CornerRadius(4),BorderBrush=selected?Brushes.White:new SolidColorBrush(Color.FromArgb(100,70,50,20)),BorderThickness=new Thickness(selected?4:1),Background=selected?new SolidColorBrush(Color.FromRgb(104,148,29)):Brushes.Transparent,Child=image,ToolTip=tile.Title,Cursor=Cursors.Hand};}

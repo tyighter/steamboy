@@ -130,6 +130,8 @@ public partial class LauncherWindow
 
     private void SetupGameMedia()
     {
+        AnimatedArtwork.Watch(DetailPoster);
+        AnimatedArtwork.Watch(DetailBackdrop);
         hoverTimer.Tick += (_, _) =>
         {
             hoverTimer.Stop();
@@ -296,6 +298,7 @@ public partial class LauncherWindow
         TrailerButton.Visibility = Visibility.Collapsed;
         MediaCaption.Text = "";
         Render(true);
+        RestoreDetailsInput();
         if (CarouselMotion.Enabled)
             DetailsPanel.BeginAnimation(OpacityProperty, new DoubleAnimation(.7, 1, TimeSpan.FromMilliseconds(190)) {
                 EasingFunction = CarouselMotion.Ease, FillBehavior = FillBehavior.Stop
@@ -315,7 +318,7 @@ public partial class LauncherWindow
         }
     }
 
-    private async Task LoadDetailsMedia(Game game, Uri? preferredMedia = null)
+    private async Task LoadDetailsMedia(Game game, Uri? preferredMedia = null, bool autoplay = true)
     {
         var request = CancellationTokenSource.CreateLinkedTokenSource(closing.Token);
         detailsRequest = request;
@@ -334,10 +337,10 @@ public partial class LauncherWindow
             {
                 MediaGallery.Visibility = GalleryFrame.Visibility = Visibility.Visible;
                 SizeMediaViewer(animate: false);
-                PrepareDetailsTrailer(token);
+                if (autoplay) PrepareDetailsTrailer(token);
                 var preferred = preferredMedia?.ToString() ?? MediaSelections.GetValueOrDefault(game.Key);
                 var remembered = media.Items.ToList().FindIndex(item => item.Source.ToString() == preferred);
-                ShowMedia(Math.Max(0,remembered));
+                SelectGalleryMedia(Math.Max(0, remembered), revealThumbnail: false, autoplay);
             }
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested) { }
@@ -383,13 +386,17 @@ public partial class LauncherWindow
         button.Click += (_, _) =>
         {
             SetDetailFocus(DetailFocus.Media);
-            ShowMedia(index, true);
+            if (index == galleryIndex && item.IsTrailer && !trailerPlaying)
+                _ = StartSelectedTrailer(allowBrowser: false);
+            else ShowMedia(index, true);
         };
         MediaStrip.Children.Add(button);
         if (detailsRequest is { } request) _ = LoadThumbnail(item, button, thumbnail, request.Token);
     }
 
-    private void ShowMedia(int index, bool revealThumbnail = false)
+    private void ShowMedia(int index, bool revealThumbnail = false) => SelectGalleryMedia(index, revealThumbnail, autoplay: true);
+
+    private void SelectGalleryMedia(int index, bool revealThumbnail, bool autoplay)
     {
         if (index < 0 || index >= gallery.Count) return;
         if (index == galleryIndex)
@@ -408,6 +415,11 @@ public partial class LauncherWindow
         var youtube = item.External ? YouTubeId(item.Source) : null;
         if (item is { IsTrailer: true, External: true } && (youtube is null || blockedYouTube.Contains(youtube)) &&
             gameMedia.SavedTrailer(item) is null) OfferBrowser();
+        else if (item.IsTrailer && !autoplay)
+        {
+            TrailerButton.Content = "Play trailer";
+            TrailerButton.Visibility = Visibility.Visible;
+        }
         else TrailerButton.Visibility = Visibility.Collapsed;
         if (MediaStrip.Children[index] is Button active)
         {
@@ -420,7 +432,7 @@ public partial class LauncherWindow
             }
         }
         UpdateDetailFocus();
-        if (item.IsTrailer) _ = StartSelectedTrailer(allowBrowser: false);
+        if (item.IsTrailer && autoplay) _ = StartSelectedTrailer(allowBrowser: false);
     }
 
     private async void TrailerClicked(object sender, RoutedEventArgs e)
@@ -585,6 +597,13 @@ public partial class LauncherWindow
         ClearDetailsMedia();
         DetailPoster.Source = DetailBackdrop.Source = DetailLogo.Source = null;
         UpdateDetailCase();
+    }
+
+    private void RestoreDetailsInput()
+    {
+        if (!detailsOpen || settingsOpen || managementOpen || matchRequest is not null || screenshotReview is not null ||
+            !IsActive || !DetailsPanel.IsVisible || !DetailsPanel.IsEnabled || DetailsPanel.IsKeyboardFocusWithin) return;
+        DetailsPanel.Focus();
     }
 
     private void ClearDetailsMedia()

@@ -14,10 +14,10 @@ public partial class LauncherWindow
 
     private bool HorizonHome => horizonEnabled && !detailsOpen;
     private bool HorizonInFolder => horizonAllGames || horizonFolderId is not null;
-    private SteamCollection? ReadyToPlay => library.Collections.FirstOrDefault(collection =>
+    private SteamCollection? ReadyToPlay => BrowseCollections.FirstOrDefault(collection =>
         string.Equals(collection.Name.Trim(), "Ready to Play", StringComparison.OrdinalIgnoreCase));
     private SteamCollection? HorizonFolder => horizonAllGames ? ReadyToPlay :
-        library.Collections.FirstOrDefault(collection => collection.Id == horizonFolderId);
+        BrowseCollections.FirstOrDefault(collection => collection.Id == horizonFolderId);
 
     private IReadOnlyList<Game>? horizonFallbackGames;
     private SteamLibrary? horizonFallbackLibrary;
@@ -37,7 +37,7 @@ public partial class LauncherWindow
         }
     }
 
-    private SteamCollection[] HorizonFolders => theme is null || horizonSection == 0 ? [] : library.Collections
+    private SteamCollection[] HorizonFolders => theme is null || horizonSection == 0 ? [] : BrowseCollections
         .Where(collection => theme.Roles.IsConsole(collection) == (horizonSection == 1))
         .OrderBy(collection => collection.Name, StringComparer.CurrentCultureIgnoreCase).ToArray();
 

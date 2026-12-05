@@ -52,9 +52,7 @@ public partial class LauncherWindow
                 {
                     Content = BadgeLabel(id),
                     IsChecked = draft.Contains(id),
-                    Style = (Style)FindResource("ToggleSwitch"),
                     Foreground = sheet.Foreground,
-                    HorizontalContentAlignment = HorizontalAlignment.Right,
                     Focusable = false
                 };
                 toggle.Click += (_, e) =>

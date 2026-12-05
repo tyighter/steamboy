@@ -19,7 +19,7 @@ public partial class LauncherWindow
             collections=indices.Skip(Math.Max(0,ci-1)).Take(ci==0?2:3).Select(i=>library.Collections[i]).ToArray();
         }
         if(xmbEnabled||bladesEnabled){var center=xmbEnabled?xmbColumn-1:bladesPage==0?(bladesInCollection?bladesCollection:bladesFocus):-1;
-            collections=(xmbEnabled ? XmbConsoles : library.Collections).Skip(Math.Max(0,center-1)).Take(center>=0?3:0).ToArray();}
+            collections=(xmbEnabled ? XmbConsoles : BrowseCollections).Skip(Math.Max(0,center-1)).Take(center>=0?3:0).ToArray();}
         // Recents is bounded to 30 games. Prepare it in carousel order so quick repeats don't keep restarting the worker.
         var games=ThemeIndex==0&&!detailsOpen&&shelf==Shelf.Recent?recent.Skip(1).ToArray():
             row.Skip(Math.Max(0,index-2)).Take(7).Concat(collections.SelectMany(c=>c.Games.Take(4))).DistinctBy(g=>g.Key).Take(16).ToArray();
@@ -32,15 +32,25 @@ public partial class LauncherWindow
         if(theme is not {} assets||busy||artworkActivities.Count>0||!IsActive||closing.IsCancellationRequested)return;
         using var cancel=CancellationTokenSource.CreateLinkedTokenSource(closing.Token);artworkPrediction=cancel;var token=cancel.Token;
         var collections=predictedCollections;var groups=library.Collections;var mode=ThemeIndex;var bladeWidth=bladesPage==1?292:320;var boxes=standardBoxes;
+        var collection = shelf == Shelf.Members ? openCollection : null;
         var games=predictedGames.Select(game=>(Game:game,Title:mode==0?MatchedTitle(game):game.Name)).ToArray();
-        try{await Task.Run(async()=>{await artworkWorker.WaitAsync(token);try{using var timing=performance.Measure("Predictive artwork");foreach(var (game,title) in games){token.ThrowIfCancellationRequested();gameMedia.BackgroundAllowed.Wait(token);if(mode==0)PrepareGameArtwork(game,assets,groups,boxes,title);else{var cover=assets.CoverArt(game);assets.BoxImage(cover,mode==2?540:bladeWidth);if(mode==3)assets.BoxImage(cover,260);}}
+        try{await Task.Run(async()=>{await artworkWorker.WaitAsync(token);try{using var timing=performance.Measure("Predictive artwork");foreach(var (game,title) in games){token.ThrowIfCancellationRequested();gameMedia.BackgroundAllowed.Wait(token);if(mode==0)PrepareGameArtwork(game,assets,groups,boxes,title,collection);else{var cover=assets.CoverArt(game);assets.BoxImage(cover,mode==2?540:bladeWidth);if(mode==3)assets.BoxImage(cover,260);}}
             foreach(var c in collections){token.ThrowIfCancellationRequested();gameMedia.BackgroundAllowed.Wait(token);if(mode==0)GameCase.Prepare(c.Name,assets.CollectionImage(c),null,boxes ? .14 : 0,square:true);else assets.BoxImage(assets.CollectionCover(c),mode==2?288:340);}
         }finally{artworkWorker.Release();}},token);}catch(OperationCanceledException){}catch(Exception ex){log.Write("Artwork prediction: "+ex.Message);}finally{if(ReferenceEquals(artworkPrediction,cancel))artworkPrediction=null;}
     }
-    private static void PrepareGameArtwork(Game game,ThemeAssets assets,IReadOnlyList<SteamCollection> groups,bool boxes,string title){
-        var art=assets.Get(game);var platform=assets.CatalogPlatform(game).Platform;
-        GameCase.Prepare(title,assets.BoxImage(art.Cover,600),assets.SpineImage(art.Spine),boxes ? art.Depth : 0,spineRotation:art.SpineRotation,spineLogo:art.SpineLogo,
-            sharpCorners:platform is not null&&platform.Split([';','|',',']).Any(ConsoleCollections.HasSharpCorners),platform:assets.CasePlatform(game,groups),steamLogo:assets.BoxImage(assets.SteamArt(game,SteamArtworkSlot.Logo),900),pokemon:assets.PokemonCollectionMember(game),rightArt:assets.BoxImage(art.RightSide,0),topArt:assets.BoxImage(art.TopSide,0),customSpine:art.CustomSpine,alignment:art.Alignment,rightRotation:art.RightSideRotation,
-            defaultCoverFrame: assets.HasDefaultCoverFrame(game, art.Cover));
+    private static void PrepareGameArtwork(Game game, ThemeAssets assets, IReadOnlyList<SteamCollection> groups,
+        bool boxes, string title, SteamCollection? collection = null) =>
+        GameCase.PrepareKey(GameBoxKey(game, assets, groups, boxes, title, collection));
+
+    private static GameCase.CaseKey GameBoxKey(Game game, ThemeAssets assets, IReadOnlyList<SteamCollection> groups,
+        bool boxes, string title, SteamCollection? collection)
+    {
+        var art = assets.Get(game);
+        var (type, coverColoredSides) = assets.BoxStyle(game, collection);
+        return new(title, assets.BoxImage(art.Cover, 600), assets.SpineImage(art.Spine), boxes ? assets.SpineDepth(art.Depth) : 0,
+            false, art.SpineRotation, art.SpineLogo, assets.HasSharpBoxCorners(game, type), assets.CasePlatform(game, groups),
+            assets.BoxImage(assets.SteamArt(game, SteamArtworkSlot.Logo), 900), false, assets.BoxImage(art.RightSide, 0),
+            assets.BoxImage(art.TopSide, 0), art.CustomSpine, art.Alignment, art.RightSideRotation,
+            assets.HasDefaultCoverFrame(game, art.Cover), type, coverColoredSides);
     }
 }

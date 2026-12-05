@@ -78,7 +78,7 @@ public sealed class HorizonMenu : Grid
         HorizonTile[] row, int section, int index, bool games, string? title, bool animate)
     {
         animate &= CarouselMotion.Enabled;
-        key += "/" + theme.CoverRevision;
+        key += "/" + (games || section == 0 ? theme.CoverRevision : theme.CollectionRevision);
         var changedRow = rowKey != key || !ReferenceEquals(assets, theme);
         if (changedRow)
         {
@@ -201,7 +201,7 @@ public sealed class HorizonMenu : Grid
         if (entry.Game is { } game)
         {
             var poster = assets.BoxImage(assets.CoverArt(game), 420);
-            if (poster is not null) grid.Children.Add(new Image { Source = poster, Stretch = Stretch.UniformToFill });
+            if (poster is not null) grid.Children.Add(AnimatedArtwork.View(poster, Stretch.UniformToFill));
             else grid.Children.Add(Icon("\uE7FC", 58));
             return face;
         }

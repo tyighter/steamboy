@@ -140,6 +140,39 @@ internal static class SteamShortcutCommands
         })()
         """;
 
+    internal static string EditLaunchProperties(uint account, Game original, Game updated)
+    {
+        var changes = new (string Setter, string? Previous, string? Next)[]
+        {
+            ("SetShortcutExe", original.Executable, updated.Executable),
+            ("SetShortcutStartDir", original.StartDirectory, updated.StartDirectory),
+            ("SetShortcutLaunchOptions", original.LaunchOptions, updated.LaunchOptions)
+        }.Where(change => change.Previous != change.Next)
+            .Select(change => new[] { change.Setter, change.Previous ?? "", change.Next ?? "" });
+        return $$"""
+            (async()=>{
+                const sameAccount=()=>{{Account(account)}};
+                if(!sameAccount()||!appStore.GetAppOverviewByAppID({{original.ArtworkId}})?.BIsShortcut()) return {ok:false};
+                const apps=SteamClient.Apps, changes={{Json(changes)}}, applied=[];
+                if(!changes.every(([method])=>typeof apps?.[method]==='function')) return {ok:false};
+                try {
+                    for(const change of changes){
+                        if(!sameAccount()) throw Error('Steam account changed');
+                        applied.push(change);
+                        await apps[change[0]]({{original.ArtworkId}},change[2]);
+                    }
+                    return {ok:true};
+                }catch(error){
+                    for(const [method,oldValue] of applied.reverse()){
+                        if(!sameAccount()) break;
+                        try{await apps[method]({{original.ArtworkId}},oldValue);}catch{}
+                    }
+                    return {ok:false,error:String(error)};
+                }
+            })()
+            """;
+    }
+
     internal static bool Succeeded(JsonElement? result) =>
         result is { } value && value.TryGetProperty("ok", out var ok) && ok.ValueKind == JsonValueKind.True;
 }

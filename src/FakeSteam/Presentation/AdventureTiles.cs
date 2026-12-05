@@ -10,7 +10,7 @@ internal static class AdventureTiles
     internal static BitmapSource Part(string sheet,int x,int y,int width=1,int height=1){
         var key=(sheet,x,y,width,height);if(pieces.TryGetValue(key,out var found))return found;
         if(!sheets.TryGetValue(sheet,out var source)){
-            var image=new BitmapImage(new Uri($"pack://application:,,,/SteamBoy;component/Adventure/OpenRPG/{sheet}.png"));
+            var image = PackagedArtwork.Image($"Adventure/OpenRPG/{sheet}.png");
             var pixels=new FormatConvertedBitmap(image,PixelFormats.Bgra32,null,0);var stride=pixels.PixelWidth*4;var data=new byte[stride*pixels.PixelHeight];pixels.CopyPixels(data,stride,0);
             // RM2K chipset index zero is the magenta transparency key.
             for(var i=0;i<data.Length;i+=4)if(data[i]==139&&data[i+1]==103&&data[i+2]==255)data[i+3]=0;

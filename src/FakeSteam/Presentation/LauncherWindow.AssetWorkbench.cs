@@ -2,6 +2,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Documents;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using FakeSteam.Steam;
@@ -55,7 +56,7 @@ public partial class LauncherWindow
         {
             Rows = 1, Margin = new Thickness(0, 12, 0, 0)
         };
-        string[] tabNames = ["Front", "Left spine", "Right side", "Top", "Disc / Cartridge"];
+        string[] tabNames = ["Front", "Left spine", "Right side", "Top", "Disc and cartridge"];
         var tabs = new Button[tabNames.Length];
         var activeTab = 0;
         for (var i = 0; i < tabs.Length; i++)
@@ -67,19 +68,32 @@ public partial class LauncherWindow
             };
             tabStrip.Children.Add(tabs[i] = button);
         }
-        sheet.SetSidePreview(previewPanel, tabStrip);
-        var depth=art.Depth;var rotation=art.SpineRotation;var rightRotation=art.RightSideRotation;var useLogo=false;var angle=0d;var mediaMode=false;var flatMode=false;var alignSpine=false;var alignment=art.Alignment;var moving=false;var saved=false;
+        sheet.SetSidePreview(previewPanel, tabStrip, minimumControlsWidth: 236);
+        var depth=art.Depth;var rotation=art.SpineRotation;var rightRotation=art.RightSideRotation;var useLogo=false;var angle=0d;var mediaMode=false;var flatMode=false;var alignSpine=false;var alignment=art.Alignment;var saved=false;
         CancellationTokenSource? previewRequest = null;
-        sheet.HandleNavigation = action => sheet.Working && action == PadAction.Exit;
         sheet.Closing += (_, e) => e.Cancel = sheet.Working && !closing.IsCancellationRequested;
-        string? left=null,right=null,top=null,logo=null,shell=null;var template=CartridgeVisual.MediaTemplate(game,assets,library.Collections);double[] center=[0,0],label=[0,0];var diameter=1d;var labelScale=1d;CarouselVisual? visual=null;
+        string? left=null,right=null,top=null,logo=null;CarouselVisual? visual=null;
+        var savedMediaCrop = assets.MediaCropFor(game);
+        var mediaCrop = savedMediaCrop;
+        string? mediaImageDraft = null;
+        var hasDefaultMediaArtwork = new Lazy<bool>(() => assets.MediaImageFor(game) is not null || assets.SteamArt(game, SteamArtworkSlot.Wide) is not null);
+        bool HasMediaArtwork() => mediaImageDraft is not null || hasDefaultMediaArtwork.Value;
+        var cropTimer = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromMilliseconds(60) };
+        var textRowTemplate = sheet.Rows.ItemTemplate;
+        var cropButtonTemplate = SettingsButtonTemplate(ThemeIndex, sheet.Palette.Selection, sheet.Palette.Ink);
+        var iconButtonTemplate = new ControlTemplate(typeof(Button)) { VisualTree = new FrameworkElementFactory(typeof(ContentPresenter)) };
+        var cropButtons = new Dictionary<string, Button[]>();
+        var cropIcons = new Dictionary<string, BitmapSource>();
+        var cropFocus = 0;
+        SettingsControlOutline? cropOutline = null;
+        AdornerLayer? cropOutlineLayer = null;
         (byte[] Bytes, string Format)? posterDraft = null;
         BitmapSource? posterPreview = null;
         var colorDrafts = new List<string>();
         bool OriginalLogo(){try{var path=Path.Combine(assets.EditableSpineFolder(game),"spine.json");return File.Exists(path)&&JsonNode.Parse(File.ReadAllText(path))?["steamLogo"]?.GetValue<bool>()==true;}catch(Exception ex)when(ex is IOException or JsonException){return false;}}
         useLogo=OriginalLogo();
-var ids=new List<string>();var labels=new List<string>();
-        void LoadTemplate(){var node=CartridgeVisual.TemplateSettings(assets,template);center=node["CenterOffset"]?.Deserialize<double[]>()??[0,0];label=node["LabelOffset"]?.Deserialize<double[]>()??[0,0];diameter=node["DiameterScale"]?.GetValue<double>()??1;labelScale=node["LabelScale"]?.GetValue<double>()??1;shell=null;}
+        var ids = new List<string>();
+        var labels = new List<string>();
         void ResetDraft(){alignment=art.Alignment;depth=art.Depth;rotation=art.SpineRotation;rightRotation=art.RightSideRotation;useLogo=OriginalLogo();left=right=top=logo=null;posterDraft=null;posterPreview=null;}
         void SelectTab(int index)
         {
@@ -97,6 +111,7 @@ var ids=new List<string>();var labels=new List<string>();
         {
             ids.Clear();
             labels.Clear();
+            cropButtons.Clear();
             void Add(string id, string text) { ids.Add(id); labels.Add(text); }
             string Draft(string? path) => path is null ? "" : " | draft";
 
@@ -128,21 +143,13 @@ var ids=new List<string>();var labels=new List<string>();
                 case 3:
                     Add("top", "Choose top artwork..." + Draft(top));
                     break;
-                case 4:
-                    Add("template", "Template: " + template);
-                    Add("shell", "Choose template PNG..." + Draft(shell));
-                    Add("center-x", $"Center X: {center[0]:P1}");
-                    Add("center-y", $"Center Y: {center[1]:P1}");
-                    Add("diameter", $"Disc diameter: {diameter:P0}");
-                    Add("label-x", $"Label X: {label[0]:P1}");
-                    Add("label-y", $"Label Y: {label[1]:P1}");
-                    Add("label-scale", $"Label scale: {labelScale:P0}");
-                    Add("motion", moving ? "Stop motion preview" : "Test motion preview");
-                    break;
             }
-            if (!mediaMode && !flatMode) Add("angle", $"View angle: {angle:0}\u00B0");
-            Add("reset", mediaMode ? "Reset template draft" : "Reset box draft");
-            Add("save", mediaMode ? "Save template (affects games using this template)" : "Save box / logo changes");
+            if (!mediaMode)
+            {
+                if (!flatMode) Add("angle", $"View angle: {angle:0}\u00B0");
+                Add("reset", "Reset box draft");
+                Add("save", "Save box / logo changes");
+            }
             angleSlider.Visibility = mediaMode || flatMode ? Visibility.Collapsed : Visibility.Visible;
             for (var index = 0; index < tabs.Length; index++)
             {
@@ -150,10 +157,172 @@ var ids=new List<string>();var labels=new List<string>();
                 tabs[index].BorderBrush = index == activeTab ? sheet.Palette.Ink : sheet.Palette.Line;
                 tabs[index].FontWeight = index == activeTab ? FontWeights.SemiBold : FontWeights.Normal;
             }
-            sheet.SetRows(labels);
+            sheet.Rows.ItemTemplate = mediaMode ? null : textRowTemplate;
+            sheet.ChooseOnDoubleClick = !mediaMode;
+            if (mediaMode)
+            {
+                sheet.Rows.ItemsSource = CropRows();
+                sheet.Rows.SelectedIndex = 0;
+            }
+            else sheet.SetRows(labels);
             sheet.PromptButtons["LB"].Content = "Previous tab";
             sheet.PromptButtons["RB"].Content = "Next tab";
-            sheet.Status.Text = "Up / Down Select | Left / Right Adjust | A Choose / save | B Discard and close";
+            sheet.Status.Text = mediaMode
+                ? HasMediaArtwork() ? "Use the D-pad to move and A to press a button. Drag or scroll the preview with a mouse."
+                    : "Choose an image to start cropping."
+                : "Up / Down Select | Left / Right Adjust | A Choose / save | B Discard and close";
+        }
+        ListBoxItem[] CropRows()
+        {
+            ids.Add("art-image");
+            var choose = CropAction("Choose image", "art-image");
+            if (!HasMediaArtwork()) return [choose];
+            ids.AddRange(["pan", "zoom", "art-reset", "save"]);
+            return
+            [
+                choose,
+                CropGroup("pan", "Pan", 3,
+                    [("pan", 0, "Pan up", 0, 1, 0, .05, 0), ("pan", -90, "Pan left", 1, 0, .05, 0, 0),
+                     ("pan", 180, "Pan down", 1, 1, 0, -.05, 0), ("pan", 90, "Pan right", 1, 2, -.05, 0, 0)]),
+                CropGroup("zoom", "Zoom", 2,
+                    [("zoom-out", 0, "Zoom out", 0, 0, 0, 0, -.10), ("zoom-in", 0, "Zoom in", 0, 1, 0, 0, .10)]),
+                CropAction("Reset crop", "art-reset"),
+                CropAction(mediaImageDraft is null ? "Save crop" : "Save image and crop", "save")
+            ];
+        }
+        ListBoxItem CropAction(string caption, string id)
+        {
+            var button = new Button
+            {
+                Content = caption, Focusable = false, Template = cropButtonTemplate, FontSize = 17,
+                Padding = new Thickness(8, 4, 8, 4), MinHeight = 32,
+                Background = sheet.Palette.Tile, Foreground = sheet.Palette.Ink,
+                BorderBrush = sheet.Palette.Line, BorderThickness = new Thickness(1)
+            };
+            button.Click += (_, _) => _ = ChooseRow(ids.IndexOf(id));
+            return new ListBoxItem { Content = button, Padding = new Thickness(6, 2, 6, 2) };
+        }
+        ListBoxItem CropGroup(string id, string caption, int columns,
+            (string Icon, int Rotation, string Name, int Row, int Column, double X, double Y, double Zoom)[] controls)
+        {
+            var grid = new Grid { HorizontalAlignment = HorizontalAlignment.Left };
+            for (var i = 0; i < columns; i++) grid.ColumnDefinitions.Add(new ColumnDefinition());
+            for (var i = 0; i <= controls.Max(control => control.Row); i++) grid.RowDefinitions.Add(new RowDefinition());
+            var buttons = new Button[controls.Length];
+            for (var i = 0; i < controls.Length; i++)
+            {
+                var (icon, rotation, name, row, column, x, y, zoom) = controls[i];
+                if (!cropIcons.TryGetValue(icon, out var image))
+                {
+                    image = PackagedArtwork.Image($"Workbench/{icon}.png");
+                    cropIcons.Add(icon, image);
+                }
+                var iconImage = new Image { Source = image, Width = 56, Height = 56, RenderTransformOrigin = new Point(.5, .5),
+                    RenderTransform = new RotateTransform(rotation) };
+                var button = new Button
+                {
+                    Content = iconImage,
+                    ToolTip = name, Focusable = false, Template = iconButtonTemplate,
+                    Width = 56, Margin = new Thickness(0, 0, 6, 3), Background = Brushes.Transparent, BorderThickness = new Thickness(0)
+                };
+                button.Loaded += (_, _) => UpdateCropFocus();
+                System.Windows.Automation.AutomationProperties.SetName(button, name);
+                var index = i;
+                button.Click += (_, _) =>
+                {
+                    sheet.Rows.SelectedIndex = ids.IndexOf(id);
+                    FocusCropButton(index);
+                    NudgeCrop(x, y, zoom);
+                };
+                Grid.SetRow(button, row);
+                Grid.SetColumn(button, column);
+                grid.Children.Add(buttons[i] = button);
+            }
+            cropButtons.Add(id, buttons);
+            return new ListBoxItem
+            {
+                Padding = new Thickness(6, 4, 6, 4),
+                Background = Brushes.Transparent, BorderBrush = Brushes.Transparent,
+                Content = new StackPanel { Children =
+                    { new TextBlock { Text = caption, FontSize = 17, FontWeight = FontWeights.SemiBold, Margin = new Thickness(0, 0, 0, 6) }, grid } }
+            };
+        }
+        void UpdateCropFocus()
+        {
+            var target = ids.ElementAtOrDefault(sheet.Rows.SelectedIndex) is { } id && cropButtons.TryGetValue(id, out var buttons)
+                ? buttons[cropFocus] : null;
+            var layer = target is null ? null : AdornerLayer.GetAdornerLayer(target);
+            if (cropOutline?.AdornedElement == target && cropOutlineLayer == layer) return;
+            ClearCropOutline();
+            if (target is null || layer is null) return;
+            cropOutlineLayer = layer;
+            cropOutline = new SettingsControlOutline(target);
+            layer.Add(cropOutline);
+        }
+        void ClearCropOutline()
+        {
+            if (cropOutline is not null) cropOutlineLayer?.Remove(cropOutline);
+            cropOutline = null;
+            cropOutlineLayer = null;
+        }
+        void FocusCropButton(int index)
+        {
+            cropFocus = index;
+            UpdateCropFocus();
+            if (ids.ElementAtOrDefault(sheet.Rows.SelectedIndex) is { } id && cropButtons.TryGetValue(id, out var controls))
+                controls[index].BringIntoView();
+        }
+        bool NavigateCrop(PadAction action)
+        {
+            if (sheet.Working) return action == PadAction.Exit;
+            if (!mediaMode || action is not (PadAction.Up or PadAction.Down or PadAction.Previous or PadAction.Next)) return false;
+
+            var rowIndex = sheet.Rows.SelectedIndex;
+            var id = ids.ElementAtOrDefault(rowIndex);
+            var vertical = action is PadAction.Up or PadAction.Down;
+            var direction = action is PadAction.Down or PadAction.Next ? 1 : -1;
+            int? originColumn = null;
+            if (id is not null && cropButtons.TryGetValue(id, out var controls))
+            {
+                var current = controls[cropFocus];
+                var row = Grid.GetRow(current);
+                var column = Grid.GetColumn(current);
+                originColumn = column;
+                var neighbor = controls.Select((control, index) => (Index: index,
+                    Rows: Grid.GetRow(control) - row, Columns: Grid.GetColumn(control) - column))
+                    .Where(candidate => vertical ? direction * candidate.Rows > 0 : direction * candidate.Columns > 0)
+                    .OrderBy(candidate => Math.Abs(candidate.Rows)).ThenBy(candidate => Math.Abs(candidate.Columns))
+                    .Select(candidate => (int?)candidate.Index).FirstOrDefault();
+                if (neighbor is { } index)
+                {
+                    FocusCropButton(index);
+                    return true;
+                }
+            }
+            if (!vertical) return true;
+
+            var nextRow = rowIndex + direction;
+            if (ids.ElementAtOrDefault(nextRow) is not { } nextId) return true;
+            sheet.Rows.SelectedIndex = nextRow;
+            sheet.Rows.ScrollIntoView(sheet.Rows.SelectedItem);
+            if (cropButtons.TryGetValue(nextId, out var nextControls))
+            {
+                var entry = nextControls.Select((button, index) => (Button: button, Index: index))
+                    .OrderBy(candidate => direction * Grid.GetRow(candidate.Button))
+                    .ThenBy(candidate => originColumn is { } column ? Math.Abs(Grid.GetColumn(candidate.Button) - column) : 0).First();
+                FocusCropButton(entry.Index);
+            }
+            return true;
+        }
+        void NudgeCrop(double x, double y, double zoom) => ChangeCrop(new(
+            Math.Clamp(mediaCrop.X + x, -1, 1), Math.Clamp(mediaCrop.Y + y, -1, 1),
+            Math.Clamp(Math.Round(mediaCrop.Zoom + zoom, 2), 1, 4)));
+
+        void ChangeCrop(MediaCrop crop)
+        {
+            if (!mediaMode || sheet.Working || mediaCrop == crop) return;
+            mediaCrop = crop;
+            if (!cropTimer.IsEnabled) cropTimer.Start();
         }
         BitmapSource? Image(string? chosen,string? original,int width=0)=>assets.BoxImage(chosen??original,width);
         async void Preview()
@@ -172,12 +341,12 @@ var ids=new List<string>();var labels=new List<string>();
                 if (media)
                 {
                     updated = CartridgeVisual.CreateWithSurface(game, assets, groups, null,
-                        new(template, shell, center.ToArray(), diameter, label.ToArray(), labelScale));
+                        new CartridgeVisual.MediaPreview(mediaCrop, mediaImageDraft));
                 }
                 else
                 {
                     var draft = (left, right, top, logo, posterPreview, useLogo, depth, rotation, rightRotation, alignment);
-                    var corners = HasSharpCorners(game);
+                    var (type, coverColoredSides) = assets.BoxStyle(game, ArtworkCollectionContext);
                     await Task.Delay(45, token);
                     updated = await GameCase.CreateAsync(() =>
                     {
@@ -185,20 +354,19 @@ var ids=new List<string>();var labels=new List<string>();
                         return new(game.Name, draft.posterPreview ?? Image(null, art.Cover, 600),
                             draft.useLogo ? steamLogo : assets.SpineImage(draft.left ?? art.Spine),
                             draft.depth, false, draft.rotation, draft.useLogo || draft.left is null && art.SpineLogo,
-                            corners, assets.CasePlatform(game, groups), steamLogo, assets.PokemonCollectionMember(game),
+                            assets.HasSharpBoxCorners(game, type), assets.CasePlatform(game, groups), steamLogo, false,
                             Image(draft.right, art.RightSide), Image(draft.top, art.TopSide), draft.left is not null || art.CustomSpine,
-                            draft.alignment, draft.rightRotation, assets.HasDefaultCoverFrame(game, art.Cover));
+                            draft.alignment, draft.rightRotation, assets.HasDefaultCoverFrame(game, art.Cover), type, coverColoredSides);
                     }, flat, token);
                 }
                 token.ThrowIfCancellationRequested();
                 visual?.Pose(0, false, false);
                 stage.Children.Clear();
-                moving = false;
                 visual = updated;
                 if (visual is null)
                 {
-                    stage.Children.Add(new TextBlock { Text = "Template unavailable. Choose another template.",
-                        Foreground = Brushes.White, VerticalAlignment = VerticalAlignment.Center });
+                    stage.Children.Add(new TextBlock { Text = "Preview unavailable", Foreground = sheet.Palette.Ink,
+                        HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center });
                     return;
                 }
                 if (media)
@@ -235,7 +403,8 @@ var ids=new List<string>();var labels=new List<string>();
             case "spine-scale-y":alignment=alignment with { ScaleYDelta=Math.Clamp(alignment.ScaleYDelta+step*.02,-.75,3) };break;
             case "spine-x":alignment=alignment with { X=Math.Clamp(alignment.X+step*.01,-1,1) };break;
             case "spine-y":alignment=alignment with { Y=Math.Clamp(alignment.Y+step*.005,-1,1) };break;
-            case "depth":depth=Math.Clamp(Math.Round(depth+step*.01,2),.12,.48);break;case "rotation":rotation=(rotation+step*90+360)%360;break;case "right-rotation":rightRotation=(rightRotation+step*90+360)%360;break;case "center-x":center[0]=Math.Clamp(center[0]+step*.001,-.25,.25);break;case "center-y":center[1]=Math.Clamp(center[1]+step*.001,-.25,.25);break;case "diameter":diameter=Math.Clamp(diameter+step*.01,.6,1.4);break;case "label-x":label[0]=Math.Clamp(label[0]+step*.005,-.5,.5);break;case "label-y":label[1]=Math.Clamp(label[1]+step*.005,-.5,.5);break;case "label-scale":labelScale=Math.Clamp(labelScale+step*.01,.5,1.5);break;default:return;}Rows();Preview();}
+            case "depth":depth=Math.Clamp(Math.Round(depth+step*.01,2),.12,.48);break;case "rotation":rotation=(rotation+step*90+360)%360;break;case "right-rotation":rightRotation=(rightRotation+step*90+360)%360;break;
+            default:return;}Rows();Preview();}
         angleSlider.ValueChanged += (_, change) =>
         {
             if (angle == change.NewValue) return;
@@ -243,8 +412,52 @@ var ids=new List<string>();var labels=new List<string>();
             visual?.Pose(angle, false, false);
             Rows();
         };
-        sheet.Command+=action=>{if(sheet.Working)return;if(action is PadAction.Previous or PadAction.Next)Adjust(action==PadAction.Next?1:-1);else if(action is PadAction.AddTrailer or PadAction.Details) SelectTab((activeTab + (action == PadAction.Details ? 1 : -1) + tabs.Length) % tabs.Length);};
-        sheet.Chosen+=async i=>{if(ids.ElementAtOrDefault(i) is not {} id)return;try{switch(id){
+        cropTimer.Tick += (_, _) => { cropTimer.Stop(); if (mediaMode && !sheet.Working) Preview(); };
+        sheet.Closed += (_, _) => { cropTimer.Stop(); ClearCropOutline(); };
+        Point? cropDragStart = null;
+        MediaCrop cropAtDragStart = default;
+        bool CanDragCrop() => mediaMode && !sheet.Working && HasMediaArtwork();
+        stage.MouseLeftButtonDown += (_, args) =>
+        {
+            if (!CanDragCrop() || !stage.CaptureMouse()) return;
+            cropDragStart = args.GetPosition(stage);
+            cropAtDragStart = mediaCrop;
+            args.Handled = true;
+        };
+        stage.MouseMove += (_, args) =>
+        {
+            if (cropDragStart is not { } start || !stage.IsMouseCaptured) return;
+            var offset = args.GetPosition(stage) - start;
+            ChangeCrop(mediaCrop with { X = Math.Clamp(cropAtDragStart.X - 2 * offset.X / Math.Max(1, stage.ActualWidth), -1, 1),
+                Y = Math.Clamp(cropAtDragStart.Y - 2 * offset.Y / Math.Max(1, stage.ActualHeight), -1, 1) });
+        };
+        stage.MouseLeftButtonUp += (_, _) => { if (stage.IsMouseCaptured) stage.ReleaseMouseCapture(); };
+        stage.LostMouseCapture += (_, _) => cropDragStart = null;
+        stage.MouseWheel += (_, args) =>
+        {
+            if (!CanDragCrop()) return;
+            NudgeCrop(0, 0, Math.Sign(args.Delta) * .10);
+            args.Handled = true;
+        };
+        sheet.Rows.SelectionChanged += (_, _) => { cropFocus = 0; UpdateCropFocus(); };
+        sheet.HandleNavigation = NavigateCrop;
+        sheet.Command += action =>
+        {
+            if (sheet.Working) return;
+            var step = action is PadAction.Next or PadAction.Details ? 1 : -1;
+            if (action is PadAction.AddTrailer or PadAction.Details) SelectTab((activeTab + step + tabs.Length) % tabs.Length);
+            if (!mediaMode && action is (PadAction.Previous or PadAction.Next)) Adjust(step);
+        };
+        sheet.Chosen += i => _ = ChooseRow(i);
+        async Task ChooseRow(int i)
+        {
+            if (sheet.Working || ids.ElementAtOrDefault(i) is not { } id) return;
+            if (cropButtons.TryGetValue(id, out var buttons))
+            {
+                buttons[cropFocus].RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                return;
+            }
+            try{switch(id){
             case "mode":
                 alignSpine = !alignSpine;
                 flatMode = alignSpine;
@@ -283,6 +496,8 @@ var ids=new List<string>();var labels=new List<string>();
                 posterPreview = await Task.Run(() =>
                 {
                     using var stream = new MemoryStream(image.Bytes, writable: false);
+                    if (image.Format == "webp") return AnimatedArtwork.DecodePreview(stream, 600, 900,
+                        () => new MemoryStream(image.Bytes, writable: false));
                     var bitmap = new BitmapImage();
                     bitmap.BeginInit();
                     bitmap.CacheOption = BitmapCacheOption.OnLoad;
@@ -290,7 +505,7 @@ var ids=new List<string>();var labels=new List<string>();
                     bitmap.StreamSource = stream;
                     bitmap.EndInit();
                     bitmap.Freeze();
-                    return bitmap;
+                    return (BitmapSource)bitmap;
                 }, closing.Token);
                 posterDraft = image;
                 Rows();Preview();break;
@@ -301,26 +516,38 @@ var ids=new List<string>();var labels=new List<string>();
                 if (await ChooseArtwork(game, SteamArtworkSlot.Logo, "game logo", logoSource == 0, sheet) is { } logoDraft)
                     logo = await CacheSteamArtwork(logoDraft.Bytes, logoDraft.Format, closing.Token);
                 Rows();Preview();break;
-            case "shell":shell=Browse("Choose template PNG")??shell;Rows();Preview();break;
-            case "template":var picker=new ControllerSheet(sheet,"Choose media template",ThemeIndex);var templates=CartridgeVisual.MediaTemplates;picker.SetRows(templates);picker.Rows.SelectedIndex=Math.Max(0,Array.IndexOf(templates,template));picker.Chosen+=n=>{template=templates[n];LoadTemplate();picker.Close();};picker.ShowDialog();Rows();Preview();break;
-            case "motion":if(!moving){visual?.Pose(0,true,true);visual?.SetOutline?.Invoke(false);moving=true;}else{if(visual?.StopMotion is {} stop)await stop();else visual?.Pose(0,false,true);moving=false;}Rows();break;
-            case "reset":if(mediaMode)LoadTemplate();else ResetDraft();Rows();Preview();break;
+            case "art-image":
+                var mediaSource = ChooseWorkbenchImageSource(sheet, "Choose disc or cartridge artwork",
+                    new("SteamGridDB", "steamgrid"), new("Local files", "local-files"));
+                if (mediaSource < 0) break;
+                sheet.Working = true;
+                try
+                {
+                    var replacement = await ChooseArtwork(game, SteamArtworkSlot.Wide, "disc or cartridge artwork", mediaSource == 0, sheet, mediaArtwork: true);
+                    if (replacement is not { } mediaArt) break;
+                    mediaImageDraft = await CacheSteamArtwork(mediaArt.Bytes, mediaArt.Format, sheet.Lifetime.Token);
+                }
+                finally { sheet.Working = false; }
+                mediaCrop = MediaCrop.Centered;
+                Rows();
+                sheet.Rows.SelectedIndex = 1;
+                Preview();
+                break;
+            case "art-reset":ChangeCrop(MediaCrop.Centered);break;
+            case "reset":ResetDraft();Rows();Preview();break;
             case "save":
+                if (mediaMode && mediaCrop == savedMediaCrop && mediaImageDraft is null) { sheet.Close(); break; }
                 sheet.Working = true;
                 angleSlider.IsEnabled = false;
                 previewRequest?.Cancel();
                 sheet.ShowActivity(true);
-                sheet.Status.Text = mediaMode ? "Saving the cartridge or disc template…"
+                sheet.Status.Text = mediaMode ? "Saving disc and cartridge artwork…"
                     : posterDraft is not null || logo is not null ? "Saving artwork to Steam…" : "Saving case artwork…";
                 using (BeginArtworkActivity("Saving Asset Workbench changes…"))
                 {
                 if(mediaMode)
                 {
-                    await Task.Run(() =>
-                    {
-                        var path=Path.Combine(assets.CartridgeDirectory,"layout.json");var root=File.Exists(path)?JsonNode.Parse(File.ReadAllText(path))!.AsObject():new JsonObject();var entry=CartridgeVisual.TemplateSettings(assets,template);entry["CenterOffset"]=JsonSerializer.SerializeToNode(center);entry["DiameterScale"]=diameter;entry["LabelOffset"]=JsonSerializer.SerializeToNode(label);entry["LabelScale"]=labelScale;
-                        if(shell is not null){var name=CartridgeVisual.TemplateFile(assets,template)??"workbench-"+ThemeAssets.CollectionFileKey(template)+".png";if(Path.GetFileName(name)!=name)throw new IOException("Template file must be inside the cartridge folder.");SaveWorkbenchImage(shell,Path.Combine(assets.CartridgeDirectory,name));}root[template]=entry;SaveWorkbenchJson(path,root);
-                    }, closing.Token);
+                    await Task.Run(() => assets.SaveMediaAppearance(game, mediaCrop, mediaImageDraft), closing.Token);
                 }
                 else
                 {
@@ -347,13 +574,13 @@ var ids=new List<string>();var labels=new List<string>();
             default:Adjust(1);break;
         }}catch(OperationCanceledException)when(closing.IsCancellationRequested){}
         catch(Exception ex)when(ex is IOException or UnauthorizedAccessException or JsonException or InvalidOperationException or NotSupportedException or FormatException)
-        {sheet.Working=false;angleSlider.IsEnabled=true;sheet.ShowActivity(false);sheet.Status.Text="Could not save / preview: "+ex.Message;log.Write(ex.ToString());}};
+        {sheet.Working=false;angleSlider.IsEnabled=true;sheet.ShowActivity(false);sheet.Status.Text="Could not save / preview: "+ex.Message;log.Write(ex.ToString());}}
         for (var i = 0; i < tabs.Length; i++)
         {
             var index = i;
             tabs[i].Click += (_, _) => SelectTab(index);
         }
-        LoadTemplate();Rows();Preview();try{sheet.ShowDialog();}finally
+        Rows();Preview();try{sheet.ShowDialog();}finally
         {
             visual?.Pose(0,false,false);
             pad.Reset();
@@ -525,8 +752,8 @@ var ids=new List<string>();var labels=new List<string>();
     {
         if (theme is not { } assets) return "Artwork is still loading.";
         var libraryGames = AllGames();
-        var games = libraryGames.Where(game => assets.Get(game) is var art &&
-            (art.SpineLogo || !File.Exists(art.Spine))).ToArray();
+        var games = await Task.Run(() => libraryGames.Where(game => assets.Get(game) is var art &&
+            (art.SpineLogo || !File.Exists(art.Spine))).ToArray(), token);
         if (games.Length == 0) return $"Scanned {libraryGames.Count} games. No missing left spine images.";
         await gameMedia.LaunchBox.Prepare(libraryGames, assets).WaitAsync(token);
         var queue = games.Where(game => gameMedia.LaunchBox.Get(game) is { Spines.Length: > 0 }).ToArray();
@@ -556,7 +783,7 @@ var ids=new List<string>();var labels=new List<string>();
         }
         finally
         {
-            if (approved > 0) { await RefreshLibrary(true); Render(false); }
+            if (approved > 0) await RefreshEditedArtwork();
         }
         return $"{(stopped ? "Review stopped. " : "")}{games.Length} missing left spines. {approved} approved, {skipped} skipped, {unavailable} without LaunchBox artwork.";
     }

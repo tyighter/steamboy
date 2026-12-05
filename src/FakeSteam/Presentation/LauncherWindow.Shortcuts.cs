@@ -136,6 +136,18 @@ public partial class LauncherWindow
         }
     }
 
+    private static (string Path, string Suffix) SplitShortcutTarget(string? executable)
+    {
+        var command = executable?.Trim() ?? "";
+        var end = command.StartsWith('"') ? command.IndexOf('"', 1) : -1;
+        if (end > 0)
+            return (command[1..end], command[(end + 1)..]);
+        var extension = System.Text.RegularExpressions.Regex.Match(command,
+            @"\.(?:exe|com|bat|cmd|lnk)(?=\s|$)", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+        return extension.Success ? (command[..(extension.Index + extension.Length)], command[(extension.Index + extension.Length)..])
+            : (command.Trim('"'), "");
+    }
+
     private async Task EditLaunchArguments(Game game)
     {
         var sheet = new ControllerSheet(this, "Launch options / " + game.Name, ThemeIndex, search: true, argumentKeyboard: true);
@@ -152,6 +164,16 @@ public partial class LauncherWindow
         var originalTokens = ShortcutArguments.Tokens(original);
         var arguments = new List<(string[] Tokens, ListBoxItem Row)>();
         var saved = false;
+        var targetCommand = game.Executable;
+        var startIn = game.StartDirectory;
+        var targetField = new TextBlock();
+        var startField = new TextBlock();
+        AddPathRow("Target", targetField, () => BrowseShortcutPath(true));
+        AddPathRow("Start in", startField, () => BrowseShortcutPath(false));
+        UpdatePaths();
+        ((Panel)sheet.Query.Parent).Children.Remove(sheet.Query);
+        sheet.Rows.Items.Add(new ListBoxItem { Content = sheet.Query, HorizontalContentAlignment = HorizontalAlignment.Stretch,
+            Tag = (Action)(() => sheet.Query.Focus()) });
         var addTyped = RightAlignedRow();
         var addFullscreen = RightAlignedRow();
         var addPlay = RightAlignedRow();
@@ -162,7 +184,7 @@ public partial class LauncherWindow
         AddActionRow(save, "Save launch options", () => _ = SaveArguments());
         foreach (var group in ShortcutArguments.Groups(original)) AddArgument(group);
         UpdateActions();
-        sheet.Rows.SelectedItem = addTyped;
+        sheet.Rows.SelectedIndex = 0;
         sheet.Query.TextChanged += (_, _) => UpdateActions();
         sheet.Chosen += index => Run((ListBoxItem)sheet.Rows.Items[index]);
         sheet.HandleNavigation = action =>
@@ -173,6 +195,62 @@ public partial class LauncherWindow
             return true;
         };
         sheet.Closing += (_, e) => e.Cancel = sheet.Working && !closing.IsCancellationRequested;
+
+        void AddPathRow(string caption, TextBlock value, Action open)
+        {
+            var row = new ListBoxItem { Tag = open, HorizontalContentAlignment = HorizontalAlignment.Stretch };
+            value.TextWrapping = TextWrapping.Wrap;
+            value.FontFamily = sheet.Query.FontFamily;
+            value.FontSize = 16;
+            var label = new TextBlock { Text = caption, FontSize = 17, FontWeight = FontWeights.SemiBold };
+            var button = MakeButton("");
+            button.Padding = new Thickness(12, 6, 12, 6);
+            button.HorizontalContentAlignment = HorizontalAlignment.Left;
+            button.Content = new StackPanel { Children = { label, value } };
+            button.Click += (_, _) => Run(row);
+            System.Windows.Automation.AutomationProperties.SetName(button, caption);
+            value.SetBinding(ToolTipProperty, new System.Windows.Data.Binding(nameof(TextBlock.Text)) { Source = value });
+            row.Content = button;
+            sheet.Rows.Items.Add(row);
+        }
+
+        void UpdatePaths()
+        {
+            var target = SplitShortcutTarget(targetCommand).Path;
+            targetField.Text = string.IsNullOrWhiteSpace(target) ? "Unset" : target;
+            startField.Text = string.IsNullOrWhiteSpace(startIn) ? "Unset" : startIn.Trim().Trim('"');
+        }
+
+        void BrowseShortcutPath(bool chooseTarget)
+        {
+            var (target, suffix) = SplitShortcutTarget(targetCommand);
+            string? FullPath(string? path, string basePath)
+            {
+                if (string.IsNullOrWhiteSpace(path)) return null;
+                try { return Path.GetFullPath(Environment.ExpandEnvironmentVariables(path.Trim().Trim('"')), basePath); }
+                catch (Exception ex) when (ex is ArgumentException or NotSupportedException or PathTooLongException) { return null; }
+            }
+            var basePath = settings.BaseDirectory;
+            var absoluteTargetFolder = Path.IsPathFullyQualified(Environment.ExpandEnvironmentVariables(target))
+                && FullPath(target, basePath) is { } absoluteTarget ? Path.GetDirectoryName(absoluteTarget) : null;
+            var workingFolder = FullPath(startIn, absoluteTargetFolder ?? basePath);
+            var expandedTarget = FullPath(target, workingFolder ?? basePath);
+            var targetFolder = expandedTarget is null ? null : Path.GetDirectoryName(expandedTarget);
+            var picker = new ImageFilePicker(settings, log, pad, chooseTarget ? "Choose shortcut target" : "Choose Start in folder",
+                chooseTarget ? FilePickerKind.ShortcutTarget : FilePickerKind.ShortcutFolder,
+                chooseTarget ? targetFolder ?? workingFolder : workingFolder ?? targetFolder, chooseTarget ? expandedTarget : null)
+            { Owner = sheet, Topmost = true };
+            try
+            {
+                if (picker.ShowDialog() != true || picker.ResultPath is not { } selected) return;
+                if (chooseTarget && !string.Equals(expandedTarget, selected, StringComparison.OrdinalIgnoreCase))
+                    targetCommand = $"\"{selected}\"{suffix}";
+                else if (!chooseTarget && !string.Equals(workingFolder, selected, StringComparison.OrdinalIgnoreCase))
+                    startIn = selected;
+                UpdatePaths();
+            }
+            finally { pad.Reset(); }
+        }
 
         void AddActionRow(ListBoxItem row, string caption, Action run)
         {
@@ -263,18 +341,24 @@ public partial class LauncherWindow
             if (sheet.Working) return;
             AddTypedArguments();
             var tokens = arguments.SelectMany(argument => argument.Tokens).ToArray();
-            if (tokens.SequenceEqual(originalTokens))
+            var pathChanged = game.Executable != targetCommand || game.StartDirectory != startIn;
+            var argumentsChanged = !tokens.SequenceEqual(originalTokens);
+            if (!pathChanged && !argumentsChanged)
             {
                 sheet.DialogResult = true;
                 return;
             }
             sheet.Working = true;
-            sheet.Status.Text = "Saving launch arguments in Steam.";
+            sheet.Status.Text = "Saving shortcut properties in Steam.";
             try
             {
-                if (!await ShortcutImport.SetLaunchOptions(game, ShortcutArguments.Format(tokens), sheet.Lifetime.Token))
+                var updated = game with { Executable = targetCommand, StartDirectory = startIn,
+                    LaunchOptions = argumentsChanged ? ShortcutArguments.Format(tokens) : game.LaunchOptions };
+                var applied = pathChanged ? await ShortcutImport.SetLaunchProperties(game, updated, sheet.Lifetime.Token)
+                    : await ShortcutImport.SetLaunchOptions(game, updated.LaunchOptions!, sheet.Lifetime.Token);
+                if (!applied)
                 {
-                    sheet.Status.Text = "Steam did not save the launch arguments. Check that Steam is open to this account.";
+                    sheet.Status.Text = "Steam did not save the shortcut properties. Check that Steam is open to this account.";
                     return;
                 }
                 saved = true;
@@ -287,7 +371,7 @@ public partial class LauncherWindow
         sheet.ShowDialog();
         if (!saved || closing.IsCancellationRequested) return;
         await RefreshLibrary(true);
-        DetailStatus.Text = "Launch arguments saved in Steam.";
+        DetailStatus.Text = "Shortcut properties saved in Steam.";
     }
 
     private void DetailControllerClicked(object sender, RoutedEventArgs e)

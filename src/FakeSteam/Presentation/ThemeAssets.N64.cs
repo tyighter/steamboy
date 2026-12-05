@@ -8,7 +8,7 @@ public sealed partial class ThemeAssets
     private Dictionary<string, string[]> n64BadgeOverrides = [];
     private string N64BadgePreferences => Path.Combine(settings.BaseDirectory, "n64-cover-badges.json");
     internal IReadOnlyList<string> N64BadgeIds => overlays.N64BadgeIds;
-    internal bool HasN64Cover(Game game) => !PokemonCollectionMember(game) && CoverTemplate(game) == "n64";
+    internal bool HasN64Cover(Game game) => !overlayExcludedGames.Contains(game.Key) && CoverTemplate(game) == "n64";
 
     internal string[]? N64BadgeOverride(Game game) =>
         Volatile.Read(ref n64BadgeOverrides).GetValueOrDefault(game.Key) is { } badges

@@ -1,8 +1,10 @@
 # Introducing SteamBoy
 
-[Download SteamBoy 0.1.0](https://github.com/tyighter/steamboy/releases/tag/v0.1.0) · [Windows setup](docs/playtest.md) · [Build from source](docs/build.md) · [License](LICENSE)
+[Download SteamBoy](https://github.com/tyighter/steamboy/releases/latest) · [Windows setup](docs/playtest.md) · [Build from source](docs/build.md) · [License](LICENSE)
 
 ![SteamBoy 3D library with EarthBound selected](docs/steamboy-screenshot.png)
+
+[Customize the included PNG artwork](docs/playtest.md#replace-png-artwork)
 
 ## What is it?
 

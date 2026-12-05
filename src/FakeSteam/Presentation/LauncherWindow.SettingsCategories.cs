@@ -37,6 +37,35 @@ public partial class LauncherWindow
 
     private void FullscreenClicked(object sender, RoutedEventArgs e) => SetFullscreen(FullscreenCheck.IsChecked == true);
 
+    private void HomeButtonListenerClicked(object sender, RoutedEventArgs e) =>
+        SetHomeButtonListener(HomeButtonListenerCheck.IsChecked == true);
+
+    private void ReadHomeButtonListener()
+    {
+        try { HomeButtonListenerCheck.IsChecked = GuideLauncher.IsEnabled; }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Security.SecurityException)
+        {
+            HomeButtonListenerCheck.IsEnabled = false;
+            log.Write($"Could not read Home-button listener preference: {ex.Message}");
+        }
+    }
+
+    private void SetHomeButtonListener(bool enabled)
+    {
+        if (!HomeButtonListenerCheck.IsEnabled) return;
+        try
+        {
+            GuideLauncher.SetEnabled(enabled);
+            HomeButtonListenerCheck.IsChecked = enabled;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.ComponentModel.Win32Exception or System.Security.SecurityException)
+        {
+            ReadHomeButtonListener();
+            log.Write($"Could not change Home-button listener: {ex.Message}");
+            Status.Text = "The Home-button listener setting could not be changed.";
+        }
+    }
+
     private void SetFullscreen(bool enabled)
     {
         if (fullscreen == enabled) return;
@@ -66,6 +95,7 @@ public partial class LauncherWindow
 
     private void SetupSettingsCategories()
     {
+        ReadHomeButtonListener();
         settingsGroups =
         [
             new("Appearance", [(SettingsRow.Theme, ThemeSettingsRow), (SettingsRow.StandardAngles, StandardAnglesRow),
@@ -75,6 +105,8 @@ public partial class LauncherWindow
                 (SettingsRow.BladesOpaqueSides, BladesOpaqueSidesRow), (SettingsRow.BladesWhiteText, BladesWhiteTextRow),
                 (SettingsRow.BladesOpacity, BladesOpacityRow), (SettingsRow.AdventureHD2D, AdventureHD2DRow),
                 (SettingsRow.AdventurePixelDetail, AdventurePixelDetailRow), (SettingsRow.CoverOverlays, CoverOverlaysRow),
+                (SettingsRow.CartridgeMedia, CartridgeMediaRow),
+                (SettingsRow.PcCoverOverlays, PcCoverOverlaysRow), (SettingsRow.SpineWidth, SpineWidthRow),
                 (SettingsRow.DiscStrength, DiscStrengthRow), (SettingsRow.CartridgeStrength, CartridgeStrengthRow),
                 (SettingsRow.CartridgeTilt, CartridgeTiltRow)]),
             new("Wallpaper & trailers", [(SettingsRow.StaticWallpaper, StaticWallpaperRow), (SettingsRow.Wallpaper, WallpaperSettingsRow),
@@ -88,8 +120,10 @@ public partial class LauncherWindow
                 (SettingsRow.ShortcutFolder, ShortcutFolderRow), (SettingsRow.ScanShortcuts, ScanShortcutsRow), (SettingsRow.AddShortcut, AddShortcutRow),
                 (SettingsRow.EpicGames, EpicGamesRow)]),
             new("Recomp Launcher", [(SettingsRow.RecompGames, RecompGamesRow)]),
-            new("Console collections", [(SettingsRow.NoSteamLogos, NoSteamLogosRow), (SettingsRow.ConsoleNames, ConsoleNamesRow)]),
-            new("System", [(SettingsRow.FirstRunSetup, FirstRunSetupRow), (SettingsRow.ControllerSetup, ControllerSetupRow), (SettingsRow.Fullscreen, FullscreenRow), (SettingsRow.UpdateRecovery, UpdateRecoveryRow)])
+            new("Console collections", [(SettingsRow.MergePcCollections, MergePcCollectionsRow), (SettingsRow.NoSteamLogos, NoSteamLogosRow), (SettingsRow.ConsoleNames, ConsoleNamesRow)]),
+            new("System", [(SettingsRow.FirstRunSetup, FirstRunSetupRow), (SettingsRow.ControllerSetup, ControllerSetupRow),
+                (SettingsRow.HomeButtonListener, HomeButtonListenerRow), (SettingsRow.Fullscreen, FullscreenRow),
+                (SettingsRow.UpdateRecovery, UpdateRecoveryRow)])
         ];
         var content = new StackPanel { Margin = new Thickness(0, 0, 12, 0) };
         for (var i = 0; i < settingsGroups.Length; i++)
@@ -114,8 +148,9 @@ public partial class LauncherWindow
                     label.FontSize = Math.Max(label.FontSize, 22);
                 foreach (var toggle in SettingsDescendants(row).OfType<CheckBox>())
                 {
-                    toggle.Template = (ControlTemplate)FindResource("SettingsToggle");
                     toggle.HorizontalAlignment = HorizontalAlignment.Stretch;
+                    toggle.FontSize = 22;
+                    toggle.MinHeight = 44;
                 }
                 content.Children.Add(row);
             }
@@ -216,6 +251,13 @@ public partial class LauncherWindow
     private void UpdateSettingsCategories()
     {
         if (settingsGroups.Length == 0) return;
+        if (!settingsOpen)
+        {
+            UpdateRecompBrowser(false);
+            CloseConsoleNameEditor();
+            SettingsError.Text = "";
+            return;
+        }
         if (!settingsRailFocused)
         {
             var selectedGroup = Array.FindIndex(settingsGroups, group => group.Rows.Any(item => item.Row == settingsRow));
@@ -233,15 +275,16 @@ public partial class LauncherWindow
             button.FontWeight = active ? FontWeights.SemiBold : FontWeights.Normal;
             foreach (var (key, control) in settingsGroups[i].Rows)
             {
-                control.Visibility = i == settingsCategory && SettingsAvailable(key) ? Visibility.Visible : Visibility.Collapsed;
-                control.BorderBrush = Brushes.Transparent;
+                var visible = i == settingsCategory && SettingsAvailable(key);
+                control.Visibility = visible ? Visibility.Visible : Visibility.Collapsed;
+                control.BorderBrush = visible && !settingsRailFocused && settingsRow == key ? Brushes.White : Brushes.Transparent;
             }
         }
-        var recompVisible = settingsOpen && RecompGamesRow.Visibility == Visibility.Visible;
+        var recompVisible = RecompGamesRow.Visibility == Visibility.Visible;
         SettingsScroll.Visibility = recompVisible ? Visibility.Collapsed : Visibility.Visible;
         UpdateRecompBrowser(recompVisible);
         UpdateConsoleNames();
-        if (!settingsOpen || consoleNameEditor is null) SettingsError.Text = "";
+        if (consoleNameEditor is null) SettingsError.Text = "";
     }
 
     private void UpdateSettingsFocus()
@@ -261,12 +304,12 @@ public partial class LauncherWindow
             settingsGroups[settingsCategory].Rows.FirstOrDefault(item => item.Row == settingsRow).Control is { } row)
         {
             var controls = SettingsDescendants(row).OfType<Control>().ToArray();
-            target = controls.FirstOrDefault(control => control is CheckBox or ComboBox or Slider)
+            target = controls.FirstOrDefault(control => control is CheckBox or ComboBox or Slider or TextBox)
                 ?? controls.OfType<Button>().FirstOrDefault();
             if (target is CheckBox toggle)
             {
                 toggle.ApplyTemplate();
-                target = toggle.Template.FindName("StateBadge", toggle) as FrameworkElement ?? toggle;
+                target = toggle.Template.FindName("SwitchState", toggle) as FrameworkElement ?? toggle;
             }
             else if (target is Button && settingsRow is SettingsRow.RecentCount or SettingsRow.TrailerDelay or SettingsRow.ScreenshotInterval)
                 target = target.Parent as StackPanel ?? target;

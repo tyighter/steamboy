@@ -8,7 +8,7 @@ internal sealed class CollectionRoles
     internal CollectionRoles(Settings settings){path=Path.Combine(settings.BaseDirectory,"collection-roles.json");try{roles=File.Exists(path)?JsonSerializer.Deserialize<Dictionary<string,CollectionRole>>(File.ReadAllText(path))??[]:[];}catch(Exception ex)when(ex is IOException or JsonException or UnauthorizedAccessException){roles=[];}}
     internal CollectionRole Get(SteamCollection collection)=>roles.GetValueOrDefault(collection.Id)??new("automatic");
     internal bool IsConsole(SteamCollection collection) =>
-        collection.IsInstalledSteam || Platform(collection) is { } platform &&
+        collection.IsInstalledSteam || collection.Id == SteamCollection.PcGamesId || Platform(collection) is { } platform &&
         ConsoleCollections.IsConsole(platform);
     internal string? Platform(SteamCollection collection)=>Get(collection) switch
     {
