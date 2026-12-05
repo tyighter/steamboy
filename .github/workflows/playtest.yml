@@ -32,6 +32,7 @@ jobs:
     permissions:
       contents: write
     steps:
+      - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with:
           name: SteamBoy-Windows-playtest
@@ -39,6 +40,14 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "$GITHUB_REF_NAME" SteamBoy-*-win-x64.zip \
-            --repo "$GITHUB_REPOSITORY" --verify-tag --title "SteamBoy ${GITHUB_REF_NAME#v}" \
-            --notes "Windows x64 playtest. See the README for features and installation."
+          version="${GITHUB_REF_NAME#v}"
+          awk -v heading="## $version" '
+            { sub(/\r$/, "") }
+            $0 == heading { found=1; next }
+            found && /^## / { exit }
+            found { print }
+          ' CHANGELOG.md > "$RUNNER_TEMP/steamboy-release-notes.md"
+          test -s "$RUNNER_TEMP/steamboy-release-notes.md"
+          gh release create "$GITHUB_REF_NAME" "SteamBoy-$version-win-x64.zip" \
+            --repo "$GITHUB_REPOSITORY" --verify-tag --title "SteamBoy $version" \
+            --notes-file "$RUNNER_TEMP/steamboy-release-notes.md"
