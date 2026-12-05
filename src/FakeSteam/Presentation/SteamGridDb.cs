@@ -13,6 +13,7 @@ internal sealed class SteamGridDb(string key, HttpClient? transport = null)
     internal const string KeyPage = "https://www.steamgriddb.com/profile/preferences/api";
     internal const int PageSize = 8;
     internal const int MaxImageBytes = 32 * 1024 * 1024;
+    private const int MaxWebPBytes = 64 * 1024 * 1024;
     private const string Api = "https://www.steamgriddb.com/api/v2/";
     private static readonly HttpClient Http = new(new HttpClientHandler { AllowAutoRedirect = false });
     private static readonly SemaphoreSlim ThumbnailSlots = new(4);
@@ -106,7 +107,8 @@ internal sealed class SteamGridDb(string key, HttpClient? transport = null)
 
     internal async Task<Artwork> DownloadCover(Cover cover, SteamArtworkSlot slot, CancellationToken token)
     {
-        var bytes = await Download(cover.Url, MaxImageBytes, token).ConfigureAwait(false);
+        var limit = cover.MayAnimate ? MaxWebPBytes : MaxImageBytes;
+        var bytes = await Download(cover.Url, limit, token, timeoutSeconds: cover.MayAnimate ? 45 : 20).ConfigureAwait(false);
         return await Task.Run(() =>
         {
             using var stream = new MemoryStream(bytes);
@@ -119,6 +121,8 @@ internal sealed class SteamGridDb(string key, HttpClient? transport = null)
                     throw new IOException("The downloaded image does not fit this artwork slot.");
                 return new Artwork(bytes, "webp", preview);
             }
+            if (bytes.Length > MaxImageBytes)
+                throw new IOException(DownloadLimitMessage(MaxImageBytes));
             var decoder = BitmapDecoder.Create(stream, BitmapCreateOptions.DelayCreation, BitmapCacheOption.None);
             var frame = decoder.Frames[0];
             var format = decoder switch
@@ -173,10 +177,11 @@ internal sealed class SteamGridDb(string key, HttpClient? transport = null)
         uri.Scheme == Uri.UriSchemeHttps && uri.IsDefaultPort && uri.UserInfo.Length == 0 &&
         uri.Host.EndsWith(".steamgriddb.com", StringComparison.OrdinalIgnoreCase);
 
-    private async Task<byte[]> Download(string? url, int limit, CancellationToken token)
+    private async Task<byte[]> Download(string? url, int limit, CancellationToken token, int timeoutSeconds = 20)
     {
         if (!IsImageUrl(url)) throw new IOException("SteamGridDB did not provide a valid image address.");
-        return await Read(url!, null, limit, token).ConfigureAwait(false) ?? throw new IOException("This SteamGridDB image is no longer available.");
+        return await Read(url!, null, limit, token, timeoutSeconds).ConfigureAwait(false)
+            ?? throw new IOException("This SteamGridDB image is no longer available.");
     }
 
     private async Task<byte[]?> Read(string url, string? key, int limit, CancellationToken cancellation, int timeoutSeconds = 20)
@@ -198,18 +203,21 @@ internal sealed class SteamGridDb(string key, HttpClient? transport = null)
         if (response.StatusCode == HttpStatusCode.TooManyRequests)
             throw new IOException("SteamGridDB is receiving too many requests. Try again shortly.");
         response.EnsureSuccessStatusCode();
-        if (response.Content.Headers.ContentLength > limit) throw new IOException("The SteamGridDB download is too large.");
-        using var output = new MemoryStream();
+        if (response.Content.Headers.ContentLength > limit) throw new IOException(DownloadLimitMessage(limit));
+        using var output = new MemoryStream((int)(response.Content.Headers.ContentLength ?? 0));
         using var input = await response.Content.ReadAsStreamAsync(token).ConfigureAwait(false);
         var buffer = new byte[32 * 1024];
         int read;
         while ((read = await input.ReadAsync(buffer, token).ConfigureAwait(false)) != 0)
         {
-            if (output.Length + read > limit) throw new IOException("The SteamGridDB download is too large.");
+            if (output.Length + read > limit) throw new IOException(DownloadLimitMessage(limit));
             output.Write(buffer, 0, read);
         }
         return output.ToArray();
     }
+
+    private static string DownloadLimitMessage(int limit) =>
+        $"This SteamGridDB download exceeds the {limit / (1024 * 1024)} MB limit. Choose a smaller image.";
 
     internal static string? ReadKey(Settings settings)
     {

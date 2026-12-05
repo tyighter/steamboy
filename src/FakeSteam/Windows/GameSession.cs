@@ -152,7 +152,8 @@ public sealed class GameSession(Settings settings, LauncherLog log)
 
         CancellationToken cancellation, Action<IntPtr>? windowReady = null, string? steamRoot = null,
 
-        Action<IntPtr>? windowChanged = null,bool attachExisting=false,IntPtr attachedWindow=default)
+        Action<IntPtr>? windowChanged = null,bool attachExisting=false,IntPtr attachedWindow=default,
+        Action<IntPtr>? loadingWindow = null)
 
     {
 
@@ -175,6 +176,7 @@ public sealed class GameSession(Settings settings, LauncherLog log)
 
 
         bool preferHostedGame;lock(stateLock)preferHostedGame=hostedGames.Contains(game.Key);
+        var lastLoadingWindow = IntPtr.Zero;
 
         var timer = Stopwatch.StartNew();
 
@@ -355,11 +357,18 @@ public sealed class GameSession(Settings settings, LauncherLog log)
             if (steamProcesses is not null && targets.Any(target => !target.Directory))
             {
                 var engines = ids.Where(id => !IsLaunchExecutable(id,targets)).ToHashSet();
-                var hosted = Desktop.GameWindow(engines);
+                var hosted = Desktop.GameWindow(engines, ReportLoadingWindow);
                 if (hosted != IntPtr.Zero) {preferHostedGame = true;lock(stateLock)hostedGames.Add(game.Key);}
                 if (preferHostedGame) return hosted;
             }
-            return Desktop.GameWindow(ids);
+            return Desktop.GameWindow(ids, ReportLoadingWindow);
+        }
+
+        void ReportLoadingWindow(IntPtr window)
+        {
+            if (Phase != SessionPhase.WaitingForWindow || window == lastLoadingWindow) return;
+            lastLoadingWindow = window;
+            loadingWindow?.Invoke(window);
         }
 
         async Task<SessionOutcome> FollowWindow(IntPtr window, Action<IntPtr> handoff, Func<HashSet<int>> replacements)

@@ -16,6 +16,9 @@ public partial class LauncherWindow
     {
         if (!CanYieldToOtherApp()) return;
 
+        if (Environment.TickCount64 <= returnFocusUntil && !Desktop.AltDown() && Desktop.SteamHasFocus())
+            return;
+
         returnFocusUntil = 0;
         if (!fullscreen) return;
 

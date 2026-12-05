@@ -2039,7 +2039,16 @@ public partial class LauncherWindow : Window
 
             }), message => Dispatcher.BeginInvoke(() => DetailStatus.Text = Status.Text = message), launchCancellation.Token,
 
-                Handoff, library.Root, Handoff,attachExisting:dispatched,attachedWindow:attached));
+                Handoff, library.Root, Handoff,attachExisting:dispatched,attachedWindow:attached,
+                loadingWindow: window => Dispatcher.Invoke(() =>
+                {
+                    if (launchCancellation.IsCancellationRequested || activeGameWindow != IntPtr.Zero) return;
+                    Topmost = false;
+                    Desktop.MinimizeBigPicture();
+                    Desktop.PlaceBehindGame(this, window);
+                    LaunchMessage.Text = DetailStatus.Text = Status.Text = "Loading shaders…";
+                    log.Write($"{game.Key}: waiting for the playable window while shaders load.");
+                })));
 
             if(outcome.Result!=SessionResult.StartupTimedOut)break;
 

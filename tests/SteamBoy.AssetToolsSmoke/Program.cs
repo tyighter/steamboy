@@ -1544,6 +1544,50 @@ class Check
      var poster = Download(SteamArtworkSlot.Poster, portrait, 12, 16);
      var hero = Download(SteamArtworkSlot.Hero, landscape, 16, 12);
      Download(SteamArtworkSlot.Wide, landscape, 16, 12);
+     var largePoster = new byte[(33 * 1024 * 1024) + portrait.Length + 8];
+     portrait.CopyTo(largePoster, 0);
+     System.Buffers.Binary.BinaryPrimitives.WriteInt32LittleEndian(largePoster.AsSpan(4), largePoster.Length - 8);
+     "JUNK"u8.CopyTo(largePoster.AsSpan(portrait.Length));
+     System.Buffers.Binary.BinaryPrimitives.WriteInt32LittleEndian(largePoster.AsSpan(portrait.Length + 4), 33 * 1024 * 1024);
+     var largePreview = Download(SteamArtworkSlot.Poster, largePoster, 12, 16);
+     Require((bool)Call(animated, "HasAnimation", null, largePreview)!,
+         "SteamGridDB WebP files over 32 MB retain animation");
+     transport.Fetch = _ =>
+     {
+         var content = new ByteArrayContent(portrait);
+         content.Headers.ContentLength = (64 * 1024 * 1024) + 1;
+         return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = content });
+     };
+     var oversized = Activator.CreateInstance(T("Presentation.SteamGridDb+Cover"), url, null, 12, 16, null)!;
+     try
+     {
+         ((Task)Call(api, "DownloadCover", connection, oversized, SteamArtworkSlot.Poster, CancellationToken.None)!).GetAwaiter().GetResult();
+         throw new InvalidOperationException("An oversized SteamGridDB download was accepted.");
+     }
+     catch (IOException ex) when (ex.Message.Contains("64 MB", StringComparison.Ordinal))
+     {
+         Require(true, "Downloads above 64 MB report the WebP limit");
+     }
+     var posters = T("Presentation.SteamPosters");
+     var root = (string)Call(posters, "LocalRoot", null, settings)!;
+     const string account = "43";
+     var pickedStem = (string)Call(posters, "PickedStem", null, root, account, game, SteamArtworkSlot.Poster)!;
+     var oldCover = pickedStem + ".webp";
+     Directory.CreateDirectory(Path.GetDirectoryName(oldCover)!);
+     File.WriteAllBytes(oldCover, portrait);
+     var directory = Path.Combine(root, "acquired");
+     Directory.CreateDirectory(directory);
+     var newCover = Path.Combine(directory, new string('B', 64) + ".webp");
+     File.WriteAllBytes(newCover, portrait);
+     using (File.Open(oldCover, FileMode.Open, FileAccess.Read, FileShare.Read))
+     {
+         var save = (Task)Call(typeof(LauncherWindow), "RememberPickedArtwork", null,
+             root, account, game, SteamArtworkSlot.Poster, newCover, CancellationToken.None)!;
+         save.GetAwaiter().GetResult();
+         var picked = (string)Call(posters, "FindPickedForAccount", null, root, account, game, SteamArtworkSlot.Poster)!;
+         Require(picked == newCover && (bool)Call(animated, "IsAnimatedFile", null, picked)!,
+             "An animated cover can be replaced and reopened while the old file is locked by a reader");
+     }
      var path = Path.Combine(settings.BaseDirectory, "steam-renamed-animation.png");
      File.WriteAllBytes(path, landscape);
      var wide = ThemeAssets.Image(path, 16)!;

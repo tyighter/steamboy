@@ -139,8 +139,8 @@ public partial class LauncherWindow
         if (live is null) return false;
         if (string.Equals(source, live, StringComparison.OrdinalIgnoreCase)) return true;
         if (new FileInfo(source).Length != new FileInfo(live).Length) return false;
-        using var saved = File.OpenRead(source);
-        using var current = File.OpenRead(live);
+        using var saved = File.Open(source, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+        using var current = File.Open(live, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
         return SHA256.HashData(saved).AsSpan().SequenceEqual(SHA256.HashData(current));
     }
 }

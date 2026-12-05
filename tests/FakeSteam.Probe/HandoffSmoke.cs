@@ -2,6 +2,7 @@
 using System.IO;
 using System.Globalization;
 using System.Reflection;
+using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Threading;
 using FakeSteam;
@@ -77,6 +78,22 @@ internal static class HandoffSmoke
                 _=>{},root,_=>changes++);
             Require(changes>0,"Followed replacement window after a gap longer than 900 ms");
             Require(result.Result==SessionResult.Exited,"Completed replacement-window session");
+
+            using var shaderLoader = Start("shader");
+            var shaderHandoffs = new List<string>();
+            var gameWindows = desktop.GetMethod("GameWindows", BindingFlags.Static | BindingFlags.Public)!;
+            void RecordShaderHandoff(IntPtr window)
+            {
+                var windows = (IReadOnlyList<(IntPtr Handle, string Title)>)gameWindows.Invoke(null, null)!;
+                shaderHandoffs.Add(windows.SingleOrDefault(item => item.Handle == window).Title ?? "(unlisted window)");
+            }
+            var shaderNotices = 0;
+            var shaderResult = await new GameSession(settings, log).RunAsync(game, () => Track(shaderLoader.Id),
+                _ => { }, cancellation.Token, RecordShaderHandoff, root, RecordShaderHandoff, loadingWindow: _ => shaderNotices++);
+            Require(shaderNotices == 1 && shaderHandoffs.SequenceEqual(["Recompiled game fixture"]),
+                "Shader progress windows are skipped before and after the playable Recompiled window");
+            Require(shaderResult.Result == SessionResult.Exited, "Closing the playable Recompiled window returns to SteamBoy");
+
             using var manual=Start("game");var ready=Stopwatch.StartNew();while(ready.Elapsed<TimeSpan.FromSeconds(3)){manual.Refresh();if(manual.MainWindowHandle!=IntPtr.Zero)break;await Task.Delay(50);}
             Require(manual.MainWindowHandle!=IntPtr.Zero,"Manual recovery candidate is ready");var attachedPid=0;var attachedSession=new GameSession(settings,log);
             var attachedResult=await attachedSession.RunAsync(game,()=>{},_=>{},cancellation.Token,window=>attachedPid=(int)pid.Invoke(null,[window])!,root,attachExisting:true,attachedWindow:manual.MainWindowHandle);
@@ -120,6 +137,11 @@ internal static class HandoffSmoke
     {
         var thread=new Thread(()=> {
             var app=new Application {ShutdownMode=ShutdownMode.OnExplicitShutdown};
+            if (mode == "shader")
+            {
+                ShowShaderLoader(app);
+                return;
+            }
             var first=new Window {Width=700,Height=450,Title="SteamBoy handoff fixture",ShowActivated=false};
             first.Loaded+=async (_,_)=> {
                 if(mode=="replacement")
@@ -134,4 +156,56 @@ internal static class HandoffSmoke
         });
         thread.SetApartmentState(ApartmentState.STA);thread.Start();thread.Join();
     }
+
+    private static void ShowShaderLoader(Application app)
+    {
+        var windowClass = new NativeWindowClass
+        {
+            Name = "TotKRecompLoading",
+            Instance = GetModuleHandle(null),
+            Procedure = DefWindowProc
+        };
+        if (RegisterClass(ref windowClass) == 0) throw new InvalidOperationException("Could not register the shader fixture.");
+        var loading = CreateWindowEx(0, windowClass.Name, "TotK Recomp", 0x10cf0000,
+            50, 50, 700, 450, IntPtr.Zero, IntPtr.Zero, windowClass.Instance, IntPtr.Zero);
+        if (loading == IntPtr.Zero) throw new InvalidOperationException("Could not open the shader fixture.");
+        _ = app.Dispatcher.InvokeAsync(async () =>
+        {
+            await Task.Delay(1500);
+            var game = new Window { Width = 850, Height = 550, Title = "Recompiled game fixture", ShowActivated = false };
+            game.Show();
+            await Task.Delay(1700);
+            game.Close();
+            await Task.Delay(1250);
+            DestroyWindow(loading);
+            app.Shutdown();
+        });
+        app.Run();
+        GC.KeepAlive(windowClass.Procedure);
+    }
+
+    private delegate IntPtr WindowProcedure(IntPtr handle, uint message, IntPtr wParam, IntPtr lParam);
+
+    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+    private struct NativeWindowClass
+    {
+        public uint Style;
+        public WindowProcedure Procedure;
+        public int ClassExtra, WindowExtra;
+        public IntPtr Instance, Icon, Cursor, Background;
+        public string? MenuName;
+        public string Name;
+    }
+
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode)]
+    private static extern IntPtr GetModuleHandle(string? name);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    private static extern ushort RegisterClass(ref NativeWindowClass windowClass);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    private static extern IntPtr CreateWindowEx(uint extendedStyle, string className, string title, uint style,
+        int x, int y, int width, int height, IntPtr parent, IntPtr menu, IntPtr instance, IntPtr parameter);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    private static extern IntPtr DefWindowProc(IntPtr handle, uint message, IntPtr wParam, IntPtr lParam);
+    [DllImport("user32.dll")]
+    private static extern bool DestroyWindow(IntPtr handle);
 }

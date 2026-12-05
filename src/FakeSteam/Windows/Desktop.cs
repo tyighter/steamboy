@@ -43,11 +43,16 @@ internal static class Desktop
 
     public static bool ActivateGame(Window launcher,IntPtr game)
     {
+        PlaceBehindGame(launcher, game);
+        return Activate(game);
+    }
+
+    internal static void PlaceBehindGame(Window launcher, IntPtr game)
+    {
         var handle=new WindowInteropHelper(launcher).Handle;
         const uint placement=0x0001|0x0002|SwpNoActivate; // keep bounds and keyboard focus
         SetWindowPos(handle,new IntPtr(-2),0,0,0,0,placement); // HWND_NOTOPMOST
         SetWindowPos(handle,game,0,0,0,0,placement);
-        return Activate(game);
     }
 
     public static bool Activate(IntPtr handle)
@@ -159,7 +164,7 @@ internal static class Desktop
 
     public static IReadOnlyList<(IntPtr Handle,string Title)> GameWindows(){
         var windows=new List<(IntPtr,string)>();var title=new StringBuilder(512);
-        EnumWindows((handle,_)=>{var id=WindowProcessId(handle);if(id==Environment.ProcessId||!IsReadyWindow(handle,true)||IsSteamWindow(handle)||IsLaunchHelper(id))return true;
+        EnumWindows((handle,_)=>{var id=WindowProcessId(handle);if(id==Environment.ProcessId||!IsPlayableWindow(handle,true)||IsSteamWindow(handle)||IsLaunchHelper(id))return true;
             if(GetWindowText(handle,title,title.Capacity)>0)windows.Add((handle,title.ToString()));return true;},IntPtr.Zero);return windows;
     }
     public static int WindowProcessId(IntPtr window)
@@ -173,19 +178,19 @@ internal static class Desktop
     public static bool GameWindowOpen(IntPtr window, int owner) =>
         owner != 0 && IsWindowVisible(window) && WindowProcessId(window) == owner;
 
-    public static IntPtr GameWindow(HashSet<int> processIds)
+    public static IntPtr GameWindow(HashSet<int> processIds, Action<IntPtr>? loadingWindow = null)
     {
         if (processIds.Count == 0) return IntPtr.Zero;
         var foreground = GetForegroundWindow();
         GetWindowThreadProcessId(foreground, out var foregroundPid);
-        if (processIds.Contains((int)foregroundPid) && IsReadyWindow(foreground,true) && !IsLaunchHelper((int)foregroundPid)) return foreground;
+        if (processIds.Contains((int)foregroundPid) && IsPlayableWindow(foreground, true, loadingWindow) && !IsLaunchHelper((int)foregroundPid)) return foreground;
 
         var bestWindow = IntPtr.Zero;
         long bestArea = 0;
         EnumWindows((handle, _) =>
         {
             GetWindowThreadProcessId(handle, out var pid);
-            if (!processIds.Contains((int)pid) || !IsReadyWindow(handle,true) || IsLaunchHelper((int)pid) || !GetClientRect(handle, out var rect))
+            if (!processIds.Contains((int)pid) || !IsPlayableWindow(handle, true, loadingWindow) || IsLaunchHelper((int)pid) || !GetClientRect(handle, out var rect))
                 return true;
             var area = (long)rect.Right * rect.Bottom;
             if (area > bestArea) (bestWindow, bestArea) = (handle, area);
@@ -210,7 +215,7 @@ internal static class Desktop
 
         bool IsCandidate(IntPtr window)
         {
-            if (!IsReadyWindow(window)) return false;
+            if (!IsPlayableWindow(window)) return false;
             var pid = WindowProcessId(window);
             if (pid == 0 || pid == Environment.ProcessId || IsLaunchHelper(pid)) return false;
             try
@@ -234,6 +239,17 @@ internal static class Desktop
     private static bool IsLaunchHelperName(string name) => name.ToLowerInvariant() is
         "cmd" or "powershell" or "pwsh" or "conhost" or "openconsole" or "windowsterminal" or
         "steam" or "steamwebhelper" or "gameoverlayui" or "gameoverlayui64" or "explorer" or "werfault";
+
+    private static bool IsPlayableWindow(IntPtr window, bool allowMinimized = false, Action<IntPtr>? loadingWindow = null)
+    {
+        if (!IsReadyWindow(window, allowMinimized)) return false;
+        var windowClass = new StringBuilder(128);
+        GetClassName(window, windowClass, windowClass.Capacity);
+        // TOTK uses the same process and a similar title for its shader loader and game.
+        if (!windowClass.ToString().Equals("TotKRecompLoading", StringComparison.OrdinalIgnoreCase)) return true;
+        loadingWindow?.Invoke(window);
+        return false;
+    }
 
     private static bool IsReadyWindow(IntPtr window,bool allowMinimized=false) =>
         window != IntPtr.Zero && IsWindowVisible(window) && (allowMinimized || !IsIconic(window)) &&
@@ -268,6 +284,9 @@ internal static class Desktop
 
     [DllImport("user32.dll", CharSet = CharSet.Unicode)]
     private static extern int GetWindowText(IntPtr window, StringBuilder text, int maxCount);
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    private static extern int GetClassName(IntPtr window, StringBuilder className, int maxCount);
 
     [DllImport("user32.dll")]
     private static extern IntPtr GetForegroundWindow();

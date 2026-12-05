@@ -77,6 +77,8 @@ internal sealed class SteamPosters
     internal static string? FindPickedForAccount(string root, string account, Game game, SteamArtworkSlot slot)
     {
         var stem = PickedStem(root, account, game, slot);
+        if (ReadArtworkReference(root, stem + ".json") is { } selected && FitsSlot(slot, selected))
+            return selected;
         return new[] { stem + ".png", stem + ".jpg", stem + ".webp" }.Where(File.Exists)
             .OrderByDescending(File.GetLastWriteTimeUtc).FirstOrDefault(path => FitsSlot(slot, path));
     }
@@ -96,12 +98,18 @@ internal sealed class SteamPosters
 
     internal static string? FindCachedMatch(string root, string account, Game game, uint match, SteamArtworkSlot slot)
     {
-        var reference = MatchReference(root, account, game, match, slot);
+        return ReadArtworkReference(root, MatchReference(root, account, game, match, slot));
+    }
+
+    private static string? ReadArtworkReference(string root, string reference)
+    {
         if (!File.Exists(reference)) return null;
         try
         {
-            var name = JsonSerializer.Deserialize<string>(File.ReadAllText(reference));
-            if (name is not { Length: 68 } || !name.EndsWith(".png", StringComparison.Ordinal) ||
+            using var stream = File.Open(reference, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+            var name = JsonSerializer.Deserialize<string>(stream);
+            if (name is not { Length: 68 or 69 } || Path.GetExtension(name) is not (".png" or ".jpg" or ".webp") ||
+                name[64] != '.' ||
                 !name[..64].All(char.IsAsciiHexDigit)) return null;
             var path = Path.Combine(root, "acquired", name);
             return File.Exists(path) ? path : null;
