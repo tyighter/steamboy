@@ -10,16 +10,21 @@ using FakeSteam.Presentation;
 class Check {
  const BindingFlags Flags=BindingFlags.Instance|BindingFlags.NonPublic;
  static Assembly assembly=typeof(Settings).Assembly;
- [STAThread]static void Main(){
+ [STAThread]static void Main(string[] args){
   try{
    var app=new Application();var root=Path.GetFullPath(".build/wallpaper-options-test");Directory.CreateDirectory(root);
+   if(args is ["--capture",var executable,var project]){CheckLiveCapture(executable,project);return;}
    var folder=Path.Combine(root,"steamapps/workshop/content/431960/1234");Directory.CreateDirectory(folder);
    File.WriteAllText(Path.Combine(folder,"project.json"),"""{"title":"Controller options test","type":"scene","general":{"properties":{"accent":{"type":"color","text":"Accent color","value":"1 0 0"},"clock":{"type":"bool","text":"Clock","value":true},"speed":{"type":"slider","text":"Speed","value":5,"min":0,"max":10,"step":0.5},"look":{"type":"combo","text":"Appearance","value":1,"options":[{"label":"Night","value":1},{"label":"Day","value":2}]}}}}""");
    var log=new LauncherLog(Path.Combine(root,"test.log"));var libraryType=assembly.GetType("FakeSteam.Presentation.WallpaperEngineLibrary")!;
+   CheckDuplicateDiscovery(root,log,libraryType);
    var library=libraryType.GetMethod("Read")!.Invoke(null,new object[]{new[]{root},log})!;
    var pad=Activator.CreateInstance(assembly.GetType("FakeSteam.Windows.Gamepad")!,true)!;
    var settings=Settings.Load(Path.Combine(root,"launcher.json")) with{Input="keyboard"};
    var window=(Window)Activator.CreateInstance(typeof(WallpaperEnginePicker),Flags,null,new object[]{library,settings,log,pad},null)!;
+   Require(Equals(((Button)Field(window,"ImportButton")!).Content,"Use live scene")&&
+      ((FrameworkElement)Field(window,"DurationRow")!).Visibility==Visibility.Collapsed,
+      "Scenes offer live playback without a recording length");
    window.Width=1280;window.Height=900;window.Measure(new Size(1280,900));window.Arrange(new Rect(0,0,1280,900));window.UpdateLayout();
    Invoke(window,"ShowWallpaperOptions");
    var values=(Dictionary<string,object>)Invoke(window,"WallpaperPropertyValues")!;
@@ -72,6 +77,85 @@ class Check {
    restored["schemecolor"]="0 1 0";var different=(string)prepare.Invoke(null,new object[]{Path.Combine(folder,"project.json"),Path.Combine(root,"prepared"),restored,CancellationToken.None})!;Require(different!=prepared,"Different colors cannot reuse renderer preset cache");
    window.Close();Console.WriteLine("PASS Wallpaper options");
   }catch(Exception e){Console.Error.WriteLine(e);Environment.ExitCode=1;}
+ }
+
+ static void CheckDuplicateDiscovery(string root,LauncherLog log,Type libraryType)
+ {
+    var first=Path.Combine(root,"duplicates-first");
+    var second=Path.Combine(root,"duplicates-second");
+    const string same="""{"title":"Neon Sunset","type":"scene","file":"scene.json","description":"An animated sunset."}""";
+    Write(first,"steamapps/workshop/content/431960/100",same);
+    Write(second,"steamapps/workshop/content/431960/100",same);
+    Write(second,"steamapps/common/wallpaper_engine/projects/backup/100",same);
+    Write(second,"steamapps/common/wallpaper_engine/projects/myprojects/export",
+       """{"title":"Exported project","type":"scene","workshopid":"100"}""");
+    Write(second,"steamapps/common/wallpaper_engine/projects/defaultprojects/neon_sunset",
+       """{"title":"Neon Sunset","type":"scene","file":"scene.json","description":"An animated sunset.\n\nBuilt-in edition."}""");
+    Write(second,"steamapps/common/wallpaper_engine/projects/templates/ignore",same);
+    Write(second,"steamapps/common/wallpaper_engine/projects/myprojects/unrelated",
+       """{"title":"Neon Sunset","type":"scene","file":"scene.json","description":"An unrelated project."}""");
+    var result=libraryType.GetMethod("Read")!.Invoke(null,new object[]{new[]{first,second,first},log})!;
+    var entries=((System.Collections.IEnumerable)libraryType.GetProperty("Wallpapers")!.GetValue(result)!).Cast<object>().ToArray();
+    var projects=entries.Select(item=>(string)item.GetType().GetProperty("Project")!.GetValue(item)!).ToArray();
+    Require(projects.Length==2&&projects.Any(path=>path.StartsWith(first))&&projects.Any(path=>path.Contains("unrelated")),
+       "Workshop copies, backups and bundled editions collapse while unrelated same-title projects remain");
+
+    static void Write(string library,string directory,string json)
+    {
+       var path=Path.Combine(library,directory);
+       Directory.CreateDirectory(path);
+       File.WriteAllText(Path.Combine(path,"project.json"),json);
+    }
+ }
+
+ static void CheckLiveCapture(string executable,string project)
+ {
+    var window=new Window{Width=320,Height=240,WindowStyle=WindowStyle.None,ShowActivated=false,
+       ShowInTaskbar=false,WindowStartupLocation=WindowStartupLocation.Manual,Left=100,Top=100,
+       Topmost=true,Background=Brushes.Black};
+    window.Loaded+=async (_,_) =>
+    {
+       try{await CheckEngine(executable,project,window);}
+       catch(Exception exception){Console.Error.WriteLine(exception);Environment.ExitCode=1;}
+       finally{window.Close();}
+    };
+    window.ShowDialog();
+ }
+
+ static async Task CheckEngine(string executable,string project,Window launcher)
+ {
+    var import=assembly.GetType("FakeSteam.Presentation.WallpaperImport")!;
+    var desktop=assembly.GetType("FakeSteam.Windows.Desktop")!;
+    var name="SteamBoy smoke "+Guid.NewGuid().ToString("N")[..10];
+    var cmd=import.GetMethod("Command",BindingFlags.Static|BindingFlags.NonPublic)!;
+    using var timeout=new CancellationTokenSource(TimeSpan.FromSeconds(18));
+    cmd.Invoke(null,new object[]{executable,new[]{"-control","openWallpaper","-file",project,"-playInWindow",name,
+       "-width","320","-height","240","-borderless","true","-activate","false","-x","-4096"}});
+    try
+    {
+       var hwnd=await (Task<IntPtr>)import.GetMethod("FindRendererWindow",BindingFlags.Static|BindingFlags.NonPublic)!
+          .Invoke(null,new object[]{name,timeout.Token})!;
+       var bounds=desktop.GetMethod("BackgroundWindowBounds",BindingFlags.Static|BindingFlags.NonPublic)!.Invoke(null,new object[]{launcher})!;
+       desktop.GetMethod("PlaceBackgroundWindow",BindingFlags.Static|BindingFlags.NonPublic)!.Invoke(null,new[]{(object)hwnd,bounds});
+       var captureType=assembly.GetType("FakeSteam.Presentation.WallpaperWindowCapture")!;
+       using var capture=(IDisposable)Activator.CreateInstance(captureType,new object[]{hwnd})!;
+       var read=captureType.GetMethod("ReadFrame")!;
+       string? first=null;
+       await Task.Delay(1500,timeout.Token);
+       for(var i=0;i<100;i++)
+       {
+          await Task.Delay(80,timeout.Token);
+          var frame=await (Task<BitmapSource?>)read.Invoke(capture,new object[]{timeout.Token})!;
+          if(frame is null)continue;
+          var pixels=new byte[frame.PixelWidth*frame.PixelHeight*4];
+          frame.CopyPixels(pixels,frame.PixelWidth*4,0);
+          var current=Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(pixels));
+          if(first is not null&&current!=first){Console.WriteLine("PASS Wallpaper Engine scene supplies changing live frames");return;}
+          first=current;
+       }
+       throw new TimeoutException($"Wallpaper Engine did not produce changing frames (first frame: {first??"none"}).");
+    }
+    finally{cmd.Invoke(null,new object[]{executable,new[]{"-control","closeWallpaper","-location",name}});}
  }
  static object? Field(object o,string n)=>o.GetType().GetField(n,Flags)!.GetValue(o);
  static object? Invoke(object o,string n,params object[] args)=>o.GetType().GetMethod(n,Flags)!.Invoke(o,args);

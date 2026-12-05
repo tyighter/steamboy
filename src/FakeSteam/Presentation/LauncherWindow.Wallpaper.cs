@@ -17,6 +17,8 @@ public partial class LauncherWindow
         UpdateHorizonWallpaper();
         if (WallpaperPoster.Source is BitmapSource poster)
             Frame(WallpaperPoster, poster.PixelWidth, poster.PixelHeight);
+        if (WallpaperScene.Source is BitmapSource scene)
+            Frame(WallpaperScene, scene.PixelWidth, scene.PixelHeight);
         Frame(WallpaperMovie, WallpaperMovie.NaturalVideoWidth, WallpaperMovie.NaturalVideoHeight);
 
         void Frame(FrameworkElement element, int mediaWidth, int mediaHeight)
@@ -32,7 +34,7 @@ public partial class LauncherWindow
                 element.Width = mediaWidth * skyScale;
                 element.Height = mediaHeight * skyScale;
                 Canvas.SetLeft(element, (width - element.Width) * .5);
-                Canvas.SetTop(element, (height - element.Height) * .5);
+                Canvas.SetTop(element, -VerticalCropOffset(element.Height - height, wallpaperPlayback.Alignment));
                 return;
             }
             // Leave enough image below the frame to raise the artwork without exposing an empty strip.
@@ -41,7 +43,7 @@ public partial class LauncherWindow
             element.Height = mediaHeight * scale;
             var overflow = element.Height - height;
             Canvas.SetLeft(element, (width - element.Width) * .5);
-            Canvas.SetTop(element, -overflow * .5 - Math.Min(height * .16, overflow * .5));
+            Canvas.SetTop(element, -VerticalCropOffset(overflow, wallpaperPlayback.Alignment));
         }
     }
 
@@ -56,7 +58,19 @@ public partial class LauncherWindow
         try
         {
             if (File.Exists(WallpaperPreferencePath))
-                return JsonSerializer.Deserialize<string>(File.ReadAllText(WallpaperPreferencePath));
+            {
+                using var preference = JsonDocument.Parse(File.ReadAllText(WallpaperPreferencePath));
+                if (preference.RootElement.ValueKind == JsonValueKind.Object)
+                {
+                    var scene = preference.RootElement.Deserialize<LiveWallpaperSelection>();
+                    if (scene is { Project.Length: > 0, Properties: not null })
+                    {
+                        liveWallpaper = scene;
+                        return scene.Project;
+                    }
+                }
+                else return preference.RootElement.Deserialize<string>();
+            }
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)
         { log.Write($"Could not read wallpaper preference: {ex.Message}"); }
@@ -66,10 +80,17 @@ public partial class LauncherWindow
     private void RememberWallpaper(string? path)
     {
         wallpaperOverride = path;
+        if (path is null || path != liveWallpaper?.Project)
+        {
+            liveWallpaper = null;
+            StopLiveWallpaper();
+        }
         try
         {
             Directory.CreateDirectory(settings.BaseDirectory);
-            File.WriteAllText(WallpaperPreferencePath, JsonSerializer.Serialize(path));
+            var preference = liveWallpaper is { } scene ? JsonSerializer.Serialize(scene) : JsonSerializer.Serialize(path);
+            File.WriteAllText(WallpaperPreferencePath + ".pending", preference);
+            File.Move(WallpaperPreferencePath + ".pending", WallpaperPreferencePath, overwrite: true);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
@@ -82,14 +103,27 @@ public partial class LauncherWindow
     private void UpdateWallpaperField()
     {
         UpdateHorizonWallpaper();
-        WallpaperPathField.Text = pendingVideoWallpaper ?? wallpaperPlayback.VideoFolder ?? wallpaperOverride ?? theme?.Wallpaper ?? "Theme default";
+        WallpaperPathField.Text = pendingScene?.Title ?? pendingVideoWallpaper ?? wallpaperPlayback.VideoFolder ??
+            liveWallpaper?.Title ?? wallpaperOverride ?? theme?.Wallpaper ?? "Theme default";
         WallpaperPathField.ToolTip = WallpaperPathField.Text;
-        WallpaperReset.IsEnabled = wallpaperPlayback.VideoFolder is not null||wallpaperOverride is not null || pendingVideoWallpaper is not null;
+        WallpaperReset.IsEnabled = wallpaperPlayback.VideoFolder is not null || wallpaperOverride is not null ||
+            pendingVideoWallpaper is not null || pendingScene is not null;
     }
 
     private void ChangeWallpaper()
     {
         if (pendingVideoWallpaper is not null) return;
+        if (pendingScene is not null || (liveWallpaper is not null && wallpaperPlayback.VideoFolder is null))
+        {
+            if (pendingScene is null)
+            {
+                StopWallpaperVideo();
+                SetWallpaperPoster(ReadWallpaperImage(liveWallpaper?.Thumbnail) ?? ThemeAssets.Image(theme?.Poster, 1920));
+            }
+            UpdateLiveWallpaper();
+            return;
+        }
+        StopLiveWallpaper();
         var path = FolderWallpaper()??wallpaperOverride ?? theme?.Wallpaper;
         if (path is not null && File.Exists(path))
         {
@@ -113,7 +147,7 @@ public partial class LauncherWindow
         SetWallpaperPoster(ThemeAssets.Image(theme?.Poster, 1920));
     }
 
-    private static BitmapSource? ReadWallpaperImage(string path)
+    private static BitmapSource? ReadWallpaperImage(string? path)
     {
         try { return ThemeAssets.Image(path, 1920); }
         catch (FormatException) { return null; }
@@ -199,8 +233,19 @@ public partial class LauncherWindow
             if (closing.IsCancellationRequested) return;
             WallpaperStatus.Text = "";
             var picker = new WallpaperEnginePicker(installed, settings, log, pad) { Owner = this };
-            if (picker.ShowDialog() == true && picker.ResultPath is { } selected)
-                ApplyPickedWallpaper(selected);
+            if (picker.ShowDialog() == true)
+            {
+                if (picker.ResultScene is { } scene)
+                {
+                    StopLiveWallpaper(clearFrame: false);
+                    pendingVideoWallpaper = null;
+                    pendingScene = scene;
+                    WallpaperStatus.Text = "Opening live scene…";
+                    UpdateWallpaperField();
+                    UpdateLiveWallpaper();
+                }
+                else if (picker.ResultPath is { } selected) ApplyPickedWallpaper(selected);
+            }
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException)
         {
@@ -230,6 +275,11 @@ public partial class LauncherWindow
         try
         {
             var path = ResolveWallpaperFile(file);
+            if (pendingScene is not null)
+            {
+                pendingScene = null;
+                StopLiveWallpaper(clearFrame: false);
+            }
             WallpaperStatus.Text = "";
             pendingVideoWallpaper = null;
             if (IsWallpaperVideo(path))
@@ -263,6 +313,7 @@ public partial class LauncherWindow
     private void ResetWallpaper()
     {
         if(wallpaperPlayback.VideoFolder is not null)ClearWallpaperFolder();
+        pendingScene = null;
         pendingVideoWallpaper = null;
         WallpaperStatus.Text = "";
         RememberWallpaper(null);
@@ -278,7 +329,7 @@ public partial class LauncherWindow
             var root = project.RootElement;
             if (root.ValueKind != JsonValueKind.Object || !root.TryGetProperty("file", out var media) ||
                 media.ValueKind != JsonValueKind.String || media.GetString() is not { Length: > 0 } relative || !IsWallpaperVideo(relative))
-                throw new InvalidDataException("Choose an MP4 recording for a Wallpaper Engine scene.");
+                throw new InvalidDataException("Use the Wallpaper Engine picker to open a live scene.");
             path = Path.GetFullPath(relative, Path.GetDirectoryName(path)!);
         }
         if (!File.Exists(path)) throw new FileNotFoundException("The wallpaper file could not be found.");

@@ -88,6 +88,7 @@
         <Canvas x:Name="WallpaperLayer" ClipToBounds="True" IsHitTestVisible="False">
 
             <Image x:Name="WallpaperPoster" Stretch="Uniform"/>
+            <Image x:Name="WallpaperScene" Stretch="Uniform"/>
 
             <MediaElement x:Name="WallpaperMovie" Stretch="Uniform" IsMuted="True" Volume="0" Visibility="Hidden"
 
@@ -983,6 +984,14 @@
 
                                 </StackPanel>
 
+                            </Border>
+
+                            <Border x:Name="WallpaperAlignmentRow" BorderThickness="1" Padding="8,6">
+                                <DockPanel>
+                                    <Button x:Name="WallpaperAlignmentButton" DockPanel.Dock="Right" MinWidth="100"
+                                            Click="WallpaperAlignmentClicked" AutomationProperties.Name="Change wallpaper alignment"/>
+                                    <TextBlock Text="Wallpaper alignment" FontSize="18" VerticalAlignment="Center"/>
+                                </DockPanel>
                             </Border>
 
                             <UniformGrid Columns="2">

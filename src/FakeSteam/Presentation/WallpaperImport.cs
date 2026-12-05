@@ -106,45 +106,62 @@ internal sealed class WallpaperImport(Settings settings, LauncherLog log)
         if(properties is { Count: >0 }){
             project=await Task.Run(()=>PrepareProject(project,Path.Combine(settings.BaseDirectory,"wallpaper-engine-projects"),properties,token),token).ConfigureAwait(false);
         }
-        if (!Running("wallpaper32") && !Running("wallpaper64"))
-        {
-            Command(executable);
-            await Task.Delay(2000, token).ConfigureAwait(false);
-        }
+        await EnsureRendererRunning(executable, token).ConfigureAwait(false);
 
         var title = "SteamBoy wallpaper " + Guid.NewGuid().ToString("N")[..10];
         Command(executable, "-control", "openWallpaper", "-file", project, "-playInWindow", title,
             "-width", "1920", "-height", "1080", "-borderless", "true", "-activate", "true");
         try
         {
-            var window = IntPtr.Zero;
-            var deadline = Environment.TickCount64 + 15000;
-            while (window == IntPtr.Zero && Environment.TickCount64 < deadline)
-            {
-                await Task.Delay(250, token).ConfigureAwait(false);
-                window = FindWindow(null, title);
-            }
-            if (window == IntPtr.Zero)
-                throw new IOException("Wallpaper Engine did not open the wallpaper. Start Wallpaper Engine and try again.");
+            var window = await FindRendererWindow(title, token).ConfigureAwait(false);
             await Task.Delay(2000, token).ConfigureAwait(false);
             if (properties is { Count: > 0 }) {
                 status.Report("Applying wallpaper options…");
-                // Wallpaper Engine parses RAW~(...)~END from the raw command line.
-                // ArgumentList adds backslashes to JSON quotes and breaks this format.
-                using var apply=Process.Start(PropertyCommand(executable,title,properties))
-                    ?? throw new IOException("Wallpaper Engine could not receive the selected options.");
-                await apply.WaitForExitAsync(token).WaitAsync(TimeSpan.FromSeconds(8),token).ConfigureAwait(false);
-                if(apply.ExitCode!=0)throw new IOException("Wallpaper Engine rejected the selected options.");
+                await ApplyProperties(executable, title, properties, token).ConfigureAwait(false);
                 log.Write($"Sent {properties.Count} wallpaper options to {title}.");
                 await Task.Delay(1500,token).ConfigureAwait(false);
             }
             await Task.Run(() => RecordWindow(window, target, seconds, status, token), token).ConfigureAwait(false);
         }
-        finally
+        finally { CloseRendererWindow(executable, title, log); }
+    }
+
+    internal static async Task EnsureRendererRunning(string executable, CancellationToken token)
+    {
+        token.ThrowIfCancellationRequested();
+        if (!Running("wallpaper32") && !Running("wallpaper64"))
         {
-            try { Command(executable, "-control", "closeWallpaper", "-location", title); }
-            catch (Win32Exception ex) { log.Write($"Could not close Wallpaper Engine preview: {ex.Message}"); }
+            Command(executable);
+            await Task.Delay(2000, token).ConfigureAwait(false);
         }
+    }
+
+    internal static async Task<IntPtr> FindRendererWindow(string title, CancellationToken token)
+    {
+        var deadline = Environment.TickCount64 + 15000;
+        while (Environment.TickCount64 < deadline)
+        {
+            token.ThrowIfCancellationRequested();
+            if (FindWindow(null, title) is var window && window != IntPtr.Zero) return window;
+            await Task.Delay(100, token).ConfigureAwait(false);
+        }
+        throw new IOException("Wallpaper Engine did not open the wallpaper. Start Wallpaper Engine and try again.");
+    }
+
+    internal static async Task ApplyProperties(string executable, string title, Dictionary<string, object> properties,
+        CancellationToken token)
+    {
+        // Wallpaper Engine reads RAW~(...)~END from the raw command line.
+        using var apply = Process.Start(PropertyCommand(executable, title, properties))
+            ?? throw new IOException("Wallpaper Engine could not receive the selected options.");
+        await apply.WaitForExitAsync(token).WaitAsync(TimeSpan.FromSeconds(8), token).ConfigureAwait(false);
+        if (apply.ExitCode != 0) throw new IOException("Wallpaper Engine rejected the selected options.");
+    }
+
+    internal static void CloseRendererWindow(string executable, string title, LauncherLog log)
+    {
+        try { Command(executable, "-control", "closeWallpaper", "-location", title); }
+        catch (Win32Exception ex) { log.Write($"Could not close Wallpaper Engine window: {ex.Message}"); }
     }
 
     internal static string PrepareProject(string project,string cache,IReadOnlyDictionary<string,object> properties,CancellationToken token)
@@ -227,7 +244,7 @@ internal sealed class WallpaperImport(Settings settings, LauncherLog log)
         await complete.Task.WaitAsync(TimeSpan.FromSeconds(15), token).ConfigureAwait(false);
     }
 
-    private static void Command(string executable, params string[] args)
+    internal static void Command(string executable, params string[] args)
     {
         var start = new ProcessStartInfo(executable) {
             WorkingDirectory = Path.GetDirectoryName(executable)!,

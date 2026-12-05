@@ -534,7 +534,9 @@ class Check {
    Require(effect.RootElement.GetProperty("CartridgeTilt").GetDouble() == 45, "The selected cartridge tilt is saved");
   Require(((Slider)Field(window,"DiscStrengthSlider")).Value==0&&((Slider)Field(window,"CartridgeStrengthSlider")).Value==50,"Old +100 disc preference migrates to zero without changing cartridge strength");
   Require(File.ReadAllText(Path.Combine(settings.BaseDirectory,"effect-strength.json")).Contains("DiscBaseline"),"Disc baseline migration is saved once");var playbackType=typeof(LauncherWindow).GetNestedType("WallpaperPlayback",BindingFlags.NonPublic)!;
-  var preferences=Activator.CreateInstance(playbackType,new object?[]{true,true,folder})!;window.GetType().GetField("wallpaperPlayback",Hidden)!.SetValue(window,preferences);
+  var anchorType=typeof(LauncherWindow).GetNestedType("PosterAnchor",BindingFlags.NonPublic)!;
+  var preferences=Activator.CreateInstance(playbackType,new object?[]{true,true,folder,Enum.Parse(anchorType,"Center")})!;
+  window.GetType().GetField("wallpaperPlayback",Hidden)!.SetValue(window,preferences);
   Invoke(window,"SaveWallpaperPlayback");Require(File.ReadAllText(Path.Combine(settings.BaseDirectory,"wallpaper-playback.json")).Contains("RandomStart"),"Playback preferences saved");
   var chosen=(string)Invoke(window,"FolderWallpaper")!;Require(chosen.EndsWith("sample.mp4")&&(string)Invoke(window,"FolderWallpaper")! ==chosen,"One MP4 is selected and kept through library refreshes");
   var seek=typeof(LauncherWindow).GetMethod("RandomWallpaperPosition",Hidden|BindingFlags.Static)!;var starts=Enumerable.Range(0,30).Select(_=>(TimeSpan)seek.Invoke(null,new object[]{TimeSpan.FromSeconds(60)})!).ToArray();Require(starts.All(t=>t.TotalSeconds>=0&&t.TotalSeconds<60)&&starts.Distinct().Count()>1,"Random starts stay within actual video duration");
@@ -549,7 +551,23 @@ class Check {
   Require(((Image)Field(window,"WallpaperPoster")).Source is BitmapSource &&
       ((MediaElement)Field(window,"WallpaperMovie")).Source is null &&
       (string?)Invoke(window,"LoadWallpaperPreference")==imagePath,
-      "Static wallpaper replaces video and persists the selected image");window.Close();
+      "Static wallpaper replaces video and persists the selected image");
+  var layer=(Canvas)Field(window,"WallpaperLayer");
+  layer.Measure(new Size(800,450));layer.Arrange(new Rect(0,0,800,450));
+  var poster=(Image)Field(window,"WallpaperPoster");
+  var live=(Image)Field(window,"WallpaperScene");
+  live.Source=poster.Source;
+  Invoke(window,"FrameWallpaper");
+  var center=Canvas.GetTop(poster);
+  Invoke(window,"ChangeWallpaperAlignment",-1);
+  Require(Canvas.GetTop(poster)==0&&Canvas.GetTop(live)==0,"Top aligns both still and live wallpapers");
+  Invoke(window,"ChangeWallpaperAlignment",-1);
+  Require(Math.Abs(Canvas.GetTop(poster)-2*center)<0.001&&Canvas.GetTop(live)==Canvas.GetTop(poster)&&
+      Equals(((Button)Field(window,"WallpaperAlignmentButton")).Content,"Bottom"),"Bottom aligns both layers and updates the control");
+  var restored=Invoke(window,"LoadWallpaperPlayback")!;
+  Require(Equals(playbackType.GetProperty("Alignment")!.GetValue(restored),Enum.Parse(anchorType,"Bottom")),
+      "Wallpaper alignment survives reload");
+  window.Close();
  }
  static object Field(object o,string name)=>o.GetType().GetField(name,Hidden)!.GetValue(o)!;
  static object? Invoke(object o,string method,params object?[] args)=>o.GetType().GetMethod(method,Hidden|BindingFlags.DeclaredOnly)!.Invoke(o,args);

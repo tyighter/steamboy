@@ -25,6 +25,7 @@ public partial class WallpaperEnginePicker : Window
     private bool importing;
     private bool recordInstead;
     public string? ResultPath { get; private set; }
+    internal LiveWallpaperSelection? ResultScene { get; private set; }
 
     internal WallpaperEnginePicker(WallpaperEngineLibrary library, Settings settings, LauncherLog log, Gamepad pad)
     {
@@ -196,22 +197,28 @@ public partial class WallpaperEnginePicker : Window
     {
         var tile = Wallpapers.SelectedItem as Tile;
         var item = tile?.Wallpaper;
-        DurationButton.Visibility = DurationRow.Visibility = item is { Video: null } && library.Executable is not null
-            ? Visibility.Visible : Visibility.Collapsed;
+        DurationButton.Visibility = DurationRow.Visibility = Visibility.Collapsed;
         Preview.Source = ThemeAssets.Image(item?.Thumbnail, 900) ?? tile?.Image;
         QueueWallpaperPreview(item);
         SelectionTitle.Text = item?.Title ?? "";
         SelectionFormat.Text = item?.Format ?? "";
         Counter.Text = item is null ? "" : $"{page * PageSize + Wallpapers.SelectedIndex + 1} of {matches.Length}";
         ImportButton.IsEnabled = item is not null && (item.Video is not null || library.Executable is not null);
-        ImportButton.Content = item?.Video is not { } path ? "Record MP4" :
-            Path.GetExtension(path).Equals(".mp4", StringComparison.OrdinalIgnoreCase) ? "Import MP4" : "Convert to MP4";
+        ImportButton.Content = item switch
+        {
+            { Kind: WallpaperKind.Scene } => "Use live scene",
+            { Kind: WallpaperKind.Web } => "Use live wallpaper",
+            { Video: { } path } when !Path.GetExtension(path).Equals(".mp4", StringComparison.OrdinalIgnoreCase) => "Convert to MP4",
+            _ => "Import MP4"
+        };
         Message.Text = item switch
         {
             null when library.Wallpapers.Count == 0 => "No installed Wallpaper Engine wallpapers found in Steam.",
             null => "No wallpapers match the current filter.",
-            { Video: null } when library.Executable is null => "Install Wallpaper Engine to record this wallpaper.",
-            { Video: null } => "Wallpaper Engine will render the scene in a separate window and record a silent clip.",
+            { Kind: WallpaperKind.Scene } when library.Executable is null => "Install Wallpaper Engine to play this scene.",
+            { Kind: WallpaperKind.Scene } => "Wallpaper Engine runs this scene live in SteamBoy.",
+            { Video: null } when library.Executable is null => "Install Wallpaper Engine to play this wallpaper.",
+            { Video: null } => "Wallpaper Engine runs this wallpaper live in SteamBoy.",
             _ => ""
         };
     }
@@ -232,6 +239,13 @@ public partial class WallpaperEnginePicker : Window
     private async Task Import()
     {
         if (importing || !ImportButton.IsEnabled || Wallpapers.SelectedItem is not Tile { Wallpaper: var item }) return;
+        if (item.Kind is WallpaperKind.Scene or WallpaperKind.Web)
+        {
+            ResultScene = new(item.Project, item.Title, item.Thumbnail, WallpaperPropertyValues());
+            SaveWallpaperOptions(item.Project);
+            DialogResult = true;
+            return;
+        }
         importing = true;
         StopWallpaperPreview();
         Wallpapers.IsEnabled = SearchBox.IsEnabled = Duration.IsEnabled = ImportButton.IsEnabled =

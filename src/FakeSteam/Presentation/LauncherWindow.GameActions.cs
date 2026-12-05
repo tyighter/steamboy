@@ -27,7 +27,17 @@ public partial class LauncherWindow
     private readonly SteamLiveDownloads liveDownloads=new();
 
     private bool sessionWork;private IntPtr workGameWindow;private int workGamePid;
-    private void UpdateGameWorkBudget(){var running=sessionWork||workGameWindow!=IntPtr.Zero&&Desktop.GameWindowOpen(workGameWindow,workGamePid);if(!running){workGameWindow=IntPtr.Zero;workGamePid=0;}if(gameMedia.GameSuspended!=running)gameMedia.SetGameSuspended(running);if(adventure is not null)adventure.Paused=running||!IsActive||WindowState!=WindowState.Normal;}
+    private void UpdateGameWorkBudget()
+    {
+        var running = sessionWork || workGameWindow != IntPtr.Zero && Desktop.GameWindowOpen(workGameWindow, workGamePid);
+        if (!running) { workGameWindow = IntPtr.Zero; workGamePid = 0; }
+        if (gameMedia.GameSuspended != running)
+        {
+            gameMedia.SetGameSuspended(running);
+            UpdateLiveWallpaper();
+        }
+        if (adventure is not null) adventure.Paused = running || !IsActive || WindowState != WindowState.Normal;
+    }
     private GameUsage? usage;private Game? usageGame;private System.Diagnostics.Stopwatch? usageWatch;
     private void BeginUsage(Game game){if(usageGame is not null)return;usageGame=game;usageWatch=System.Diagnostics.Stopwatch.StartNew();}
     private void EndUsage(){if(usageGame is not {} game||usageWatch is null)return;try{(usage??=new(settings)).Record(game,usageWatch.Elapsed.TotalMinutes);}catch(Exception ex)when(ex is IOException or UnauthorizedAccessException){log.Write("Playtime could not save: "+ex.Message);}finally{usageGame=null;usageWatch=null;}}

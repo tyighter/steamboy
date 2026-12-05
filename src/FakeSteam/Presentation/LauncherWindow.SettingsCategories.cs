@@ -110,6 +110,7 @@ public partial class LauncherWindow
                 (SettingsRow.DiscStrength, DiscStrengthRow), (SettingsRow.CartridgeStrength, CartridgeStrengthRow),
                 (SettingsRow.CartridgeTilt, CartridgeTiltRow)]),
             new("Wallpaper & trailers", [(SettingsRow.StaticWallpaper, StaticWallpaperRow), (SettingsRow.Wallpaper, WallpaperSettingsRow),
+                (SettingsRow.WallpaperAlignment, WallpaperAlignmentRow),
                 (SettingsRow.WallpaperRandomStart, WallpaperRandomStartRow), (SettingsRow.WallpaperAudio, WallpaperAudioRow),
                 (SettingsRow.HomeTrailers, HomeTrailersRow), (SettingsRow.TrailerCache, TrailerCacheRow),
                 (SettingsRow.TrailerDelay, TrailerDelayRow)]),

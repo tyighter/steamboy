@@ -8,12 +8,15 @@ public partial class LauncherWindow
 {
     private enum PosterAnchor { Top, Bottom, Center }
 
+    private static double VerticalCropOffset(double overflow, PosterAnchor anchor) =>
+        anchor switch { PosterAnchor.Bottom => overflow, PosterAnchor.Center => overflow / 2, _ => 0 };
+
     private static Int32Rect PosterCropBounds(int width, int height, PosterAnchor anchor, double aspect = 2d / 3)
     {
         var cropWidth = Math.Clamp((int)Math.Round(height * aspect), 1, width);
         var cropHeight = Math.Clamp((int)Math.Round(width / aspect), 1, height);
         var excess = height - cropHeight;
-        var top = anchor switch { PosterAnchor.Bottom => excess, PosterAnchor.Center => excess / 2, _ => 0 };
+        var top = (int)VerticalCropOffset(excess, anchor);
         return new((width - cropWidth) / 2, top, cropWidth, cropHeight);
     }
 

@@ -64,7 +64,7 @@ public partial class LauncherWindow : Window
 
     private enum Shelf { Recent, Collections, Members }
 
-    private enum SettingsRow { Theme, StandardBoxes, StandardAngles, StandardSelector, CoverSpacing, XmbBoxes, XmbSpacing, BladesGem, BladesOpacity, BladesOpaqueSides, BladesWhiteText, AdventureHD2D, AdventurePixelDetail, RecentCount, CoverOverlays, CartridgeMedia, PcCoverOverlays, MergePcCollections, SpineWidth, StaticWallpaper, Wallpaper, WallpaperRandomStart, WallpaperAudio, HomeTrailers, TrailerCache, TrailerDelay, DiscStrength, CartridgeStrength, CartridgeTilt, ThemeSounds, AdventureAmbience, ScreenshotInterval, ScreenshotCleanup, ControllerSetup, LibraryTools, SyncLibraryArtwork, ScanSpines, ShortcutFolder, ScanShortcuts, AddShortcut, RecompGames, EpicGames, NoSteamLogos, ConsoleNames, FirstRunSetup, HomeButtonListener, Fullscreen, UpdateRecovery }
+    private enum SettingsRow { Theme, StandardBoxes, StandardAngles, StandardSelector, CoverSpacing, XmbBoxes, XmbSpacing, BladesGem, BladesOpacity, BladesOpaqueSides, BladesWhiteText, AdventureHD2D, AdventurePixelDetail, RecentCount, CoverOverlays, CartridgeMedia, PcCoverOverlays, MergePcCollections, SpineWidth, StaticWallpaper, Wallpaper, WallpaperAlignment, WallpaperRandomStart, WallpaperAudio, HomeTrailers, TrailerCache, TrailerDelay, DiscStrength, CartridgeStrength, CartridgeTilt, ThemeSounds, AdventureAmbience, ScreenshotInterval, ScreenshotCleanup, ControllerSetup, LibraryTools, SyncLibraryArtwork, ScanSpines, ShortcutFolder, ScanShortcuts, AddShortcut, RecompGames, EpicGames, NoSteamLogos, ConsoleNames, FirstRunSetup, HomeButtonListener, Fullscreen, UpdateRecovery }
     private bool SettingsAvailable(SettingsRow row)=>row switch{
         SettingsRow.AdventureHD2D or SettingsRow.AdventurePixelDetail or SettingsRow.AdventureAmbience=>adventureEnabled,
         SettingsRow.BladesGem or SettingsRow.BladesOpacity or SettingsRow.BladesOpaqueSides or SettingsRow.BladesWhiteText=>bladesEnabled,
@@ -72,7 +72,7 @@ public partial class LauncherWindow : Window
         SettingsRow.HomeTrailers or SettingsRow.TrailerDelay=>ThemeIndex==0,
         SettingsRow.StandardAngles => ThemeIndex == 0 || xmbEnabled,
         SettingsRow.StandardBoxes or SettingsRow.StandardSelector or SettingsRow.CoverSpacing => ThemeIndex == 0,
-        SettingsRow.StaticWallpaper or SettingsRow.Wallpaper or SettingsRow.WallpaperRandomStart or SettingsRow.WallpaperAudio=>!adventureEnabled,
+        SettingsRow.StaticWallpaper or SettingsRow.Wallpaper or SettingsRow.WallpaperAlignment or SettingsRow.WallpaperRandomStart or SettingsRow.WallpaperAudio=>!adventureEnabled,
         _=>true
     };
     private SettingsRow[] SettingsNavigation =>
@@ -198,6 +198,12 @@ public partial class LauncherWindow : Window
         CollectionsRow.SizeChanged += (_, _) => PositionHomeTitle();
 
         WallpaperLayer.SizeChanged += (_, _) => FrameWallpaper();
+        LocationChanged += (_, _) => PlaceLiveWallpaperWindow();
+        SizeChanged += (_, _) => PlaceLiveWallpaperWindow();
+        IsVisibleChanged += (_, _) =>
+        {
+            if (!IsVisible || startupComplete) UpdateLiveWallpaper();
+        };
 
         HomeScroll.SizeChanged += (_, _) => FitRows();
 
@@ -297,6 +303,7 @@ public partial class LauncherWindow : Window
             dialogueSound.Dispose();
 
             closing.Cancel();
+            StopLiveWallpaper();
 
             focusReturnTimer.Stop();
 
@@ -410,6 +417,7 @@ public partial class LauncherWindow : Window
 
             }
 
+            UpdateLiveWallpaper();
         };
 
 
@@ -923,7 +931,7 @@ public partial class LauncherWindow : Window
         PlayButton.Content = settingsOpen && consoleNameEditor is not null ? "Save"
             : settingsOpen && !settingsRailFocused && settingsRow == SettingsRow.ConsoleNames ? "Rename"
             : railAction == SettingsRailAction.Update ? "Open updates" : railAction == SettingsRailAction.Quit ? "Quit"
-            : settingsOpen && settingsRailFocused ? "Open category" : settingsOpen && settingsRow == SettingsRow.Theme ? "Choose" : settingsOpen && settingsRow == SettingsRow.AdventurePixelDetail ? "Change" : wallpaperControls ? "Browse" : cleanupControls ? "Toggle" : "Open";
+            : settingsOpen && settingsRailFocused ? "Open category" : settingsOpen && settingsRow == SettingsRow.Theme ? "Choose" : settingsOpen && settingsRow is SettingsRow.AdventurePixelDetail or SettingsRow.WallpaperAlignment ? "Change" : wallpaperControls ? "Browse" : cleanupControls ? "Toggle" : "Open";
 
         PlayButton.IsEnabled = !busy && (settingsOpen || selected is not null || collection is not null);
 
@@ -1582,6 +1590,9 @@ public partial class LauncherWindow : Window
                 else row.BringIntoView();
 
             }
+
+            else if (settingsRow == SettingsRow.WallpaperAlignment && action is PadAction.Play or PadAction.Previous or PadAction.Next)
+                ChangeWallpaperAlignment(action == PadAction.Previous ? -1 : 1);
 
             else if (settingsRow is SettingsRow.WallpaperRandomStart or SettingsRow.WallpaperAudio && action is PadAction.Previous or PadAction.Next)
 
@@ -2260,6 +2271,7 @@ public partial class LauncherWindow : Window
         focusReturnTimer.Start();
 
         if (!detailsOpen && WallpaperMovie.Source is not null) WallpaperMovie.Play();
+        UpdateLiveWallpaper();
 
     }
 

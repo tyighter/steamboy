@@ -281,6 +281,7 @@ public partial class LauncherWindow
         detailsOpen = true;detailGame=game;galleryGameKey=game.Key;
         ApplyDetailsAppearance();
         if (WallpaperMovie.Source is not null) WallpaperMovie.Pause();
+        UpdateLiveWallpaper();
         DetailsScroll.ScrollToTop();
         MediaThumbnails.ScrollToLeftEnd();
         MediaStatus.Text = "Loading screenshots and trailers…";
@@ -594,6 +595,7 @@ public partial class LauncherWindow
         SetMediaExpanded(false, animate: false);
         if (!closing.IsCancellationRequested && WindowState == WindowState.Normal && WallpaperMovie.Source is not null)
             WallpaperMovie.Play();
+        UpdateLiveWallpaper();
         ClearDetailsMedia();
         DetailPoster.Source = DetailBackdrop.Source = DetailLogo.Source = null;
         UpdateDetailCase();

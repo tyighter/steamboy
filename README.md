@@ -88,7 +88,7 @@ There are also options for adjusting things like cover spacing, presentation, an
 
 ## What about animated backgrounds?
 
-There's Wallpaper Engine support.You can apply any live wallpaper that you have installed. Or, if you don't have Wallpaper Engine, you can point SteamBoy at an MP4, a folder of MP4s, or a static image.
+Open **Settings → Wallpaper → Wallpaper Engine** to browse installed wallpapers. Choose **Use live scene** or **Use live wallpaper** to display a scene or web wallpaper as Wallpaper Engine renders it. Use **Wallpaper alignment** to frame the top, center, or bottom of the wallpaper. SteamBoy also accepts an MP4, a folder of MP4s, or a static image.
 
 ## Can I add games and change launch options from within the interface?
 

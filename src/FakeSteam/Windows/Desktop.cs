@@ -84,6 +84,32 @@ internal static class Desktop
         FlashWindow(handle, true);
     }
 
+    internal static System.Drawing.Rectangle BackgroundWindowBounds(Window launcher)
+    {
+        var handle = new WindowInteropHelper(launcher).Handle;
+        if (!GetClientRect(handle, out var rect)) return System.Drawing.Rectangle.Empty;
+        var origin = new ClientPoint();
+        if (!ClientToScreen(handle, ref origin) || rect.Right <= 0 || rect.Bottom <= 0)
+            return System.Drawing.Rectangle.Empty;
+
+        var scale = Math.Min(1, Math.Min(1920.0 / rect.Right, 1080.0 / rect.Bottom));
+        return new System.Drawing.Rectangle(origin.X, origin.Y, Math.Max(1, (int)(rect.Right * scale)),
+            Math.Max(1, (int)(rect.Bottom * scale)));
+    }
+
+    internal static void PlaceBackgroundWindow(IntPtr window, System.Drawing.Rectangle bounds)
+    {
+        const int extendedStyle = -20, toolWindow = 0x80, appWindow = 0x40000, noActivate = 0x08000000;
+        const uint frameChanged = 0x0020, asyncWindowPos = 0x4000;
+        var style = GetWindowLong(window, extendedStyle);
+        var backgroundStyle = (style | toolWindow | noActivate) & ~appWindow;
+        if (style != backgroundStyle) SetWindowLong(window, extendedStyle, backgroundStyle);
+
+        // Keep the render surface on the display and below the launcher without taking focus.
+        SetWindowPos(window, new IntPtr(1), bounds.X, bounds.Y, bounds.Width, bounds.Height,
+            SwpNoActivate | asyncWindowPos | (style != backgroundStyle ? frameChanged : 0));
+    }
+
     public static bool SteamBigPictureOpen() => FindBigPicture() != IntPtr.Zero;
     internal static bool SteamBigPictureVisible() => IsReadyWindow(FindBigPicture(),true);
     public static bool ShowBigPicture()
@@ -275,6 +301,18 @@ internal static class Desktop
 
     [DllImport("user32.dll")]
     private static extern bool GetClientRect(IntPtr window, out ClientRect rect);
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct ClientPoint { public int X, Y; }
+
+    [DllImport("user32.dll")]
+    private static extern bool ClientToScreen(IntPtr window, ref ClientPoint point);
+
+    [DllImport("user32.dll", EntryPoint = "GetWindowLongW")]
+    private static extern int GetWindowLong(IntPtr window, int index);
+
+    [DllImport("user32.dll", EntryPoint = "SetWindowLongW")]
+    private static extern int SetWindowLong(IntPtr window, int index, int value);
 
     [DllImport("user32.dll")]
     private static extern IntPtr GetWindow(IntPtr window, uint command);

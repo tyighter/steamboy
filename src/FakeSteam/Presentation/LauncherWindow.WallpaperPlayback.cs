@@ -6,7 +6,9 @@ namespace FakeSteam.Presentation;
 
 public partial class LauncherWindow
 {
-    private sealed record WallpaperPlayback(bool RandomStart=false,bool Audio=false,string? VideoFolder=null);
+    private sealed record WallpaperPlayback(bool RandomStart=false,bool Audio=false,string? VideoFolder=null,
+        PosterAnchor Alignment=PosterAnchor.Center);
+    private static readonly PosterAnchor[] wallpaperAlignments = [PosterAnchor.Top, PosterAnchor.Center, PosterAnchor.Bottom];
     private WallpaperPlayback wallpaperPlayback=new();
     private bool updatingWallpaperPlayback;
     private string? sessionFolderVideo;
@@ -27,6 +29,20 @@ public partial class LauncherWindow
         WallpaperSourceHint.Visibility=wallpaperPlayback.VideoFolder is null?Visibility.Collapsed:Visibility.Visible;
         WallpaperRandomStartRow.BorderBrush=settingsRow==SettingsRow.WallpaperRandomStart?Brushes.White:Brushes.Transparent;
         WallpaperAudioRow.BorderBrush=settingsRow==SettingsRow.WallpaperAudio?Brushes.White:Brushes.Transparent;
+        WallpaperAlignmentRow.BorderBrush=settingsRow==SettingsRow.WallpaperAlignment?Brushes.White:Brushes.Transparent;
+        WallpaperAlignmentButton.Content=wallpaperPlayback.Alignment.ToString();
+    }
+    private void WallpaperAlignmentClicked(object sender, RoutedEventArgs e) => ChangeWallpaperAlignment(1);
+
+    private void ChangeWallpaperAlignment(int step)
+    {
+        var index = Array.IndexOf(wallpaperAlignments, wallpaperPlayback.Alignment);
+        if (index < 0) index = 1;
+        var next = wallpaperAlignments[(index + step + wallpaperAlignments.Length) % wallpaperAlignments.Length];
+        wallpaperPlayback = wallpaperPlayback with { Alignment = next };
+        SaveWallpaperPlayback();
+        UpdateWallpaperPlaybackControls();
+        FrameWallpaper();
     }
     private void RandomWallpaperStartChanged(object sender,RoutedEventArgs e){
         if(updatingWallpaperPlayback)return;
@@ -66,6 +82,7 @@ public partial class LauncherWindow
     private async void ApplyWallpaperFolder(string folder){
         try{if(!await Task.Run(()=>Directory.EnumerateFiles(folder).Any(IsWallpaperVideo))){WallpaperStatus.Text="Choose a folder containing MP4 files.";return;}}
         catch(Exception ex)when(ex is IOException or UnauthorizedAccessException){WallpaperStatus.Text="This folder could not be read.";return;}
+        pendingScene=null;
         wallpaperPlayback=wallpaperPlayback with{VideoFolder=folder};sessionFolderVideo=null;pendingVideoWallpaper=null;SaveWallpaperPlayback();
         ChangeWallpaper();UpdateWallpaperField();UpdateWallpaperPlaybackControls();
     }
