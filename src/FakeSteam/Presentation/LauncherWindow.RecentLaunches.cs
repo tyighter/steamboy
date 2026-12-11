@@ -93,14 +93,23 @@ public partial class LauncherWindow
         catch(Exception error)when(error is IOException or UnauthorizedAccessException){log.Write("Recent launch could not save: "+error.Message);}
         library=ApplyRecentLaunches(library);
         var reanchor=ThemeIndex!=0&&launchMedia is not null;
+        var keepFeatured = launchFromFeaturedCartridge && ReferenceEquals(Cases.VisibleFeatured, launchMedia) &&
+            library.Recent.FirstOrDefault()?.Key == game.Key;
         if(ThemeIndex==0&&launchMedia is not null){
-            nextRecentFeatured=launchMedia;LaunchMediaHost.Children.Remove(launchMedia.Element);launchMedia=null;
+            if (!keepFeatured)
+            {
+                nextRecentFeatured = launchMedia;
+                if (launchMedia.Element.Parent is System.Windows.Controls.Panel parent) parent.Children.Remove(launchMedia.Element);
+            }
+            launchMedia = null;
+            launchFromFeaturedCartridge = false;
             RestoreLaunchArtwork();LaunchPosterHost.Children.Clear();LaunchShield.Visibility=System.Windows.Visibility.Collapsed;
             launchEffectTarget=null;launchPreviousEffect=null;launchActiveEffect=null;Cases.FeaturedLaunching=true;
         }else{Cases.FeaturedLaunching=ThemeIndex==0;if(!reanchor)ClearLaunchVisuals();}
-        ResetRecent(game.Key);recentIndex=0;shelf=Shelf.Recent;openCollection=null;ResetMembers(false);
+        if (!keepFeatured) ResetRecent(game.Key);
+        recentIndex=0;shelf=Shelf.Recent;openCollection=null;ResetMembers(false);
         xmbColumn=0;xmbGameIndex=0;xmbGridCollection=null;bladesPage=1;bladesFocus=0;bladesInCollection=false;toolGame=null;
-        scrollTimer.Stop();scrollTarget=RecentPage.TranslatePoint(new System.Windows.Point(),HomeRows).Y;HomeScroll.ScrollToVerticalOffset(scrollTarget);homeLaunchPromoted=true;
+        StopViewportScroll();scrollTarget=RecentPage.TranslatePoint(new System.Windows.Point(),HomeRows).Y;HomeScroll.ScrollToVerticalOffset(scrollTarget);homeLaunchPromoted=true;
         Render(false);if(reanchor)ReanchorRunningMedia(game);
         log.Write("Promoted running game to the first recent slot: "+game.Key);
     }

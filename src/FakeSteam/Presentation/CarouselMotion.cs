@@ -6,9 +6,16 @@ namespace FakeSteam.Presentation;
 internal static class CarouselMotion
 {
     internal const int DurationMilliseconds=380;
+    internal const int TargetFramesPerSecond = 60;
     internal static TimeSpan Duration=>TimeSpan.FromMilliseconds(DurationMilliseconds);
     public static bool Enabled => SystemParameters.ClientAreaAnimation;
     public static IEasingFunction Ease { get; } = new BezierEase();
+
+    internal static T AtTargetFrameRate<T>(T animation) where T : AnimationTimeline
+    {
+        Timeline.SetDesiredFrameRate(animation, TargetFramesPerSecond);
+        return animation;
+    }
 
     public static void To(Animatable target, DependencyProperty property, double value, bool animate)
     {
@@ -16,9 +23,9 @@ internal static class CarouselMotion
         var previous = (double)target.GetValue(property);
         target.SetValue(property, value);
         target.BeginAnimation(property, animate && Enabled && Math.Abs(previous - value) > .001
-            ? new DoubleAnimation(previous, value, Duration) {
+            ? AtTargetFrameRate(new DoubleAnimation(previous, value, Duration) {
                 EasingFunction = Ease, FillBehavior = FillBehavior.Stop
-            } : null);
+            }) : null);
     }
 
     public static void Fade(UIElement target, double value, bool animate)
@@ -27,7 +34,7 @@ internal static class CarouselMotion
         var previous = target.Opacity;
         target.Opacity = value;
         target.BeginAnimation(UIElement.OpacityProperty, animate && Enabled && Math.Abs(previous - value) > .001
-            ? new DoubleAnimation(previous, value, Duration) { EasingFunction=Ease, FillBehavior = FillBehavior.Stop } : null);
+            ? AtTargetFrameRate(new DoubleAnimation(previous, value, Duration) { EasingFunction=Ease, FillBehavior = FillBehavior.Stop }) : null);
     }
 
     private sealed class BezierEase : IEasingFunction

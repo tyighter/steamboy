@@ -1,6 +1,8 @@
+using System.Diagnostics;
 using System.Text.Json;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using Microsoft.Win32;
 
@@ -11,10 +13,29 @@ public partial class LauncherWindow
     private string? wallpaperOverride;
     private string? pendingVideoWallpaper;
     private string WallpaperPreferencePath => Path.Combine(settings.BaseDirectory, "wallpaper-preference.json");
+    private Point? wallpaperPanTarget;
+    private Point wallpaperPanPosition;
+    private Vector wallpaperPanVelocity;
+    private long wallpaperPanTick;
 
-    private void FrameWallpaper()
+    private void FrameWallpaper(bool animate = true)
     {
         UpdateHorizonWallpaper();
+        var expansive = ExpansiveWallpaper;
+        var horizonHome = HorizonHome;
+        var width = WallpaperLayer.ActualWidth;
+        var height = WallpaperLayer.ActualHeight * (horizonHome ? HorizonLandscape.SkyFraction : 1);
+        if (width <= 0 || height <= 0) return;
+
+        if (expansive) MoveWallpaperPan(ExpansiveWallpaperPosition(), animate);
+        else
+        {
+            StopWallpaperPan();
+            wallpaperPanTarget = null;
+        }
+
+        var anchor = WallpaperAnchorIndex;
+        var position = new Point(horizonEnabled ? .5 : (anchor % 3) / 2d, (anchor / 3) / 2d);
         if (WallpaperPoster.Source is BitmapSource poster)
             Frame(WallpaperPoster, poster.PixelWidth, poster.PixelHeight);
         if (WallpaperScene.Source is BitmapSource scene)
@@ -23,28 +44,105 @@ public partial class LauncherWindow
 
         void Frame(FrameworkElement element, int mediaWidth, int mediaHeight)
         {
-            var width = WallpaperLayer.ActualWidth;
-            var height = WallpaperLayer.ActualHeight;
-            if (HorizonHome)
-                height *= HorizonLandscape.SkyFraction;
-            if (width <= 0 || height <= 0 || mediaWidth <= 0 || mediaHeight <= 0) return;
-            if (HorizonHome)
-            {
-                var skyScale = Math.Max(width / mediaWidth, height / mediaHeight);
-                element.Width = mediaWidth * skyScale;
-                element.Height = mediaHeight * skyScale;
-                Canvas.SetLeft(element, (width - element.Width) * .5);
-                Canvas.SetTop(element, -VerticalCropOffset(element.Height - height, wallpaperPlayback.Alignment));
-                return;
-            }
-            // Leave enough image below the frame to raise the artwork without exposing an empty strip.
-            var scale = Math.Max(width / mediaWidth, height * 1.32 / mediaHeight);
+            if (mediaWidth <= 0 || mediaHeight <= 0) return;
+
+            const double bleed = 1.32;
+            // Expansive needs room to pan on both axes, including when the media matches the screen.
+            var scale = Math.Max(width * (expansive ? bleed : 1) / mediaWidth,
+                height * (horizonHome ? 1 : bleed) / mediaHeight);
             element.Width = mediaWidth * scale;
             element.Height = mediaHeight * scale;
-            var overflow = element.Height - height;
-            Canvas.SetLeft(element, (width - element.Width) * .5);
-            Canvas.SetTop(element, -VerticalCropOffset(overflow, wallpaperPlayback.Alignment));
+            if (!expansive)
+            {
+                if (element.RenderTransform is TranslateTransform) element.ClearValue(RenderTransformProperty);
+                Canvas.SetLeft(element, (width - element.Width) * position.X);
+                Canvas.SetTop(element, (height - element.Height) * position.Y);
+                return;
+            }
+
+            if (element.RenderTransform is not TranslateTransform)
+            {
+                Canvas.SetLeft(element, 0);
+                Canvas.SetTop(element, 0);
+                element.RenderTransform = new TranslateTransform();
+            }
+            ApplyWallpaperPan(element);
         }
+    }
+
+    private void ApplyWallpaperPan(FrameworkElement element)
+    {
+        if (element.RenderTransform is not TranslateTransform offset) return;
+        offset.X = (WallpaperLayer.ActualWidth - element.Width) * wallpaperPanPosition.X;
+        offset.Y = (WallpaperLayer.ActualHeight - element.Height) * wallpaperPanPosition.Y;
+    }
+
+    private void MoveWallpaperPan(Point target, bool animate)
+    {
+        var previous = wallpaperPanTarget;
+        wallpaperPanTarget = target;
+        if (previous is null || !animate || !CarouselMotion.Enabled)
+        {
+            StopWallpaperPan();
+            wallpaperPanPosition = target;
+        }
+        else if (wallpaperPanTick == 0 && wallpaperPanPosition != target)
+        {
+            wallpaperPanTick = Stopwatch.GetTimestamp();
+            CompositionTarget.Rendering += RenderWallpaperPan;
+        }
+    }
+
+    private void RenderWallpaperPan(object? sender, EventArgs e)
+    {
+        var now = Stopwatch.GetTimestamp();
+        var seconds = Stopwatch.GetElapsedTime(wallpaperPanTick, now).TotalSeconds;
+        wallpaperPanTick = now;
+        StepWallpaperPan(seconds);
+    }
+
+    private void StepWallpaperPan(double seconds)
+    {
+        var target = wallpaperPanTarget!.Value;
+        // Preserve velocity when navigation changes the target mid-pan.
+        const double damping = 13;
+        var decay = Math.Exp(-damping * seconds);
+        var distance = wallpaperPanPosition - target;
+        var slope = wallpaperPanVelocity + damping * distance;
+        var next = target + (distance + seconds * slope) * decay;
+        wallpaperPanPosition = new Point(Math.Clamp(next.X, 0, 1), Math.Clamp(next.Y, 0, 1));
+        wallpaperPanVelocity = (wallpaperPanVelocity - damping * seconds * slope) * decay;
+        if (next.X != wallpaperPanPosition.X) wallpaperPanVelocity.X = 0;
+        if (next.Y != wallpaperPanPosition.Y) wallpaperPanVelocity.Y = 0;
+
+        if ((wallpaperPanPosition - target).LengthSquared < .00000001 && wallpaperPanVelocity.LengthSquared < .000004)
+        {
+            wallpaperPanPosition = target;
+            StopWallpaperPan();
+        }
+
+        ApplyWallpaperPan(WallpaperPoster);
+        ApplyWallpaperPan(WallpaperScene);
+        ApplyWallpaperPan(WallpaperMovie);
+    }
+
+    private void StopWallpaperPan()
+    {
+        if (wallpaperPanTick != 0) CompositionTarget.Rendering -= RenderWallpaperPan;
+        wallpaperPanTick = 0;
+        wallpaperPanVelocity = default;
+    }
+
+    private Point ExpansiveWallpaperPosition()
+    {
+        var (index, count) = shelf switch
+        {
+            Shelf.Collections => (StandardCollectionPosition, StandardCollectionIndices.Length),
+            Shelf.Members => (memberIndex, openCollection?.Games.Count ?? 0),
+            _ => (recentIndex, recent.Count)
+        };
+        var horizontal = count > 1 ? Math.Clamp(index, 0, count - 1) / (double)(count - 1) : 0;
+        return new Point(horizontal, shelf == Shelf.Recent ? .5 : upperCollections ? 0 : 1);
     }
 
     private void SetWallpaperPoster(BitmapSource? image)
@@ -162,7 +260,7 @@ public partial class LauncherWindow
         StopWallpaperVideo();
         WallpaperMovie.Source = new Uri(path);
         ApplyWallpaperAudio();
-        WallpaperMovie.Play();
+        UpdateWallpaperPlayback();
     }
 
     private void StopWallpaperVideo()
@@ -177,7 +275,7 @@ public partial class LauncherWindow
     {
         if (WallpaperMovie.Source is null) return;
         WallpaperMovie.Position = TimeSpan.Zero;
-        WallpaperMovie.Play();
+        if (wallpaperAudioFade is not null || WallpaperPlaybackVisible && !wallpaperGameHandoff) WallpaperMovie.Play();
     }
 
     private void WallpaperOpened(object sender, RoutedEventArgs e)
@@ -233,7 +331,12 @@ public partial class LauncherWindow
             if (closing.IsCancellationRequested) return;
             WallpaperStatus.Text = "";
             var picker = new WallpaperEnginePicker(installed, settings, log, pad) { Owner = this };
-            if (picker.ShowDialog() == true)
+            bool? selectedWallpaper;
+            wallpaperPickerOpen = true;
+            try { selectedWallpaper = picker.ShowDialog(); }
+            finally { wallpaperPickerOpen = false; }
+            log.Write("Wallpaper Engine picker closed.");
+            if (selectedWallpaper == true)
             {
                 if (picker.ResultScene is { } scene)
                 {

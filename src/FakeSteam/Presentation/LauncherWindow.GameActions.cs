@@ -34,7 +34,7 @@ public partial class LauncherWindow
         if (gameMedia.GameSuspended != running)
         {
             gameMedia.SetGameSuspended(running);
-            UpdateLiveWallpaper();
+            if (!running) ResumeWallpaperAfterGame();
         }
         if (adventure is not null) adventure.Paused = running || !IsActive || WindowState != WindowState.Normal;
     }
@@ -96,7 +96,7 @@ public partial class LauncherWindow
         DetailConfirmPlayPrompt.Content=DetailActionPrompt(label);DetailShortcutPlayPrompt.Content=label;
         DetailManageButton.IsEnabled=!busy;
         if(bladesEnabled&&!detailsOpen&&!settingsOpen)RenderBlades(false);
-        if (!settingsOpen) XButton.Content = CollectionToEdit is not null ? "Edit collection" : Selected is null ? "Refresh" : label;
+        if (!settingsOpen) XButton.Content = Selected is null ? "Refresh" : label;
         var resume=label=="Resume";
         if(!settingsOpen){DetailPlayButton.IsEnabled=Selected is not null&&(!busy||resume);XButton.IsEnabled=!busy||resume;}
         if(resume&&busy&&!settingsOpen&&!detailsOpen){PlayButton.Content="Resume";PlayButton.IsEnabled=true;}

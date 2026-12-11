@@ -90,7 +90,7 @@ public partial class LauncherWindow
     private static ControlTemplate ConsoleCapsuleTemplate()
     {
         var border = new FrameworkElementFactory(typeof(Border), "Capsule");
-        border.SetValue(Border.CornerRadiusProperty, new CornerRadius(17));
+        border.SetValue(Border.CornerRadiusProperty, new DynamicResourceExtension("SettingsCapsuleRadius"));
         border.SetValue(Border.BorderThicknessProperty, new Thickness(1));
         border.SetValue(Border.BorderBrushProperty, new TemplateBindingExtension(Control.BorderBrushProperty));
         border.SetValue(Border.BackgroundProperty, new TemplateBindingExtension(Control.BackgroundProperty));

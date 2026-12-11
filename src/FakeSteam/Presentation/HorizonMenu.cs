@@ -86,7 +86,7 @@ public sealed class HorizonMenu : Grid
             tiles.Clear();
             scrollPosition = index;
             tileRow.BeginAnimation(OpacityProperty, animate
-                ? new DoubleAnimation(.2, 1, TimeSpan.FromMilliseconds(220)) : null);
+                ? CarouselMotion.AtTargetFrameRate(new DoubleAnimation(.2, 1, TimeSpan.FromMilliseconds(220))) : null);
         }
         else
         {

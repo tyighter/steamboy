@@ -182,7 +182,7 @@ public partial class LauncherWindow
         GallerySlot.SizeChanged += (_, _) => SizeMediaViewer(animate: false);
         GallerySlot.LayoutUpdated += (_, _) =>
         {
-            if (bladesEnabled && detailsOpen && !mediaExpanded && GallerySlot.IsVisible)
+            if (bladesEnabled && !desktopMode && detailsOpen && !mediaExpanded && GallerySlot.IsVisible)
                 PositionBladeGallery();
         };
         DetailsBody.SizeChanged += (_, _) => SizeMediaViewer(animate: false);
@@ -200,7 +200,7 @@ public partial class LauncherWindow
         var (width, height) = (size.Width, size.Height);
         if (width < 1 || height < 1) return;
 
-        if (bladesEnabled)
+        if (bladesEnabled && !desktopMode)
         {
             if (double.IsFinite(DetailsBody.Width)) width = Math.Min(width, DetailsBody.Width);
             var contentHeight = Math.Max(1, height - DetailHeaderRow.Height.Value);
@@ -239,11 +239,11 @@ public partial class LauncherWindow
             DetailPoster.Margin = new Thickness(0);
             DetailInformation.MaxHeight = height;
             DetailsMediaColumn.Width = new GridLength(width * .42);
-            DetailPoster.Width = Math.Max(30, Math.Floor(Math.Min(width * .20, height / 1.5)));
+            DetailPoster.Width = Math.Max(30, Math.Floor(Math.Min(width * (desktopMode ? .15 : .20), height / 1.5)));
             DetailPoster.Height = DetailPoster.Width * 1.5;
-            var textAndPlayWidth = Math.Max(1, width * .58 - DetailPoster.Width - 41);
+            var textAndPlayWidth = Math.Max(1, width * .58 - DetailPoster.Width - (desktopMode ? 16 : 41));
             // Fix the text width independently so a larger Play tile cannot cause more wrapping.
-            var playLimit = Math.Min(height * .49, textAndPlayWidth * .46);
+            var playLimit = Math.Min(height * .49, textAndPlayWidth * (desktopMode ? 1 : .46));
             DetailActionCluster.MaxWidth = DetailActionCluster.MaxHeight = playLimit;
             DetailTitleText.MaxWidth = Math.Max(1, textAndPlayWidth - 20);
             DetailTitleFit.MaxHeight = Math.Max(1, height - Math.Min(DetailActionCluster.Height, playLimit) - 28);
@@ -261,15 +261,20 @@ public partial class LauncherWindow
         pointerTimer.Stop();
         var screen = System.Windows.Forms.Cursor.Position;
         lastPointer = new Point(screen.X,screen.Y);
-        Cursor = Cursors.None;
-        ForceCursor = true;
+        if (desktopMode)
+        {
+            ForceCursor = false;
+            Cursor = null;
+            return;
+        }
+        PointerToolTips.HidePointer(this);
     }
 
     private async void OpenGameDetails()
     {
         if (CoverTransitionActive || Selected is not { } game) return;
         using var detailTiming=performance.Measure("Details media "+ThemeName);
-        var waitForPreview = homePreview is not null && CarouselMotion.Enabled && IsActive && HomeScroll.IsVisible;
+        var waitForPreview = !desktopMode && homePreview is not null && CarouselMotion.Enabled && IsActive && HomeScroll.IsVisible;
         CancelHover();
         if (waitForPreview)
         {
@@ -280,19 +285,20 @@ public partial class LauncherWindow
         CloseDetails();
         detailsOpen = true;detailGame=game;galleryGameKey=game.Key;
         ApplyDetailsAppearance();
-        if (WallpaperMovie.Source is not null) WallpaperMovie.Pause();
-        UpdateLiveWallpaper();
         DetailsScroll.ScrollToTop();
         MediaThumbnails.ScrollToLeftEnd();
         MediaStatus.Text = "Loading screenshots and trailers…";
         MediaStatus.Visibility = Visibility.Visible;
         DetailStatus.Text = "";
+        if (desktopMode) ApplyDetailsMetadata(game, DisplayMetadata(game));
         DetailPoster.Source = theme?.BoxImage(theme.CoverArt(game), 450);
         UpdateDetailCase();
         SetDetailPosterCorners();
         DetailLogo.Source = theme?.BoxImage(theme.SteamArt(game, SteamArtworkSlot.Logo), 900);
         GalleryImage.Source = null;
-        DetailBackdrop.Source = theme?.BoxImage(theme.SteamArt(game, SteamArtworkSlot.Hero), 1800);
+        var backdrop = theme?.SteamArt(game, SteamArtworkSlot.Hero);
+        if (desktopMode) backdrop ??= theme?.SteamArt(game, SteamArtworkSlot.Wide);
+        DetailBackdrop.Source = theme?.BoxImage(backdrop, 1800);
         MediaGallery.Visibility = Visibility.Hidden;
         GalleryFrame.Visibility = Visibility.Hidden;
         SetDetailFocus(DetailFocus.Play);
@@ -300,7 +306,7 @@ public partial class LauncherWindow
         MediaCaption.Text = "";
         Render(true);
         RestoreDetailsInput();
-        if (CarouselMotion.Enabled)
+        if (!desktopMode && CarouselMotion.Enabled)
             DetailsPanel.BeginAnimation(OpacityProperty, new DoubleAnimation(.7, 1, TimeSpan.FromMilliseconds(190)) {
                 EasingFunction = CarouselMotion.Ease, FillBehavior = FillBehavior.Stop
             });
@@ -315,7 +321,7 @@ public partial class LauncherWindow
         {
             UpdateRunningArtwork();
         _ = LoadDetailLauncher(game);
-        await LoadDetailsMedia(game);
+        await LoadDetailsMedia(game, autoplay: !desktopMode);
         }
     }
 
@@ -332,7 +338,8 @@ public partial class LauncherWindow
             gallery = media.Items;
             MediaStatus.Text = gallery.Count == 0 ? "No screenshots or trailers available." : "";
             MediaStatus.Visibility = gallery.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
-            if (DetailStatus.Text.Length == 0 && !gallery.Any(item => item.IsTrailer)) DetailStatus.Text = "No trailer listed for this game.";
+            if (DetailStatus.Text.Length == 0 && (!desktopMode || gallery.Count > 0) && !gallery.Any(item => item.IsTrailer))
+                DetailStatus.Text = "No trailer listed for this game.";
             for (var i = 0; i < gallery.Count; i++) AddThumbnail(i);
             if (gallery.Count > 0)
             {
@@ -593,9 +600,6 @@ public partial class LauncherWindow
         SaveMediaSelection();galleryGameKey=null;
         detailsOpen = false;detailGame=null;toolGame=null;
         SetMediaExpanded(false, animate: false);
-        if (!closing.IsCancellationRequested && WindowState == WindowState.Normal && WallpaperMovie.Source is not null)
-            WallpaperMovie.Play();
-        UpdateLiveWallpaper();
         ClearDetailsMedia();
         DetailPoster.Source = DetailBackdrop.Source = DetailLogo.Source = null;
         UpdateDetailCase();
@@ -603,7 +607,7 @@ public partial class LauncherWindow
 
     private void RestoreDetailsInput()
     {
-        if (!detailsOpen || settingsOpen || managementOpen || matchRequest is not null || screenshotReview is not null ||
+        if (desktopMode || !detailsOpen || settingsOpen || managementOpen || matchRequest is not null || screenshotReview is not null ||
             !IsActive || !DetailsPanel.IsVisible || !DetailsPanel.IsEnabled || DetailsPanel.IsKeyboardFocusWithin) return;
         DetailsPanel.Focus();
     }
@@ -701,7 +705,7 @@ public partial class LauncherWindow
 
     private void ResumeDetailTrailer()
     {
-        if (!galleryLinkFallback) _ = StartSelectedTrailer(allowBrowser: false);
+        if (!desktopMode && !galleryLinkFallback) _ = StartSelectedTrailer(allowBrowser: false);
     }
 
     private async Task ChooseTrailer(Game game)
@@ -945,7 +949,7 @@ public partial class LauncherWindow
 
     private void UpdateDetailFocus()
     {
-        var focusInk=bladesEnabled?SettingsBrush("#304517"):Brushes.White;
+        var focusInk=bladesEnabled&&!desktopMode?SettingsBrush("#304517"):Brushes.White;
         var audible = detailFocus == DetailFocus.Media;
         GalleryMovie.IsMuted = !audible;
         if (detailsWeb?.Player.CoreWebView2 is { } browser) browser.IsMuted = !audible;
@@ -986,7 +990,7 @@ public partial class LauncherWindow
     private void SizeMediaViewer(bool animate)
     {
         if (GallerySlot.ActualWidth <= 0 || GallerySlot.ActualHeight <= 0) return;
-        var inlineBlades = bladesEnabled && !mediaExpanded;
+        var inlineBlades = bladesEnabled && !desktopMode && !mediaExpanded;
         var aspect = SelectedGalleryAspect;
         if (inlineBlades)
         {
@@ -999,7 +1003,7 @@ public partial class LauncherWindow
             Canvas.SetTop(GalleryFrame, 0);
         }
         GalleryImage.HorizontalAlignment = GalleryMovie.HorizontalAlignment =
-            mediaExpanded || bladesEnabled ? HorizontalAlignment.Center : HorizontalAlignment.Right;
+            mediaExpanded || inlineBlades ? HorizontalAlignment.Center : HorizontalAlignment.Right;
         GalleryImage.Stretch = Stretch.Uniform;
         var width = mediaExpanded ? Math.Max(GallerySlot.ActualWidth, DetailsBody.ActualWidth * .94) : GallerySlot.ActualWidth;
         var height = mediaExpanded ? Math.Clamp(width * 9 / 16 + 44, GallerySlot.ActualHeight,
@@ -1223,7 +1227,7 @@ public partial class LauncherWindow
 
     private void UpdateSelectionPreview()
     {
-        if (adventureEnabled || xmbEnabled || bladesEnabled || horizonEnabled || !homeTrailersEnabled || closing.IsCancellationRequested || !IsActive || busy || detailsOpen || settingsOpen ||
+        if (desktopMode || adventureEnabled || xmbEnabled || bladesEnabled || horizonEnabled || !homeTrailersEnabled || closing.IsCancellationRequested || !IsActive || busy || detailsOpen || settingsOpen ||
             WindowState != WindowState.Normal || Selected is not { } game)
         {
             CancelHover();

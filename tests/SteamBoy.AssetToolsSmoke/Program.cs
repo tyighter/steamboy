@@ -19,8 +19,8 @@ class Check
  static Type T(string name)=>typeof(Settings).Assembly.GetType("FakeSteam."+name)!;
  static object? Call(Type type,string method,object? target,params object?[] args)=>type.GetMethod(method,Flags)!.Invoke(target,args);
  static void Require(bool value,string text){if(!value)throw new Exception(text);Console.WriteLine("PASS "+text);}
- [STAThread]static void Main(){try{Run();}catch(Exception e){Console.Error.WriteLine(e);Environment.ExitCode=1;}}
- static void Run(){
+ [STAThread]static void Main(string[] args){try{Run(args is ["--xmb-media-only"], args is ["--shared-workbench"]);}catch(Exception e){Console.Error.WriteLine(e);Environment.ExitCode=1;}}
+ static void Run(bool xmbMediaOnly, bool sharedWorkbench){
  var app=new Application{ShutdownMode=ShutdownMode.OnExplicitShutdown};var root=Path.GetFullPath(".build/asset-tools-"+Guid.NewGuid().ToString("N"));var runtime=Path.Combine(root,"library-data","runtime");Directory.CreateDirectory(runtime);File.WriteAllText(Path.Combine(root,"logo.png"),"fixture marker");var carts=Path.Combine(root,"assets","Cartridges");Directory.CreateDirectory(carts);File.Copy("assets/Cartridges/layout.json",Path.Combine(carts,"layout.json"));File.Copy("assets/Cartridges/PS5.png",Path.Combine(carts,"PS5.png"));
  var settings=Settings.Load(Path.Combine(runtime,"launcher.json")) with{ThemePath=Path.Combine(root,"assets","SteamTheme")};var game=new Game("fixture:1","Fixture Game",777001,777001,true);var custom=new SteamCollection("handheld-id","Family Handhelds",[game]);var ps5=new SteamCollection("ps5-id","PS5",[game]);
  var roleType=T("Steam.CollectionRoles");var roleRecord=T("Steam.CollectionRole");object roles=Activator.CreateInstance(roleType,Flags,null,[settings],null)!;
@@ -30,6 +30,14 @@ class Check
  roles=Activator.CreateInstance(roleType,Flags,null,[settings],null)!;Require(ConsoleRole(custom)&&!ConsoleRole(ps5),"Roles persist across reloads");
  var user=Path.Combine(root,"user");var grid=Path.Combine(user,"config","grid");Directory.CreateDirectory(grid);var poster=Path.Combine(grid,game.ArtworkId+"p.png");var logo=Path.Combine(grid,game.ArtworkId+"_logo.png");Pattern(poster,Colors.RoyalBlue,96);Pattern(logo,Colors.Orange);
  var library=new SteamLibrary(null,[],[game],user) with{Collections=[custom]};var theme=new ThemeAssets(settings,library,new LauncherLog(Path.Combine(runtime,"test.log")));
+ if (xmbMediaOnly) { CheckXmbMediaPlacement(settings, library, game); app.Shutdown(); return; }
+ if (sharedWorkbench)
+ {
+     Pattern(Path.Combine(grid, game.ArtworkId + ".png"), Colors.DodgerBlue, 29);
+     CheckMediaCropControls(settings, game, library with { Collections = [ps5] });
+     app.Shutdown();
+     return;
+ }
  Require((string)Call(typeof(ThemeAssets),"CasePlatform",theme,game,library.Collections)! =="gba","Explicit console role drives box platform materials");Require((string)Call(T("Presentation.CartridgeVisual"),"MediaTemplate",null,game,theme,library.Collections)! =="gba","Explicit console role drives cartridge assignment");
  CheckOverlays(root, theme, settings, game, poster, library);
  CheckCollectionEdits(settings, game, library);
@@ -43,6 +51,7 @@ class Check
  CheckGalleryImages(settings, theme.SteamArt(game, SteamArtworkSlot.Poster)!);
  CheckXmbSpacing(theme, game);
  CheckXmbSelectionOutline(theme, game);
+ CheckXmbMediaPlacement(settings, library, game);
  CheckXmbSpine(theme, game);
  CheckPackagedArtworkOverrides(theme);
  var folder=(string)Call(typeof(ThemeAssets),"EditableSpineFolder",theme,game)!;Require(folder.StartsWith(Path.Combine(root,"assets","Spines"))&&folder.Contains("GBA"),"Workbench resolves a safe human-readable spine folder");
@@ -79,13 +88,15 @@ class Check
  var previewLibrary = library with { Collections = [new SteamCollection("ps5-preview", "PS5", [game])] };
  Pattern(Path.Combine(grid, game.ArtworkId + ".png"), Colors.DodgerBlue, 29);
  CheckMediaCropControls(settings, game, previewLibrary);
+ CheckMediaCropControls(settings, game, previewLibrary, caseSides: true);
  Require(File.ReadAllText(layout)==original,"Saving a crop leaves shared template settings intact");
  SetRole(custom,"automatic");Require(!ConsoleRole(custom),"Returning to Automatic removes the custom role");app.Shutdown();Console.WriteLine("PASS asset tools backend checks");
  }
- static void CheckMediaCropControls(Settings settings, Game game, SteamLibrary library)
+ static void CheckMediaCropControls(Settings settings, Game game, SteamLibrary library, bool caseSides = false)
  {
      var log = new LauncherLog(Path.Combine(settings.BaseDirectory, "crop-test.log"));
      var theme = new ThemeAssets(settings, library, log);
+     var original = theme.Get(game);
      var steamWide = theme.SteamArt(game, SteamArtworkSlot.Wide)!;
      var localArt = Path.Combine(settings.BaseDirectory, "disc-art");
      Directory.CreateDirectory(localArt);
@@ -117,15 +128,37 @@ class Check
          try
          {
              var sheetType = sheet.GetType();
-             Navigate(sheet, "AddTrailer");
              var rows = (ListBox)sheetType.GetField("Rows", Flags)!.GetValue(sheet)!;
              Button ActionButton(int index) => (Button)((ListBoxItem)rows.Items[index]).Content;
+             if (caseSides)
+             {
+                 for (var tab = 1; tab <= 3; tab++)
+                 {
+                     Navigate(sheet, "Details");
+                     if (tab == 1)
+                     {
+                         var choose = ChooseCaseLocalImage(sheet);
+                         ActionButton(0).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                         await choose;
+                     }
+                     var controls = rows.Items.OfType<ListBoxItem>().Select(item => item.Content).OfType<StackPanel>()
+                         .SelectMany(panel => panel.Children.OfType<Grid>()).SelectMany(grid => grid.Children.OfType<Button>())
+                         .ToDictionary(System.Windows.Automation.AutomationProperties.GetName);
+                     controls["Pan up"].RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                     controls["Zoom in"].RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                     Navigate(sheet, "Down");
+                     Navigate(sheet, "Play");
+                 }
+                 ActionButton(5).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                 return;
+             }
+             Navigate(sheet, "AddTrailer");
              Require(rows.Items.Count == 5 && Equals(ActionButton(0).Content, "Choose image"),
                  "Media workbench offers Choose image above the crop controls");
              var chooseImage = ChooseLocalImage(sheet);
              ActionButton(0).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
              await chooseImage;
-             await WaitFor(() => Equals(ActionButton(4).Content, "Save image and crop") ? rows : null);
+             await WaitFor(() => Equals(ActionButton(4).Content, "Save image to Steam") ? rows : null);
              await sheet.Dispatcher.InvokeAsync(() => sheet.UpdateLayout(), DispatcherPriority.ContextIdle);
              var controlButtons = rows.Items.Cast<ListBoxItem>().Skip(1).Take(2).SelectMany(row =>
                  ((StackPanel)row.Content).Children.OfType<Grid>().Single().Children.OfType<Button>()).ToArray();
@@ -179,6 +212,9 @@ class Check
              Navigate(sheet, "Play");
              controlButtons[5].RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
              ActionButton(4).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+             var status = (TextBlock)sheetType.GetField("Status", Flags)!.GetValue(sheet)!;
+             await WaitFor(() => status.Text.Contains("active artwork account could not be identified") ? status : null);
+             sheet.Close();
          }
          catch (Exception ex) { failure = ex; sheet.Close(); }
      };
@@ -193,13 +229,29 @@ class Check
      work.GetAwaiter().GetResult();
      window.Close();
      if (failure is not null) throw failure;
-     var crop = Call(typeof(ThemeAssets), "MediaCropFor", theme, game);
-     Require(crop?.Equals(Activator.CreateInstance(T("Presentation.MediaCrop"), .05, .05, 1.1)) == true,
-         "Mouse and controller adjustments save the expected crop for the selected game");
+     if (caseSides)
+     {
+         var updated = new ThemeAssets(settings, library, log).Get(game);
+         SpineAlignment Adjusted(SpineAlignment previous) => previous with
+         {
+             Y = Math.Clamp(previous.Y - .05, -1, 1),
+             ScaleXDelta = Math.Clamp(Math.Round(previous.ScaleXDelta + .10, 2), -.75, 3),
+             ScaleYDelta = Math.Clamp(Math.Round(previous.ScaleYDelta + .10, 2), -.75, 3)
+         };
+         Require(updated.Alignment == Adjusted(original.Alignment) && updated.SideEdits.Right == Adjusted(original.SideEdits.Right) &&
+             updated.SideEdits.Top == Adjusted(original.SideEdits.Top), "Pan and zoom persist independently for all three case faces");
+         Require(updated.SpineRotation == (original.SpineRotation + 90) % 360 &&
+             updated.RightSideRotation == (original.RightSideRotation + 90) % 360 &&
+             updated.SideEdits.TopRotation == (original.SideEdits.TopRotation + 90) % 360,
+             "Down from Zoom in reaches Rotate clockwise and saves each face's independent quarter turn");
+         Require(updated.Spine is not null && ThemeAssets.Image(updated.Spine, 0) is { PixelWidth: 64, PixelHeight: 64 },
+             "A case face can choose a local image and save it without changing Steam artwork");
+         return;
+     }
      var reopened = new ThemeAssets(settings, library, log);
      var savedImage = Call(typeof(ThemeAssets), "MediaImageFor", reopened, game) as string;
-     Require(savedImage is not null && File.ReadAllBytes(savedImage).SequenceEqual(File.ReadAllBytes(replacement)) &&
-         reopened.SteamArt(game, SteamArtworkSlot.Wide) == steamWide, "The custom media image survives reopening and keeps its own Steam artwork slot");
+     Require(savedImage is null && reopened.SteamArt(game, SteamArtworkSlot.Wide) == steamWide,
+         "A failed Steam save leaves the horizontal art in place without creating a separate media image");
 
      async Task ChooseLocalImage(Window sheet)
      {
@@ -212,13 +264,25 @@ class Check
          Navigate(chooser, "Play");
          await pickFile;
      }
-     async Task PickFile(Window sheet)
+     async Task ChooseCaseLocalImage(Window sheet)
+     {
+         var chooser = await WaitFor(() => sheet.OwnedWindows.OfType<Window>().SingleOrDefault(window => window.Title == "Choose left spine artwork"));
+         var choices = (ListBox)chooser.GetType().GetField("Rows", Flags)!.GetValue(chooser)!;
+         Require(choices.Items.Cast<object>().Take(2).Select(item => item.GetType().GetProperty("Label")!.GetValue(item))
+             .SequenceEqual(["SteamGridDB", "Local files"]), "Side artwork uses the same visual source menu as disc artwork");
+         choices.SelectedIndex = 1;
+         var pickFile = PickFile(sheet, confirmMedia: false);
+         Navigate(chooser, "Play");
+         await pickFile;
+     }
+     async Task PickFile(Window sheet, bool confirmMedia = true)
      {
          var picker = await WaitFor(() => sheet.OwnedWindows.OfType<Window>().SingleOrDefault(window => window is ImageFilePicker));
          var entries = (ListBox)picker.GetType().GetField("Entries", Flags)!.GetValue(picker)!;
          entries.SelectedItem = await WaitFor(() => entries.Items.Cast<object>().FirstOrDefault(entry =>
              Equals(entry.GetType().GetProperty("Path")!.GetValue(entry), replacement)));
          Call(picker.GetType(), "Choose", picker);
+         if (!confirmMedia) return;
          var confirm = await WaitFor(() => sheet.OwnedWindows.OfType<Window>().SingleOrDefault(window => window.Title.StartsWith("Preview disc or cartridge artwork")));
          Navigate(confirm, "Play");
      }
@@ -278,7 +342,7 @@ class Check
      var crop = (CroppedBitmap)Call(cropType, "Apply", saved, source, 1d)!;
      Require(crop.PixelWidth == source.PixelWidth / 2 && crop.SourceRect.X == source.PixelWidth - crop.PixelWidth && crop.SourceRect.Y == 0,
          "Media artwork is zoomed and panned within the original before masking");
-     Call(type, "SaveMediaAppearance", assets, epic, saved, null);
+     Call(type, "SaveMediaCrop", assets, epic, saved);
      var reopened = new ThemeAssets(settings, snapshot, log);
      Require(Equals(Call(type, "MediaCropFor", reopened, epic), saved) && !Equals(Call(type, "MediaCropFor", reopened, gba), saved),
          "Disc and cartridge artwork crops persist independently per game");
@@ -399,7 +463,7 @@ class Check
      SaveBox(pokemon, "Default");
      SaveBox(console, "Clamshell", false);
      var reloaded = new ThemeAssets(settings, overlapping, log);
-     Require(Call(typeof(ThemeAssets), "BoxStyle", reloaded, game, pokemon)?.ToString() == "(Default, False)" &&
+     Require(Call(typeof(ThemeAssets), "BoxStyle", reloaded, game, pokemon)?.ToString() == "(Default, True)" &&
          Call(typeof(ThemeAssets), "BoxStyle", reloaded, game, console)?.ToString() == "(Clamshell, False)",
          "Explicit Default survives a restart and each open collection wins for a shared game");
      SaveBox(pokemon, "Cardboard", true);
@@ -408,6 +472,23 @@ class Check
          Call(typeof(ThemeAssets), "BoxStyle", reloaded, game, console)?.ToString() == "(Clamshell, False)" &&
          Call(typeof(ThemeAssets), "BoxStyle", reloaded, game, null)?.ToString() == "(Cardboard, True)",
          "Conflicting collections use their own box and side settings, with the general collection winning outside both");
+     var caseKey = Call(typeof(LauncherWindow), "GameBoxKey", null, game, reloaded, overlapping.Collections, true, game.Name, pokemon)!;
+     var keyType = caseKey.GetType();
+     var cover = reloaded.BoxImage(reloaded.SteamArt(game, SteamArtworkSlot.Poster), 600)!;
+     keyType.GetProperty("Cover")!.SetValue(caseKey, cover);
+     keyType.GetProperty("Spine")!.SetValue(caseKey, cover);
+     keyType.GetProperty("CustomSpine")!.SetValue(caseKey, true);
+     keyType.GetProperty("RightArt")!.SetValue(caseKey, cover);
+     keyType.GetProperty("TopArt")!.SetValue(caseKey, cover);
+     var gameCase = T("Presentation.GameCase");
+     var coloredModel = Call(gameCase, "BuildPrepared", null, caseKey)!;
+     keyType.GetProperty("CoverColoredSides")!.SetValue(caseKey, false);
+     var customModel = Call(gameCase, "BuildPrepared", null, caseKey)!;
+     object? Face(object model, string side) => model.GetType().GetProperty(side)!.GetValue(model);
+     Require(Face(coloredModel, "Spine") is DrawingBrush && Face(coloredModel, "Right") is DrawingBrush &&
+         Face(coloredModel, "Top") is SolidColorBrush { Color: var color } && color == Colors.RoyalBlue &&
+         Face(customModel, "Right") is ImageBrush && Face(customModel, "Top") is ImageBrush,
+         "Cover colors override custom artwork on all sides, and disabling the option restores side artwork");
  }
 
  static void CheckLocalCollectionEditor(LauncherWindow launcher, Window owner, ThemeAssets assets,
@@ -544,8 +625,14 @@ class Check
          }
          Set("shelf", Enum.Parse(type.GetNestedType("Shelf", Flags)!, shelf));
          type.GetMethod("Render", Flags, null, [typeof(bool)], null)!.Invoke(launcher, [false]);
-         if (view == "Members") Require(ReferenceEquals(type.GetProperty("CollectionToEdit", Flags)!.GetValue(launcher), collection),
-             "An open Standard collection can be edited from its games shelf");
+         if (view == "Members")
+         {
+             Require(ReferenceEquals(type.GetProperty("CollectionToEdit", Flags)!.GetValue(launcher), collection),
+                 "An open Standard collection can be edited from its games shelf");
+             Require(Equals(((Button)Get("SteamButton")!).Content, "Edit collection") &&
+                 Equals(((Button)Get("XButton")!).Content, "Play"),
+                 "The collection footer offers editing on Y and playing on X");
+         }
          var row = Get(shelf == "Recent" ? "Cases" : "MembersRow")!;
          var index = shelf == "Recent" ? 1 : 0;
          var timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(20) };
@@ -1262,6 +1349,64 @@ class Check
      menu.Update(assets, [], games, 0, 2, null, null, true);
      Require(ReferenceEquals(views[1], formerSelection) && formerSelection.BorderThickness.Left == 0 &&
          ((Border)views[2]).BorderThickness.Left == 2, "Reused XMB covers lose the outline when selection moves");
+ }
+
+ static void CheckXmbMediaPlacement(Settings settings, SteamLibrary library, Game game)
+ {
+     var type = typeof(XmbMenu);
+     var fixture = game with { Key = "xmb:media", Name = "Featured game" };
+     var log = new LauncherLog(Path.Combine(settings.BaseDirectory, "xmb-media.log"));
+     var window = new Window { Width = 1000, Height = 600, ShowActivated = false, ShowInTaskbar = false };
+     window.Show();
+     try
+     {
+         foreach (var (platform, cartridge) in new[] { ("Nintendo Switch 2", true), ("Game Boy Advance", true), ("Xbox 360", false) })
+         {
+             var collection = new SteamCollection(platform, platform, [fixture]);
+             var artwork = new ThemeAssets(settings, library with { Collections = [collection] }, log);
+             var menu = new XmbMenu();
+             type.GetProperty("ShowFeaturedMedia", Flags)!.SetValue(menu, true);
+             window.Content = menu;
+             menu.Update(artwork, [collection], [fixture], 0, 0, null, null, false);
+             window.UpdateLayout();
+             window.Dispatcher.Invoke(() => { }, DispatcherPriority.ContextIdle);
+             var stage = (Canvas)type.GetField("stage", Flags)!.GetValue(menu)!;
+             var mediaLayer = (Canvas)type.GetField("games", Flags)!.GetValue(menu)!;
+             mediaLayer.Width = stage.Width;
+             mediaLayer.Height = stage.Height;
+             window.UpdateLayout();
+             var title = (TextBlock)type.GetField("title", Flags)!.GetValue(menu)!;
+             var titleCenter = title.TranslatePoint(new Point(0, title.ActualHeight / 2), stage).Y;
+             var frame = (Border)Call(type, "ArtworkElement", menu, 0)!;
+             var visual = Call(type, "FeaturedMedia", menu, 0)!;
+             Require((bool)visual.GetType().GetProperty("IsDisc", Flags)!.GetValue(visual)! == !cartridge,
+                 $"XMB uses the physical media type for {platform}");
+             Require(frame.RenderTransform is ScaleTransform scale && scale.ScaleX == (cartridge ? 2.25 : 1.5) && scale.ScaleX == scale.ScaleY,
+                 cartridge ? $"{platform} cartridges get a 50% selected-size increase" : $"{platform} discs retain their selected size");
+
+             var snapshot = new RenderTargetBitmap(1920, 1080, 96, 96, PixelFormats.Pbgra32);
+             snapshot.Render(mediaLayer);
+             const int height = 500, top = 285, width = 360;
+             var pixels = new byte[width * height * 4];
+             snapshot.CopyPixels(new Int32Rect(280, top, width, height), pixels, width * 4, 0);
+             var first = height;
+             var last = -1;
+             var right = -1;
+             for (var y = 0; y < height; y++)
+             for (var x = 0; x < width; x++)
+             {
+                 if (pixels[(y * width + x) * 4 + 3] < 128) continue;
+                 first = Math.Min(first, y);
+                 last = y;
+                 right = Math.Max(right, x);
+             }
+             var pixelCenter = top + (first + last + 1) / 2d;
+             Require(first < last && Math.Abs(pixelCenter - titleCenter) <= 5,
+                 $"{platform} visible pixels line up with the title (offset {pixelCenter - titleCenter:0.0} px)");
+             Require(280 + right < title.TranslatePoint(new Point(), stage).X, $"{platform} artwork leaves room for the title");
+         }
+     }
+     finally { window.Close(); }
  }
 
  static void CheckPackagedArtworkOverrides(ThemeAssets theme)

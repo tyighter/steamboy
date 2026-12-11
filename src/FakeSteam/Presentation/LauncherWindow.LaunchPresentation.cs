@@ -15,6 +15,7 @@ public partial class LauncherWindow
     {
         token.ThrowIfCancellationRequested();var owner=Desktop.WindowProcessId(window);
         if(!Desktop.GameWindowOpen(window,owner))return false;
+        FadeWallpaperForGame();
         _ = pad.SetGameInput(true);focusReturnTimer.Stop();Topmost=false;
         Desktop.MinimizeBigPicture();
         var activated=Desktop.ActivateGame(this,window);
@@ -35,6 +36,7 @@ public partial class LauncherWindow
         log.Write($"Retried game foreground handoff to PID {handoffOwner}: activated={activated}.");
     }
     private CarouselVisual? launchMedia;
+    private bool launchFromFeaturedCartridge;
     private string? launchMediaGameKey;
     private bool statusMedia;
     private string launchVisualPhase="Idle";
@@ -153,14 +155,29 @@ public partial class LauncherWindow
         {
             ShowLaunchPoster(game);await Dispatcher.Yield(DispatcherPriority.Normal);token.ThrowIfCancellationRequested();
             if(sequence!=launchVisualSequence||theme is not { CartridgeMediaEnabled: true }||launchArtwork is null)return;
-            var preparation=System.Diagnostics.Stopwatch.StartNew();
-            launchMedia=CartridgeVisual.CreateWithSurface(game,theme,library.Collections,LaunchEffectSurface);
-            if(launchMedia is null)return;
-            LaunchMediaHost.Children.Add(launchMedia.Element);PositionLaunchMedia();CaptureLaunchArtwork();
-            log.Write($"Launch media and cover prepared in {preparation.ElapsedMilliseconds} ms.");
-            token.ThrowIfCancellationRequested();launchVisualPhase="Fading";
-            await FadeLaunchMedia(token);launchVisualPhase="Hold";await Task.Delay(500,token);
+            if (!detailsOpen && ThemeIndex == 0 && shelf == Shelf.Recent && recentIndex == 0 &&
+                recent.FirstOrDefault()?.Key == game.Key && Cases.VisibleFeatured is { IsDisc: false } featured &&
+                ReferenceEquals(launchArtwork, featured.Element))
+            {
+                // Keep the cartridge in its laid-out tile so there is no resized copy during the handoff.
+                launchMedia = featured;
+                launchFromFeaturedCartridge = true;
+                launchArtwork = null;
+                launchVisualPhase = "Hold";
+                await Task.Delay(500, token);
+            }
+            else
+            {
+                var preparation=System.Diagnostics.Stopwatch.StartNew();
+                launchMedia=CartridgeVisual.CreateWithSurface(game,theme,library.Collections,LaunchEffectSurface);
+                if(launchMedia is null)return;
+                LaunchMediaHost.Children.Add(launchMedia.Element);PositionLaunchMedia();CaptureLaunchArtwork();
+                log.Write($"Launch media and cover prepared in {preparation.ElapsedMilliseconds} ms.");
+                token.ThrowIfCancellationRequested();launchVisualPhase="Fading";
+                await FadeLaunchMedia(token);launchVisualPhase="Hold";await Task.Delay(500,token);
+            }
             if(sequence!=launchVisualSequence)return;
+            if (launchFromFeaturedCartridge) launchMedia.SetMediaYaw?.Invoke(null, true);
             launchVisualPhase="Animating";launchMedia.Pose(0,true,true);launchMedia.SetOutline?.Invoke(false);launchActiveEffect=launchEffectTarget?.Effect;
             if(launchMedia.MotionReady is {} ready)await ready().WaitAsync(token);
             launchMotionReadyAt=Environment.TickCount64;launchVisualPhase="ReadyHold";
@@ -188,5 +205,28 @@ public partial class LauncherWindow
         try{await done.Task;}finally{timer.Stop();}
     }
     private void ClearLaunchPresentation(){gameHandoffTimer?.Stop();handoffWindow=IntPtr.Zero;ClearLaunchVisuals();}
-    private void ClearLaunchVisuals(){statusMedia=false;launchMediaGameKey=null;launchVisualPhase="Idle";launchVisualSequence++;launchMedia?.Pose(0,false,false);launchMedia=null;if(launchEffectTarget is not null&&ReferenceEquals(launchEffectTarget.Effect,launchActiveEffect))launchEffectTarget.Effect=launchPreviousEffect;launchEffectTarget=null;launchPreviousEffect=null;launchActiveEffect=null;RestoreLaunchArtwork();LaunchSceneSurface.Effect=null;LaunchMediaHost.Children.Clear();LaunchPosterHost.Children.Clear();LaunchShield.Visibility=Visibility.Collapsed;}
+    private void ClearLaunchVisuals()
+    {
+        statusMedia = false;
+        launchMediaGameKey = null;
+        launchVisualPhase = "Idle";
+        launchVisualSequence++;
+        launchMedia?.Pose(0, false, false);
+        launchMedia = null;
+        if (launchFromFeaturedCartridge)
+        {
+            launchFromFeaturedCartridge = false;
+            Cases.RestoreFeaturedPose();
+        }
+        if (launchEffectTarget is not null && ReferenceEquals(launchEffectTarget.Effect, launchActiveEffect))
+            launchEffectTarget.Effect = launchPreviousEffect;
+        launchEffectTarget = null;
+        launchPreviousEffect = null;
+        launchActiveEffect = null;
+        RestoreLaunchArtwork();
+        LaunchSceneSurface.Effect = null;
+        LaunchMediaHost.Children.Clear();
+        LaunchPosterHost.Children.Clear();
+        LaunchShield.Visibility = Visibility.Collapsed;
+    }
 }

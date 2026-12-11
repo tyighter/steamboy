@@ -40,10 +40,18 @@ public sealed partial class ThemeAssets
         return File.Exists(path) ? path : null;
     }
 
-    internal void SaveMediaAppearance(Game game, MediaCrop crop, string? newImagePath)
+    internal void SaveMediaCrop(Game game, MediaCrop crop) =>
+        SaveMediaAppearance(game, crop, mediaCrops.GetValueOrDefault(game.Key)?.Image);
+
+    internal void ClearStandaloneMediaImage(Game game)
+    {
+        if (mediaCrops.GetValueOrDefault(game.Key)?.Image is not null)
+            SaveMediaAppearance(game, MediaCropFor(game), null);
+    }
+
+    private void SaveMediaAppearance(Game game, MediaCrop crop, string? image)
     {
         var updated = new Dictionary<string, MediaAppearance>(mediaCrops);
-        var image = Path.GetFileName(newImagePath) ?? updated.GetValueOrDefault(game.Key)?.Image;
         if (crop == MediaCrop.Centered && image is null) updated.Remove(game.Key);
         else updated[game.Key] = new(crop.X, crop.Y, crop.Zoom, image);
         Directory.CreateDirectory(settings.BaseDirectory);

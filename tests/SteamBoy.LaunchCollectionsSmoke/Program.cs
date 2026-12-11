@@ -21,14 +21,20 @@ static double DiscAngle(object media){
 }
 static void Require(bool ok,string message){if(!ok)throw new Exception(message);Console.WriteLine("PASS "+message);}
 static void Shot(FrameworkElement view,string file){view.UpdateLayout();var image=new RenderTargetBitmap((int)view.ActualWidth,(int)view.ActualHeight,96,96,PixelFormats.Pbgra32);image.Render(view);var png=new PngBitmapEncoder();png.Frames.Add(BitmapFrame.Create(image));using var stream=File.Create(file);png.Save(stream);}
-[STAThread]static void Main()
+[STAThread]static void Main(string[] args)
 {
 var root=Path.GetFullPath(".build/launch-collections-runtime");Directory.CreateDirectory(root);File.WriteAllText(Path.Combine(root,"theme.json"),"\"standard\"");File.WriteAllText(Path.Combine(root,"home-trailers.json"),"false");File.WriteAllText(Path.Combine(root,"audio-options.json"),"{\"ThemeSounds\":false,\"AdventureAmbience\":false}");foreach(var file in new[]{"launchbox-catalog.zip","launchbox-metadata.json","launchbox-media.json","launchbox-matches.json"})if(File.Exists("library-data/runtime/"+file))File.Copy("library-data/runtime/"+file,Path.Combine(root,file),true);
 File.Delete(Path.Combine(root,"recent-launches.json"));var app=new Application();var settings=Settings.Load(Path.Combine(root,"launcher.json")) with{Input="keyboard",AnimateWallpaper=false,ThemePath=Path.GetFullPath("assets/SteamTheme")};var win=new LauncherWindow(settings,new LauncherLog(Path.Combine(root,"check.log")));
 typeof(LauncherWindow).GetEvent("StartupReady",Hidden)!.GetAddMethod(true)!.Invoke(win,[new EventHandler(async(_,_)=>{try{
 Set(win,"startupComplete",true);Call(win,"Render",false);await Task.Delay(100);var theme=(ThemeAssets)Field(win,"theme");var library=(SteamLibrary)Field(win,"library");var recent=(IReadOnlyList<Game>)Field(win,"recent");
+if (args is ["--featured-cartridge"])
+{
+    var featuredGame = library.Collections.First(c => c.Name.Equals("GBA", StringComparison.OrdinalIgnoreCase)).Games.First();
+    await CheckFeaturedCartridge(win, featuredGame);
+    return;
+}
 var cover=theme.CollectionCover(new SteamCollection("brand-new-3ds-id","3DS",[]));Require(cover is not null&&Path.GetFullPath(cover)==Path.GetFullPath("assets/Collection Covers/3DS.png"),"New 3DS collection resolves its named PNG without a manifest entry");Require(!Directory.Exists("assets/SteamTheme/Collection Covers")&&File.Exists("assets/Collection Covers/untitled.af"),"Collection cover folder moved with editing files preserved");
-var gameCase=typeof(ThemeAssets).Assembly.GetType("FakeSteam.Presentation.GameCase")!;var bitmap=ThemeAssets.Image(cover,120)!;object?[] preparedArgs=["Background case",bitmap,null,.22,false,0,false,false,"switch",null,false,null,null,false,default(SpineAlignment),0,false];await Task.Run(()=>gameCase.GetMethod("Prepare",Static)!.Invoke(null,preparedArgs));var keyType=gameCase.GetNestedType("CaseKey",BindingFlags.NonPublic)!;var key=Activator.CreateInstance(keyType,BindingFlags.Instance|BindingFlags.NonPublic|BindingFlags.Public,null,preparedArgs,null)!;var prepared=gameCase.GetMethod("Prepared",Static)!.Invoke(null,[key])!;var repeated=gameCase.GetMethod("Prepared",Static)!.Invoke(null,[key]);Require(ReferenceEquals(prepared,repeated),"Case models are reused across visits");Require(((System.Windows.Media.Media3D.Model3DGroup)prepared.GetType().GetProperty("Main")!.GetValue(prepared)!).IsFrozen,"Background-prepared geometry is frozen and shareable");
+var gameCase=typeof(ThemeAssets).Assembly.GetType("FakeSteam.Presentation.GameCase")!;var bitmap=ThemeAssets.Image(cover,120)!;object?[] preparedArgs=["Background case",bitmap,null,.22,false,0,false,false,"switch",null,false,null,null,false,default(SpineAlignment),0,false];await Task.Run(()=>gameCase.GetMethod("Prepare",Static)!.Invoke(null,preparedArgs));var keyType=gameCase.GetNestedType("CaseKey",BindingFlags.NonPublic)!;object?[] keyArgs=[..preparedArgs,Enum.Parse(keyType.GetProperty("BoxType")!.PropertyType,"Default"),false,default(CaseSideEdits)];var key=Activator.CreateInstance(keyType,BindingFlags.Instance|BindingFlags.NonPublic|BindingFlags.Public,null,keyArgs,null)!;var prepared=gameCase.GetMethod("Prepared",Static)!.Invoke(null,[key])!;var repeated=gameCase.GetMethod("Prepared",Static)!.Invoke(null,[key]);Require(ReferenceEquals(prepared,repeated),"Case models are reused across visits");Require(((System.Windows.Media.Media3D.Model3DGroup)prepared.GetType().GetProperty("Main")!.GetValue(prepared)!).IsFrozen,"Background-prepared geometry is frozen and shareable");
 Call(win,"ApplyTheme",3);var many=Enumerable.Range(0,45).Select(i=>recent[i%recent.Count] with{Key="fixture:"+i,Name="Game "+i}).ToArray();Set(win,"recent",many);Set(win,"bladesPage",1);Call(win,"Render",false);var view=Field(win,"BladesView");var columns=(int)view.GetType().GetProperty("GridColumns",Hidden)!.GetValue(view)!;var home=Field(view,"homeGrid");Require(((System.Collections.ICollection)Field(home,"items")).Count==columns*2,"Blades recents are capped at two rows");Set(win,"bladesFocus",columns*2+1);Call(win,"Render",false);var execute=typeof(LauncherWindow).GetMethod("Execute",Hidden)!;var padType=execute.GetParameters()[0].ParameterType;execute.Invoke(win,[Enum.Parse(padType,"Down")]);Require((int)Field(win,"bladesFocus")<=columns*2+1,"Blades controller cannot enter a third row");
 Set(win,"bladesFocus",2);Call(win,"Render",false);win.UpdateLayout();
 var posterViews=(System.Collections.IDictionary)Field(home,"views");
@@ -103,12 +109,12 @@ var actionType=typeof(LauncherWindow).GetNestedType("PrimaryAction",BindingFlags
 Set(win,"primaryAction",Activator.CreateInstance(actionType,selectedForRunning.Key,"Resume",testHandle,null));Call(win,"UpdateRunningArtwork");Require(Field(win,"launchMedia") is not null&&((Image)Field(win,"DetailPoster")).Opacity==0,"A running game shows native media rather than its cover in details");
 Set(win,"primaryAction",Activator.CreateInstance(actionType,selectedForRunning.Key,"Play",IntPtr.Zero,null));Call(win,"UpdateRunningArtwork");for(var i=0;i<250&&(bool)Field(win,"detailsReturning");i++)await Task.Delay(10);Require(Field(win,"launchMedia") is null&&((Image)Field(win,"DetailPoster")).Opacity==1,"A stopped game returns to its cover");testGame.Close();
 var focusType=typeof(LauncherWindow).GetNestedType("DetailFocus",BindingFlags.NonPublic)!;
-Call(win,"SetDetailFocus",Enum.Parse(focusType,"Play"));Call(win,"ExecuteInput",Enum.Parse(padType,"Down"),true);
-Require(Field(win,"detailFocus").ToString()=="Match","One Down press from Play selects the lower-left button");
-Call(win,"ExecuteInput",Enum.Parse(padType,"Down"),false);Require(Field(win,"detailFocus").ToString()=="Match","Steam keyboard echo cannot move selection a second time");
-Call(win,"SetDetailFocus",Enum.Parse(focusType,"Play"));Set(win,"busy",true);Set(win,"libraryRefreshing",true);Set(win,"libraryInputContext",Call(win,"InputContext"));Call(win,"Execute",Enum.Parse(padType,"Down"));Require(Field(win,"detailFocus").ToString()=="Play","Input waits while the library refresh is applying");Set(win,"busy",false);Set(win,"libraryRefreshing",false);Call(win,"DrainLibraryInput");Require(Field(win,"detailFocus").ToString()=="Match","A press during a library refresh is delivered afterward");
+Call(win,"SetDetailFocus",Enum.Parse(focusType,"Play"));Call(win,"ExecuteInput",Enum.Parse(padType,"Next"),true,false);
+Require(Field(win,"detailFocus").ToString()=="Controller","One Right press from Play selects Controller");
+Call(win,"ExecuteInput",Enum.Parse(padType,"Next"),false,false);Require(Field(win,"detailFocus").ToString()=="Controller","Steam keyboard echo cannot move selection a second time");
+Call(win,"SetDetailFocus",Enum.Parse(focusType,"Play"));Set(win,"busy",true);Set(win,"libraryRefreshing",true);Set(win,"libraryInputContext",Call(win,"InputContext"));Call(win,"Execute",Enum.Parse(padType,"Next"));Require(Field(win,"detailFocus").ToString()=="Play","Input waits while the library refresh is applying");Set(win,"busy",false);Set(win,"libraryRefreshing",false);Call(win,"DrainLibraryInput");Require(Field(win,"detailFocus").ToString()=="Controller","A press during a library refresh is delivered afterward");
 var poster=((Image)Field(win,"DetailPoster")).Source;var thumbnails=Field(win,"MediaStrip");Call(win,"BeginDetailsReturn");await (Task)Call(win,"RefreshLibrary",true)!;
-Require(ReferenceEquals(poster,((Image)Field(win,"DetailPoster")).Source)&&ReferenceEquals(thumbnails,Field(win,"MediaStrip"))&&Field(win,"detailFocus").ToString()=="Match","Return refresh preserves the loaded page and its selection");
+Require(ReferenceEquals(poster,((Image)Field(win,"DetailPoster")).Source)&&ReferenceEquals(thumbnails,Field(win,"MediaStrip"))&&Field(win,"detailFocus").ToString()=="Controller","Return refresh preserves the loaded page and its selection");
 Require(((UIElement)Field(win,"DetailsPanel")).Opacity==1&&((FrameworkElement)Field(win,"DetailsPanel")).CacheMode is null,"The rest of the details page remains fully visible without a full-page cache or fade");await (Task)Call(win,"FinishDetailsReturn")!;
 var pad=Field(win,"pad");Set(pad,"previous",(ushort)0x1000);pad.GetType().GetMethod("Reset")!.Invoke(pad,null);
 Require((bool)pad.GetType().GetMethod("ArmInput",Hidden)!.Invoke(pad,[(ushort)2])!,"A fresh Down press after releasing confirm is accepted without an extra neutral sample");
@@ -118,7 +124,32 @@ foreach(var selection in new[]{(Theme:3,Focus:0),(Theme:3,Focus:3),(Theme:2,Focu
 Call(win,"ApplyTheme",0);Call(win,"Render",false);var before=(SteamLibrary)Field(win,"library");var promote=before.Recent.ElementAt(3);Set(win,"recentIndex",3);Call(win,"Render",false);await (Task)Call(win,"BeginLaunchPresentation",promote,CancellationToken.None)!;
 var runningMedia=Field(win,"launchMedia");Call(win,"PromoteHomeLaunch",promote);Require(ReferenceEquals(Field(Field(win,"Cases"),"featured"),runningMedia)&&Field(win,"launchMedia") is null&&((UIElement)Field(win,"LaunchShield")).Visibility==Visibility.Collapsed,"The single running media visual moves into recents and the old overlay disappears before returning");Require(((IReadOnlyList<Game>)Field(win,"recent"))[0].Key==promote.Key&&(int)Field(win,"recentIndex")==0,"Running home game moves directly to the selected first recent slot");
 var merged=(SteamLibrary)Call(win,"ApplyRecentLaunches",before)!;Require(merged.Recent[0].Key==promote.Key&&merged.Recent.Count(g=>g.Key==promote.Key)==1,"Recent promotion survives a Steam rescan without duplicates");Require(File.Exists(Path.Combine(root,"recent-launches.json")),"Recent launch order is saved locally");var featured=Field(Field(win,"Cases"),"featured");var ready=(Func<Task>)featured.GetType().GetProperty("MotionReady")!.GetValue(featured)!;Require(ready().IsCompletedSuccessfully,"Transferred media keeps its already-running launch motion");var beforeHomeReturn=Field(Field(win,"Cases"),"featured");Call(win,"ReadyAfterGame");Require(ReferenceEquals(beforeHomeReturn,Field(Field(win,"Cases"),"featured")),"Home return preserves the same media instance for spin-down");await (Task)Call(win,"FinishDetailsReturn")!;Require(Field(Field(win,"Cases"),"featured") is not null,"Returned most-recent slot retains idle physical media");Require(!(bool)Field(win,"detailsReturning")&&Field(win,"launchMedia") is null&&Field(Field(win,"Cases"),"featured") is not null,"Home return shows one idle physical-media visual with no old overlay");
+if (cartridgeGame is not null) await CheckFeaturedCartridge(win, cartridgeGame);
 Console.WriteLine("PASS launch and collection integration");
 }catch(Exception error){foreach(var other in app.Windows.Cast<Window>().Where(window=>window!=win).ToArray())other.Close();Console.Error.WriteLine(error);Environment.ExitCode=1;}finally{Call(win,"ClearLaunchPresentation");Set(win,"ExitResident",true);win.Close();}})]);app.Run(win);
+}
+
+static async Task CheckFeaturedCartridge(LauncherWindow win, Game cartridgeGame)
+{
+    var current = (SteamLibrary)Field(win, "library");
+    Set(win, "library", current with { Recent = [cartridgeGame, .. current.Recent.Where(g => g.Key != cartridgeGame.Key)] });
+    Call(win, "ResetRecent", cartridgeGame.Key);
+    Call(win, "Render", false);
+    win.UpdateLayout();
+    var cases = Field(win, "Cases");
+    var cartridge = Field(cases, "featured");
+    var element = (FrameworkElement)cartridge.GetType().GetProperty("Element")!.GetValue(cartridge)!;
+    var tile = element.Parent;
+    Set(win, "busy", true);
+    var launch = (Task)Call(win, "BeginLaunchPresentation", cartridgeGame, CancellationToken.None)!;
+    for (var i = 0; i < 100 && Field(win, "launchVisualPhase").ToString() == "Poster"; i++) await Task.Delay(10);
+    Require(ReferenceEquals(cartridge, Field(win, "launchMedia")) &&
+        ReferenceEquals(tile, element.Parent) && ((Grid)Field(win, "LaunchPosterHost")).Children.Count == 0 &&
+        ((Grid)Field(win, "LaunchMediaHost")).Children.Count == 0, "Launching a featured cartridge keeps the original in its tile without an overlay copy");
+    await launch.WaitAsync(TimeSpan.FromSeconds(15));
+    Call(win, "PromoteHomeLaunch", cartridgeGame);
+    Require(ReferenceEquals(cartridge, Field(cases, "featured")), "The running-game handoff reuses the featured cartridge");
+    Require(ReferenceEquals(tile, element.Parent), "The featured cartridge stays in the same tile during handoff");
+    Call(win, "ReadyAfterGame");
 }
 }

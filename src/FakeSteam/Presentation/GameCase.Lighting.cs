@@ -30,7 +30,7 @@ internal static partial class GameCase
         result.Freeze();return result;
     }
     private static Model3DGroup LitCaseMesh(Brush front,Brush spine,double depth,double halfWidth,double radius,double alpha,
-        Brush rightSide,Brush topSide,bool fades,ObjectFinish finish,Brush? bevelShell,int rightRotation)
+        Brush rightSide,Brush topSide,bool fades,ObjectFinish finish,Brush? bevelShell,int rightRotation,Brush? bottomSide)
     {
         var profile=radius>0?RoundedProfile(halfWidth,HalfHeight,radius):new Point[]{new(-halfWidth,-HalfHeight),new(halfWidth,-HalfHeight),new(halfWidth,HalfHeight),new(-halfWidth,HalfHeight)};
         var edgeRadius = finish == ObjectFinish.Cardboard ? 0 : Math.Min(.018, depth * .12) * .22;
@@ -110,7 +110,7 @@ internal static partial class GameCase
         if (gradientShell)
             for (var i = 0; i < bottomMesh.TextureCoordinates.Count; i++)
                 bottomMesh.TextureCoordinates[i] = new Point(bottomMesh.TextureCoordinates[i].X, ArtworkV(bottomMesh.Positions[i].Y));
-        Add(leftMesh,spine);Add(rightMesh,rightSide);Add(topMesh,topSide);Add(bottomMesh,gradientShell ? shell : topSide);
+        Add(leftMesh,spine);Add(rightMesh,rightSide);Add(topMesh,topSide);Add(bottomMesh,gradientShell ? shell : bottomSide ?? topSide);
         var back=new MeshGeometry3D();ObjectLighting.Quad(back,new(halfWidth,-HalfHeight,-depth),new(-halfWidth,-HalfHeight,-depth),new(-halfWidth,HalfHeight,-depth),new(halfWidth,HalfHeight,-depth),new(0,1),new(1,1),new(1,0),new(0,0));Add(back,new SolidColorBrush(Color.FromRgb(32,32,35)));
         if (roundingMesh.Positions.Count > 0) Add(roundingMesh, shell);
         Brush printBrush = front;

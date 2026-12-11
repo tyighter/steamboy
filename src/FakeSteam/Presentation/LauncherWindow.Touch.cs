@@ -50,6 +50,7 @@ public partial class LauncherWindow
         if(busy||!startupComplete||managementOpen||source is null||pointerGesture)return false;
         var parents=PointerParents(source).ToArray();
         if(parents.Any(p=>p is TextBoxBase or PasswordBox or Slider or ScrollBar or ComboBox or ButtonBase))return false;
+        if (parents.Contains(DesktopLibrary)) return false;
         var scroll=parents.OfType<ScrollViewer>().FirstOrDefault();
         if(nativeTouch&&scroll is not null&&scroll!=HomeScroll)return false; // Native scrolling retains control interaction and inertia.
         var navigation=parents.Any(p=>ReferenceEquals(p,HomeScroll)||ReferenceEquals(p,XmbView)||ReferenceEquals(p,BladesView)||ReferenceEquals(p,HorizonView)||ReferenceEquals(p,AdventureHost));

@@ -22,15 +22,24 @@ public partial class LauncherWindow
             var ink=SettingsBrush(index==3?(darkBlades?"#FFFFFF":"#000000"):index==1?"#E5E9F2":"#FFFFFF");
             var muted=SettingsBrush(index==3?(darkBlades?"#FFFFFF":"#000000"):index==1?"#C4D3EA":"#B8CDD8");
             var accent=SettingsBrush(index==3?(darkBlades?"#94CCF5":"#326592"):index==1?"#D9DFEA":"#E7F7FF");
-            var control=SettingsBrush(index==3?(darkBlades?"#172C3D":"#D0E7F6"):index==1?"#182B50":index==2?"#343F5268":"#171717");
-            var hover=SettingsBrush(index==3?(darkBlades?"#294D69":"#B3D9F1"):index==1?"#2B426C":index==2?"#50677F96":"#363636");
+            var control=index==0?StandardControls.Secondary:index==2?StandardControls.XmbSecondary:SettingsBrush(index==3?(darkBlades?"#172C3D":"#D0E7F6"):index==1?"#182B50":"#171717");
+            var hover=index==0?StandardControls.Primary:index==2?StandardControls.XmbPrimary:SettingsBrush(index==3?(darkBlades?"#294D69":"#B3D9F1"):index==1?"#2B426C":"#363636");
             var line=SettingsBrush(index==3?(darkBlades?"#6594B6":"#527C9B"):index==1?"#8C96AE":"#7095AABD");
             settingsColors=(control,hover,line,accent);
             foreach(var ((node,property),value) in settingsOriginals){if(value==DependencyProperty.UnsetValue)node.ClearValue(property);else node.SetValue(property,value);}
             settingsAppearance=index;
+            Resources[typeof(Button)] = FindResource(index switch { 0 => "LauncherStandardButton", 2 => "LauncherXmbButton", _ => "LauncherLegacyButton" });
+            StandardControls.ApplyPalette(Resources, index);
+            Resources["SettingsCapsuleRadius"] = index switch { 0 => StandardControls.Radius, 2 => StandardControls.XmbRadius, _ => new CornerRadius(17) };
             var palette = DialogPalette.For(index);
             palette.Apply(Resources);
             Resources["SettingsTextBrush"]=index==0?Brushes.White:ink;Resources["SettingsControlBrush"]=control;Resources["SettingsHoverBrush"]=hover;Resources["SettingsAccentBrush"]=index==0?Brushes.White:accent;
+            if (index == 0)
+            {
+                SetSettingsValue(SettingsUpdateFlag, Control.BackgroundProperty, StandardControls.Primary);
+                SetSettingsValue(SettingsUpdateFlag, Control.BorderBrushProperty, Brushes.Transparent);
+                SetSettingsValue(SettingsUpdateText, TextBlock.ForegroundProperty, Brushes.White);
+            }
             if(index==0)SettingsScroll.Resources.Remove(typeof(System.Windows.Controls.Primitives.ScrollBar));
             else{
                 var scrollStyle=new Style(typeof(System.Windows.Controls.Primitives.ScrollBar),(Style)FindResource(typeof(System.Windows.Controls.Primitives.ScrollBar)));
@@ -42,7 +51,7 @@ public partial class LauncherWindow
                     if (inlineNames.Contains(node)) continue;
                     if(node is TextBlock text){var secondary=text.ReadLocalValue(TextBlock.ForegroundProperty) is SolidColorBrush brush&&brush.Color.R<220;SetSettingsValue(text,TextBlock.ForegroundProperty,secondary?muted:ink);SetSettingsValue(text,TextBlock.FontFamilyProperty,new FontFamily(index==1?"Consolas":"Segoe UI"));SetSettingsValue(text,EffectProperty,index==3?BladesMenu.LetterHalo(darkBlades):null!);}
                     if(node is Control c){SetSettingsValue(c,Control.ForegroundProperty,ink);SetSettingsValue(c,Control.FontFamilyProperty,new FontFamily(index==1?"Consolas":"Segoe UI"));}
-                    if(node is Button button){SetSettingsValue(button,Control.BackgroundProperty,control);SetSettingsValue(button,Control.BorderBrushProperty,line);SetSettingsValue(button,Control.TemplateProperty,SettingsButtonTemplate(index,hover,accent));}
+                    if(node is Button button){SetSettingsValue(button,Control.BackgroundProperty,index==2&&button==SettingsUpdateFlag?hover:control);SetSettingsValue(button,Control.BorderBrushProperty,index==2?Brushes.Transparent:line);SetSettingsValue(button,Control.TemplateProperty,SettingsButtonTemplate(index,hover,accent));}
                     if(node is TextBox textField)SetSettingsValue(textField,TextBox.CaretBrushProperty,ink);
                     if(node is TextBox or ComboBox){SetSettingsValue(node,Control.BackgroundProperty,control);SetSettingsValue(node,Control.BorderBrushProperty,line);}
                     if(node is Slider slider){SetSettingsValue(slider,Control.ForegroundProperty,accent);SetSettingsValue(slider,Control.TemplateProperty,SettingsSliderTemplate(accent,line));}
@@ -58,7 +67,7 @@ public partial class LauncherWindow
                 }
             }
             HomeFooterSurface.Background=bladesEnabled?null:Brushes.Transparent;
-            SettingsHeading.Visibility=bladesEnabled?Visibility.Collapsed:Visibility.Visible;
+            SettingsHeading.Visibility=bladesEnabled&&!desktopMode?Visibility.Collapsed:Visibility.Visible;
             System.Windows.Documents.TextElement.SetFontFamily(SettingsPanel,new FontFamily(index==1?"Consolas":"Segoe UI"));
             SettingsPanel.BorderBrush=index==0?SettingsBrush("#373737"):index==1?new LinearGradientBrush(Color.FromRgb(245,247,251),Color.FromRgb(102,111,132),90):index==3&&BladesView.GemShading
                 ? new LinearGradientBrush(Color.FromArgb(220,205,241,255),Color.FromArgb(188,29,66,102),90) :line;
@@ -88,13 +97,16 @@ public partial class LauncherWindow
         {
             var tab = settingsCategoryButtons[i];
             tab.Background = i == settingsCategory ? settingsColors.Hover : settingsColors.Control;
-            tab.BorderBrush = i == settingsCategory && settingsRailFocused && settingsRailAction == SettingsRailAction.None ? settingsColors.Accent : settingsColors.Line;
+            tab.BorderBrush = i == settingsCategory && settingsRailFocused && settingsRailAction == SettingsRailAction.None
+                ? index is 0 or 2 ? Brushes.White : settingsColors.Accent
+                : index is 0 or 2 ? Brushes.Transparent : settingsColors.Line;
         }
         if(index!=0)foreach(var row in SettingsDescendants(SettingsPanel).OfType<Border>().Where(b=>b.Name.EndsWith("Row",StringComparison.Ordinal))){
             var selected=row.BorderBrush==Brushes.White;SetSettingsValue(row,Border.BackgroundProperty,selected?settingsColors.Hover:Brushes.Transparent);if(selected)row.BorderBrush=settingsColors.Accent;
         }
     }
     private static ControlTemplate SettingsButtonTemplate(int theme,Brush hover,Brush accent){
+        if (theme is 0 or 2) return StandardControls.ButtonTemplate;
         var border=new FrameworkElementFactory(typeof(Border));border.Name="Surface";border.SetValue(Border.CornerRadiusProperty,new CornerRadius(theme==1?0:theme==3?12:8));
         border.SetValue(Border.BackgroundProperty,new TemplateBindingExtension(Control.BackgroundProperty));border.SetValue(Border.BorderBrushProperty,new TemplateBindingExtension(Control.BorderBrushProperty));border.SetValue(Border.BorderThicknessProperty,new TemplateBindingExtension(Control.BorderThicknessProperty));
         var content=new FrameworkElementFactory(typeof(ContentPresenter));content.SetValue(FrameworkElement.HorizontalAlignmentProperty,new TemplateBindingExtension(Control.HorizontalContentAlignmentProperty));content.SetValue(FrameworkElement.VerticalAlignmentProperty,VerticalAlignment.Center);content.SetValue(FrameworkElement.MarginProperty,new TemplateBindingExtension(Control.PaddingProperty));border.AppendChild(content);

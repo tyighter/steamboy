@@ -428,7 +428,7 @@ internal sealed partial class AdventureWorld : FrameworkElement
             place == Place.Town ? (NearTownMap?"D-pad · Walk    A · Town map / Warp    View · Settings":NearWorldRoad?"D-pad · Walk    Walk left / right · World road    View · Settings":"D-pad · Walk    A · Enter    View · Settings") :
             "D-pad · Walk into a town    B · Recenthaven    View · Settings";
         if (!settingsVisible)
-            DrawTextPanel(dc, CurrentCollection is null ? prompt : prompt + "    X · Edit collection", 14, h-14, 13, w-28, bottom: true);
+            DrawTextPanel(dc, CurrentCollection is null ? prompt : prompt + "    Y · Edit collection", 14, h-14, 13, w-28, bottom: true);
         if (dialog is { } message) DrawDialog(dc, message, w, h);
         if (book)
         {

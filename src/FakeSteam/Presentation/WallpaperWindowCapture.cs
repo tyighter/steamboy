@@ -11,7 +11,9 @@ using WinRT;
 
 namespace FakeSteam.Presentation;
 
-// Captures only the renderer's window. Frames go straight into the WPF visual tree.
+// The capture worker owns the pixel storage until the dispatcher consumes the frame.
+internal sealed record WallpaperCaptureFrame(int Width, int Height, byte[] Pixels);
+
 internal sealed class WallpaperWindowCapture : IDisposable
 {
     private const DirectXPixelFormat PixelFormat = DirectXPixelFormat.B8G8R8A8UIntNormalized;
@@ -19,7 +21,7 @@ internal sealed class WallpaperWindowCapture : IDisposable
     private readonly Direct3D11CaptureFramePool pool;
     private readonly GraphicsCaptureSession session;
     private SizeInt32 size;
-    private WriteableBitmap? image;
+    private byte[] pixels = [];
 
     public WallpaperWindowCapture(IntPtr window)
     {
@@ -47,7 +49,7 @@ internal sealed class WallpaperWindowCapture : IDisposable
         catch { device.Dispose(); throw; }
     }
 
-    public async Task<BitmapSource?> ReadFrame(CancellationToken token)
+    public async Task<WallpaperCaptureFrame?> ReadFrame(CancellationToken token)
     {
         var frame = pool.TryGetNextFrame();
         if (frame is null) return null;
@@ -67,17 +69,14 @@ internal sealed class WallpaperWindowCapture : IDisposable
 
         using (frame)
         using (var bitmap = await SoftwareBitmap.CreateCopyFromSurfaceAsync(frame.Surface, BitmapAlphaMode.Ignore)
-            .AsTask(token))
+            .AsTask(token).ConfigureAwait(false))
         {
             token.ThrowIfCancellationRequested();
-            if (image?.PixelWidth != size.Width || image.PixelHeight != size.Height)
-                image = new WriteableBitmap(size.Width, size.Height, 96, 96, PixelFormats.Bgr32, null);
-            CopyPixels(bitmap, image);
-            return image;
+            return CopyPixels(bitmap);
         }
     }
 
-    private static void CopyPixels(SoftwareBitmap bitmap, WriteableBitmap destination)
+    private WallpaperCaptureFrame? CopyPixels(SoftwareBitmap bitmap)
     {
         using var buffer = bitmap.LockBuffer(BitmapBufferAccessMode.Read);
         var plane = buffer.GetPlaneDescription(0);
@@ -91,13 +90,50 @@ internal sealed class WallpaperWindowCapture : IDisposable
             try
             {
                 var getBuffer = ComMethod<GetBuffer>(access, 3);
-                Marshal.ThrowExceptionForHR(getBuffer(access, out var pixels, out var capacity));
-                destination.WritePixels(new Int32Rect(0, 0, destination.PixelWidth, destination.PixelHeight),
-                    IntPtr.Add(pixels, plane.StartIndex), checked((int)capacity - plane.StartIndex), plane.Stride);
+                Marshal.ThrowExceptionForHR(getBuffer(access, out var source, out var capacity));
+                var stride = checked(size.Width * 4);
+                var required = plane.StartIndex + (long)(size.Height - 1) * plane.Stride + stride;
+                // A resized capture can deliver an older surface with smaller dimensions.
+                if (source == IntPtr.Zero || plane.Width < size.Width || plane.Height < size.Height ||
+                    plane.StartIndex < 0 || plane.Stride < stride || required > capacity) return null;
+
+                var bytes = checked(stride * size.Height);
+                if (pixels.Length != bytes) pixels = new byte[bytes];
+                source = IntPtr.Add(source, plane.StartIndex);
+                if (plane.Stride == stride) Marshal.Copy(source, pixels, 0, bytes);
+                else
+                {
+                    for (var row = 0; row < size.Height; row++)
+                        Marshal.Copy(IntPtr.Add(source, row * plane.Stride), pixels, row * stride, stride);
+                }
+                return new WallpaperCaptureFrame(size.Width, size.Height, pixels);
             }
             finally { Marshal.Release(access); }
         }
         finally { Marshal.Release(referenceAbi); }
+    }
+
+    internal static bool TryPresent(WallpaperCaptureFrame frame, ref WriteableBitmap? image)
+    {
+        var target = image?.PixelWidth == frame.Width && image.PixelHeight == frame.Height ? image :
+            new WriteableBitmap(frame.Width, frame.Height, 96, 96, PixelFormats.Bgr32, null);
+        // A wallpaper frame can be dropped when the compositor still owns the back buffer.
+        if (!target.TryLock(new Duration(TimeSpan.Zero))) return false;
+        try
+        {
+            var stride = frame.Width * 4;
+            var destination = target.BackBuffer;
+            if (target.BackBufferStride == stride) Marshal.Copy(frame.Pixels, 0, destination, frame.Pixels.Length);
+            else
+            {
+                for (var row = 0; row < frame.Height; row++)
+                    Marshal.Copy(frame.Pixels, row * stride, IntPtr.Add(destination, row * target.BackBufferStride), stride);
+            }
+            target.AddDirtyRect(new Int32Rect(0, 0, frame.Width, frame.Height));
+        }
+        finally { target.Unlock(); }
+        image = target;
+        return true;
     }
 
     public void Dispose()

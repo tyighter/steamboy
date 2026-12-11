@@ -109,6 +109,8 @@ public partial class LauncherWindow
 
             File.Move(ThemePreferencePath+".pending",ThemePreferencePath,overwrite:true);
 
+            StopViewportScroll();
+            performance.Pause();
             adventureEnabled=index==1;xmbEnabled=index==2;bladesEnabled=index==3;
             horizonEnabled = index == 4;
 

@@ -16,7 +16,7 @@ public partial class LauncherWindow
     private TaskCompletionSource<bool>? coverTransitionCompletion;
     private DispatcherTimer? coverTransitionDeadline;
     private bool CoverTransitionActive => transitionDestination is not null;
-    private bool SupportsCoverTransition => ThemeIndex == 0 || xmbEnabled;
+    private bool SupportsCoverTransition => !desktopMode && (ThemeIndex == 0 || xmbEnabled);
     private FrameworkElement DetailArtworkElement => detailCase is null ? DetailPoster : DetailCaseHost;
 
     private void UpdateDetailCase()
@@ -44,7 +44,7 @@ public partial class LauncherWindow
             box ? assets.SpineDepth(art.Depth) : 0, false, art.SpineRotation, art.SpineLogo, assets.HasSharpBoxCorners(game, type),
             assets.CasePlatform(game, library.Collections), box ? assets.BoxImage(assets.SteamArt(game, SteamArtworkSlot.Logo), 900) : null,
             false, box ? assets.BoxImage(art.RightSide, 0) : null, box ? assets.BoxImage(art.TopSide, 0) : null,
-            art.CustomSpine, art.Alignment, art.RightSideRotation, assets.HasDefaultCoverFrame(game, art.Cover), type, coverColoredSides));
+            art.CustomSpine, art.Alignment, art.RightSideRotation, assets.HasDefaultCoverFrame(game, art.Cover), type, coverColoredSides, art.SideEdits));
         detailCaseKey = key;
         detailCase.Pose(angle, false, false);
         detailCase.SetPitch?.Invoke(0);

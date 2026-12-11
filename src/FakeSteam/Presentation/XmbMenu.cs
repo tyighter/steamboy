@@ -3,6 +3,7 @@ using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Animation;
+using System.Windows.Threading;
 using FakeSteam.Steam;
 using Path=System.Windows.Shapes.Path;
 
@@ -18,6 +19,7 @@ public sealed class XmbMenu : Grid
     internal double VerticalSpacing { get; set; } = 1;
     private const double CategoryTop = 205;
     private const double SmallPosterHeight = 120, PosterGap = 35;
+    private const double GameSlotLeft = 380, TitleLeft = 605, SelectedCartridgeScale = 2.25;
     private readonly Canvas stage=new(){Width=1920,Height=1080,ClipToBounds=true};
     private readonly Canvas columns=new(), games=new();
     private readonly TextBlock title = Text(42), subtitle = Text(23), gridTitle = Text(42);
@@ -54,7 +56,7 @@ public sealed class XmbMenu : Grid
         subtitle.Margin = new Thickness(2, 6, 0, 0);
         selectionLabel.Children.Add(title);
         selectionLabel.Children.Add(subtitle);
-        At(selectionLabel, 605, 0);
+        At(selectionLabel, TitleLeft, 0);
         stage.Children.Add(selectionLabel);
         At(gridTitle, 210, 75);
         stage.Children.Add(gridTitle);
@@ -131,7 +133,12 @@ public sealed class XmbMenu : Grid
         }
         else
         {
-            BuildGames(theme, consoles, items, titles, selected, !changedColumn && animate);
+            title.Text = titles.ElementAtOrDefault(selected) ?? (column == consoles.Count + 2 ? "Settings" : "No games");
+            subtitle.Text = game is null ? "" : metadata?.Invoke(game)?.Summary ?? "";
+            selectionLabel.Measure(new Size(1120, double.PositiveInfinity));
+            var labelTop = GameY(0) + 120 - selectionLabel.DesiredSize.Height / 2;
+            At(selectionLabel, TitleLeft, labelTop);
+            BuildGames(theme, consoles, items, titles, selected, labelTop + title.DesiredSize.Height / 2, !changedColumn && animate);
             if (changedColumn)
             {
                 FadeIn(games, animate);
@@ -140,14 +147,10 @@ public sealed class XmbMenu : Grid
                     var slide = new TranslateTransform();
                     games.RenderTransform = slide;
                     slide.BeginAnimation(TranslateTransform.XProperty,
-                        new DoubleAnimation(Math.Sign(column - previousColumn) * 84, 0, TimeSpan.FromMilliseconds(230))
-                        { EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut } });
+                        CarouselMotion.AtTargetFrameRate(new DoubleAnimation(Math.Sign(column - previousColumn) * 84, 0, TimeSpan.FromMilliseconds(230))
+                        { EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut } }));
                 }
             }
-            title.Text = titles.ElementAtOrDefault(selected) ?? (column == consoles.Count + 2 ? "Settings" : "No games");
-            subtitle.Text = game is null ? "" : metadata?.Invoke(game)?.Summary ?? "";
-            selectionLabel.Measure(new Size(1120, double.PositiveInfinity));
-            At(selectionLabel, 605, GameY(0) + 120 - selectionLabel.DesiredSize.Height / 2);
             FadeIn(selectionLabel, animate);
         }
         ScrollDirection = 1;
@@ -156,7 +159,7 @@ public sealed class XmbMenu : Grid
     private static void FadeIn(UIElement element, bool animate)
     {
         element.BeginAnimation(OpacityProperty, animate
-            ? new DoubleAnimation(.18, 1, TimeSpan.FromMilliseconds(220)) { FillBehavior = FillBehavior.Stop }
+            ? CarouselMotion.AtTargetFrameRate(new DoubleAnimation(.18, 1, TimeSpan.FromMilliseconds(220)) { FillBehavior = FillBehavior.Stop })
             : null);
     }
 
@@ -215,7 +218,11 @@ public sealed class XmbMenu : Grid
         columns.Children.Clear();
         for(var i=0;i<collections.Count+3;i++){
             var column=i;var tile=new Canvas{Width=142,Height=160,Cursor=Cursors.Hand};
-            var icon=new Border{Width=117,Height=117,CornerRadius=new CornerRadius(12),Background=new SolidColorBrush(Color.FromArgb(15,255,255,255))};
+            var icon = new Border
+            {
+                Width = 117, Height = 117, CornerRadius = StandardControls.XmbRadius,
+                Background = StandardControls.XmbSecondary, BorderThickness = new Thickness(2)
+            };
             if(i>0&&i<=collections.Count && theme.BoxImage(theme.CollectionCover(collections[i-1]),288) is { } image)
                 icon.Child=new Image{Source=image,Stretch=Stretch.Uniform,Margin=new Thickness(6)};
             else{
@@ -242,6 +249,9 @@ public sealed class XmbMenu : Grid
             var active = index == selected;
             var label = tile.Children[1];
             var wasActive = label.Visibility == Visibility.Visible;
+            var icon = (Border)tile.Children[0];
+            icon.Background = active ? StandardControls.XmbPrimary : StandardControls.XmbSecondary;
+            icon.BorderBrush = active ? Brushes.White : Brushes.Transparent;
             if (active != wasActive || !animate)
             {
                 Animate(tile, OpacityProperty, active ? 1 : .42, animate);
@@ -251,7 +261,7 @@ public sealed class XmbMenu : Grid
     }
 
     private void BuildGames(ThemeAssets theme, IReadOnlyList<SteamCollection> collections, IReadOnlyList<Game> items,
-        IReadOnlyList<string> titles, int selected, bool animate)
+        IReadOnlyList<string> titles, int selected, double titleCenterY, bool animate)
     {
         var old=new Dictionary<int,FrameworkElement>(gameViews);
         if(!animate){games.Children.Clear();gameViews.Clear();old.Clear();}
@@ -275,7 +285,7 @@ public sealed class XmbMenu : Grid
                 newFrame.MouseLeftButtonDown += (_, e) => { GameChosen?.Invoke(index); e.Handled = true; };
                 view = gameViews[index] = newFrame;
                 games.Children.Add(view);
-                At(view, 380, GameY(offset) + (animate ? ScrollDirection * GamePitch : 0));
+                At(view, GameSlotLeft, GameY(offset) + (animate ? ScrollDirection * GamePitch : 0));
             }
             var frame = (Border)view;
             var useBox = ShowBoxes && offset == 0;
@@ -287,24 +297,56 @@ public sealed class XmbMenu : Grid
                     frame.BorderThickness = new Thickness(0);
                     frame.Background = Brushes.Transparent;
                     featured.HideFloor?.Invoke();
-                    frame.Child = featured.Element;
-                    featured.Element.Loaded += FitMedia;
+                    // Give the Viewbox a fixed origin inside the slot so its layout offset
+                    // cannot move the physical artwork after applying the fit transform.
+                    var mediaHost = new Canvas();
+                    featured.Element.Width = frame.Width;
+                    featured.Element.Height = frame.Height;
+                    mediaHost.Children.Add(featured.Element);
+                    frame.Child = mediaHost;
+                    var fitQueued = false;
+                    var fitted = false;
+                    featured.Element.Loaded += (_, _) => QueueFit();
+                    featured.Element.IsVisibleChanged += (_, change) =>
+                    {
+                        if (change.NewValue is true) QueueFit();
+                    };
 
-                    void FitMedia(object sender, RoutedEventArgs e)
+                    void QueueFit()
+                    {
+                        if (fitQueued || fitted) return;
+                        fitQueued = true;
+                        featured.Element.Dispatcher.BeginInvoke(DispatcherPriority.Loaded, new Action(() =>
+                        {
+                            fitQueued = false;
+                            if (featured.Element.IsVisible && featured.Element.IsLoaded) FitMedia();
+                        }));
+                    }
+
+                    void FitMedia()
                     {
                         var bounds = featured.CoverBounds?.Invoke(featured.Element, false) ?? Rect.Empty;
                         if (bounds.IsEmpty || bounds.Width <= 0 || bounds.Height <= 0) return;
-                        featured.Element.Loaded -= FitMedia;
-                        var center = new Point(bounds.Left + bounds.Width / 2, bounds.Top + bounds.Height / 2);
+                        var visible = featured.VisibleMediaBounds?.Invoke(frame) ?? featured.CoverBounds!.Invoke(frame, false);
+                        var origin = featured.Element.TranslatePoint(new Point(), frame);
+                        var center = new Point(visible.Left + visible.Width / 2, visible.Top + visible.Height / 2);
                         var size = Math.Min((frame.Width - 6) / bounds.Width, (frame.Height - 6) / bounds.Height);
                         featured.Element.RenderTransform = new TransformGroup
                         {
                             Children =
                             {
-                                new ScaleTransform(size, size, center.X, center.Y),
-                                new TranslateTransform(frame.Width / 2 - center.X, frame.Height / 2 - center.Y)
+                                new ScaleTransform(size, size),
+                                new TranslateTransform(frame.Width / 2 - origin.X - (center.X - origin.X) * size,
+                                    frame.Height / 2 - origin.Y - (center.Y - origin.Y) * size)
                             }
                         };
+                        if (!featured.IsDisc)
+                        {
+                            var right = GameSlotLeft + frame.Width / 2 + visible.Width * size * SelectedCartridgeScale / 2;
+                            mediaHost.Tag = Math.Max(0, right - TitleLeft + 12);
+                            if (index == lastIndex) Animate(frame, Canvas.LeftProperty, SelectedMediaLeft(frame), animate);
+                        }
+                        fitted = true;
                     }
                 }
                 if (frame.Tag is CarouselVisual media)
@@ -330,7 +372,7 @@ public sealed class XmbMenu : Grid
                         false, art.SpineRotation, art.SpineLogo, theme.HasSharpBoxCorners(game, type), theme.CasePlatform(game),
                         theme.BoxImage(theme.SteamArt(game, SteamArtworkSlot.Logo), 900), false,
                         theme.BoxImage(art.RightSide, 0), theme.BoxImage(art.TopSide, 0), art.CustomSpine, art.Alignment,
-                        art.RightSideRotation, theme.HasDefaultCoverFrame(game, art.Cover), type, coverColoredSides));
+                        art.RightSideRotation, theme.HasDefaultCoverFrame(game, art.Cover), type, coverColoredSides, art.SideEdits));
                     box.Pose(GameCase.SelectedArtworkYaw, false, false);
                     box.HideFloor?.Invoke();
                     frame.Child = box.Element;
@@ -362,7 +404,8 @@ public sealed class XmbMenu : Grid
             }
             frame.BorderThickness = new Thickness(frame.Tag is false && offset == 0 ? 2 : 0);
             // The list straddles the category strip, with a gap for its icon and label.
-            var y=GameY(offset);
+            var selectedMedia = offset == 0 ? frame.Tag as CarouselVisual : null;
+            var y = selectedMedia is null ? GameY(offset) : titleCenterY - frame.Height / 2;
             // Recycled edge posters enter from their own edge rather than flying across the selected poster.
             if (animate && Math.Abs(Canvas.GetTop(view) - y) > 3 * GamePitch && Math.Abs(offset) > 1)
             {
@@ -370,13 +413,18 @@ public sealed class XmbMenu : Grid
                 Canvas.SetTop(view, y + ScrollDirection * GamePitch);
             }
             Panel.SetZIndex(view,offset==0?2:0);
+            if (frame.Tag is CarouselVisual)
+                Animate(view, Canvas.LeftProperty, selectedMedia is null ? GameSlotLeft : SelectedMediaLeft(frame), animate);
             Animate(view,Canvas.TopProperty,y,animate);
             var scale=(ScaleTransform)view.RenderTransform;
-            Animate(scale,ScaleTransform.ScaleXProperty,offset==0 ? 1.5 : .5,animate);
-            Animate(scale,ScaleTransform.ScaleYProperty,offset==0 ? 1.5 : .5,animate);
+            var selectedScale = selectedMedia is { IsDisc: false } ? SelectedCartridgeScale : 1.5;
+            Animate(scale,ScaleTransform.ScaleXProperty,offset==0 ? selectedScale : .5,animate);
+            Animate(scale,ScaleTransform.ScaleYProperty,offset==0 ? selectedScale : .5,animate);
             Animate(view, OpacityProperty, ItemOpacity(offset, .42), animate);
         }
     }
+    private static double SelectedMediaLeft(Border frame) =>
+        frame.Child is Canvas { Tag: double inset } ? GameSlotLeft - inset : GameSlotLeft;
     private double GamePitch => SmallPosterHeight + PosterGap * VerticalSpacing;
 
     private double GameY(int offset) => ItemY(offset, selectedTop: 435, selectedBottom: 735,
@@ -406,10 +454,14 @@ public sealed class XmbMenu : Grid
     private static void SetTop(UIElement element,double value)=>Canvas.SetTop(element,value);
     private static void Animate(Animatable target,DependencyProperty property,double value,bool animate){
         var current=(double)target.GetValue(property);target.BeginAnimation(property,null);target.SetValue(property,value);
-        if(animate&&double.IsFinite(current))target.BeginAnimation(property,new DoubleAnimation(current,value,TimeSpan.FromMilliseconds(220)){EasingFunction=new CubicEase{EasingMode=EasingMode.EaseOut}});
+        if(animate&&double.IsFinite(current))target.BeginAnimation(property,Slide(current,value));
     }
     private static void Animate(UIElement target,DependencyProperty property,double value,bool animate){
         var current=(double)target.GetValue(property);target.BeginAnimation(property,null);target.SetValue(property,value);
-        if(animate&&double.IsFinite(current))target.BeginAnimation(property,new DoubleAnimation(current,value,TimeSpan.FromMilliseconds(220)){EasingFunction=new CubicEase{EasingMode=EasingMode.EaseOut}});
+        if(animate&&double.IsFinite(current))target.BeginAnimation(property,Slide(current,value));
     }
+
+    private static DoubleAnimation Slide(double from, double to) =>
+        CarouselMotion.AtTargetFrameRate(new DoubleAnimation(from, to, TimeSpan.FromMilliseconds(220))
+        { EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut } });
 }

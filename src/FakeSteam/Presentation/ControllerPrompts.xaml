@@ -2,6 +2,8 @@
                     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
                     xmlns:local="clr-namespace:FakeSteam.Presentation">
     <ResourceDictionary.MergedDictionaries><ResourceDictionary Source="Scrollbars.xaml"/><ResourceDictionary Source="ToggleSwitches.xaml"/></ResourceDictionary.MergedDictionaries>
+    <SolidColorBrush x:Key="PromptHoverBrush" Color="#30FFFFFF"/>
+    <CornerRadius x:Key="PromptCornerRadius">4</CornerRadius>
     <Style x:Key="XboxPrompt" TargetType="Button">
         <Setter Property="Foreground" Value="White"/>
         <Setter Property="FontSize" Value="14"/>
@@ -9,7 +11,7 @@
         <Setter Property="Template">
             <Setter.Value>
                 <ControlTemplate TargetType="Button">
-                    <Border x:Name="Prompt" Background="Transparent" CornerRadius="4" Padding="7,2">
+                    <Border x:Name="Prompt" Background="Transparent" CornerRadius="{DynamicResource PromptCornerRadius}" Padding="7,2">
                         <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                             <Grid x:Name="ControllerGlyph" Height="28" IsHitTestVisible="False">
                                 <Border x:Name="Glyph" Width="22" Height="22" CornerRadius="11" Background="#111111"
@@ -54,10 +56,10 @@
                             <Setter TargetName="ViewGlyph" Property="Visibility" Value="Visible"/>
                         </Trigger>
                         <Trigger Property="IsMouseOver" Value="True">
-                            <Setter TargetName="Prompt" Property="Background" Value="#30FFFFFF"/>
+                            <Setter TargetName="Prompt" Property="Background" Value="{DynamicResource PromptHoverBrush}"/>
                         </Trigger>
                         <Trigger Property="IsKeyboardFocused" Value="True">
-                            <Setter TargetName="Prompt" Property="Background" Value="#30FFFFFF"/>
+                            <Setter TargetName="Prompt" Property="Background" Value="{DynamicResource PromptHoverBrush}"/>
                         </Trigger>
                         <Trigger Property="IsEnabled" Value="False">
                             <Setter TargetName="Prompt" Property="Opacity" Value=".38"/>

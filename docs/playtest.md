@@ -5,6 +5,8 @@
 3. Open desktop Steam and sign in to the account you want to use.
 4. Run **SteamBoy.exe** and follow the setup screen.
 
+To use the windowed library, enable **Desktop mode** under **Settings → System**. Select a game to see its details beside the collection list. Right-click any collection heading to expand or collapse all sections.
+
 SteamBoy discovers your Steam libraries, existing shortcuts, collections, and cached artwork. If you switch Steam accounts, refresh the library with F5. To browse additional artwork from SteamGridDB, add your own API key through **Settings → System → Steam and artwork setup**. The shortcut import folder is optional.
 
 Under **Settings → Console collections**, enable **No Steam logos on console covers** to use the alternate artwork where available. Use **Console collection names** to set the labels in SteamBoy. A rename keeps the collection's games and routes future imports to that same collection.

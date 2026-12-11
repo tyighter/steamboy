@@ -12,7 +12,7 @@ public partial class LauncherWindow
             else if(value is BindingBase binding)BindingOperations.SetBinding(node,property,binding);
             else node.SetValue(property,value);
         }
-        var metadataHost = bladesEnabled ? DetailBladeMetadata : DetailTitleText;
+        var metadataHost = bladesEnabled && !desktopMode ? DetailBladeMetadata : DetailTitleText;
         foreach (var label in new[] { Credits, DetailsSubtitle, GameFacts })
         {
             if (label.Parent == metadataHost) continue;
@@ -20,13 +20,36 @@ public partial class LauncherWindow
             metadataHost.Children.Add(label);
         }
         void Set(DependencyObject node,DependencyProperty property,object value){var key=(node,property);if(!detailOriginals.ContainsKey(key))detailOriginals[key]=BindingOperations.GetBindingBase(node,property)??node.ReadLocalValue(property);node.SetValue(property,value);}
-        var titleHost = bladesEnabled ? DetailsHero : DetailMetadataRow;
+        var titleHost = bladesEnabled && !desktopMode ? DetailsHero : DetailMetadataRow;
         if (TitleBlock.Parent != titleHost)
         {
             ((Panel)TitleBlock.Parent).Children.Remove(TitleBlock);
             titleHost.Children.Add(TitleBlock);
         }
         SizeDetailLayout(DetailsHero.RenderSize);
+        if (desktopMode)
+        {
+            Set(DetailsPanel, Panel.BackgroundProperty, SettingsBrush("#171E28"));
+            Set(DetailsBody, MarginProperty, new Thickness(16, 16, 16, 10));
+            Set(DetailsBackdropSurface, MarginProperty, new Thickness(-16, -16, -16, 0));
+            Set(DetailBackdrop, EffectProperty, null!);
+            Set(DetailActionCluster, HeightProperty, 42d);
+            Set(DetailBackPrompt, ContentControl.ContentProperty, "Games");
+            Set(DetailDescriptionDivider, MarginProperty, new Thickness(0, 8, 0, 0));
+            Set(DescriptionOutline, MarginProperty, new Thickness(0, 12, 0, 0));
+            return;
+        }
+        if (ThemeIndex == 0)
+        {
+            foreach (var outline in new[] { DetailPlayOutline, DetailControllerOutline, DetailManageOutline })
+                Set(outline, Border.CornerRadiusProperty, StandardControls.Radius);
+            foreach (var button in new[] { DetailPlayButton, DetailControllerButton, DetailManageButton })
+            {
+                button.ApplyTemplate();
+                if (VisualTreeHelper.GetChildrenCount(button) > 0 && VisualTreeHelper.GetChild(button, 0) is Border surface)
+                    Set(surface, Border.CornerRadiusProperty, StandardControls.Radius);
+            }
+        }
         if(!bladesEnabled&&!xmbEnabled)return;
         Brush B(string color)=>SettingsBrush(color);
         Brush Gradient(string a,string b)=>new LinearGradientBrush(((SolidColorBrush)B(a)).Color,((SolidColorBrush)B(b)).Color,90);
@@ -46,15 +69,16 @@ public partial class LauncherWindow
         Set(DescriptionOutline,Border.PaddingProperty,new Thickness(18,12,18,12));
         Set(GalleryStage,Panel.BackgroundProperty,B(bladesEnabled?"#39474F":"#101D30"));
         Set(GalleryFrame,Border.CornerRadiusProperty,new CornerRadius(bladesEnabled?6:12));
-        Set(DetailPlayButton,Control.BackgroundProperty,Gradient(bladesEnabled?"#B9D967":"#647B95",bladesEnabled?"#64882E":"#283E57"));
+        Set(DetailPlayButton,Control.BackgroundProperty,bladesEnabled?Gradient("#B9D967","#64882E"):StandardControls.XmbPrimary);
         foreach (var button in new[] { DetailManageButton, DetailControllerButton })
-            Set(button,Control.BackgroundProperty,Gradient(bladesEnabled?"#8B9DA7":"#56718C",bladesEnabled?"#52646F":"#243B54"));
-        foreach(var outline in new[]{DetailPlayOutline,DetailControllerOutline,DetailManageOutline})Set(outline,Border.CornerRadiusProperty,new CornerRadius(bladesEnabled?7:12));
+            Set(button,Control.BackgroundProperty,bladesEnabled?Gradient("#8B9DA7","#52646F"):StandardControls.XmbSecondary);
+        var buttonRadius = bladesEnabled ? new CornerRadius(7) : StandardControls.XmbRadius;
+        foreach(var outline in new[]{DetailPlayOutline,DetailControllerOutline,DetailManageOutline})Set(outline,Border.CornerRadiusProperty,buttonRadius);
         foreach(var button in new[]{DetailPlayButton,DetailControllerButton,DetailManageButton}){
             if(bladesEnabled)Set(button,Control.ForegroundProperty,ink);
             // Keep the existing icon/content templates and controller actions.
             button.ApplyTemplate();
-            if(VisualTreeHelper.GetChildrenCount(button)>0&&VisualTreeHelper.GetChild(button,0) is Border surface)Set(surface,Border.CornerRadiusProperty,new CornerRadius(bladesEnabled?7:12));
+            if(VisualTreeHelper.GetChildrenCount(button)>0&&VisualTreeHelper.GetChild(button,0) is Border surface)Set(surface,Border.CornerRadiusProperty,buttonRadius);
         }
         if (!bladesEnabled) return;
 

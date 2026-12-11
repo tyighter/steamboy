@@ -128,7 +128,8 @@ public partial class LauncherWindow
 
     private void LayoutBladeFooter(){
         var scale=Math.Max(.1,Math.Min(ActualWidth/1920,ActualHeight/1080));
-        if(bladesEnabled){
+        var useBlades = bladesEnabled && !desktopMode;
+        if(useBlades){
             bladeHomePrompts??=new BladePromptLayout(HomeFooter,HomePrompts,bladeSecondaryPrompts);
             bladeDetailPrompts??=new BladePromptLayout(DetailFooter,DetailPrompts,new WrapPanel{HorizontalAlignment=HorizontalAlignment.Center});
             HomeFooterSurface.Margin=new Thickness((224+bladesPage*84)*scale,0,(350-bladesPage*84)*scale,-16*scale);
@@ -138,12 +139,12 @@ public partial class LauncherWindow
             HomeFooterSurface.Margin=new Thickness(38,0,38,28);HomeFooterSurface.CornerRadius=new CornerRadius(0);HomeFooterSurface.Padding=new Thickness(0);HomeFooter.Height=double.NaN;HomeFooter.MinHeight=0;HomeFooter.Clip=null;
         }
         HomeFooterSurface.Clip=null;
-        HomeFooterSurface.IsHitTestVisible=!bladesEnabled;
+        HomeFooterSurface.IsHitTestVisible=!useBlades;
         var width=Math.Max(1,ActualWidth-HomeFooterSurface.Margin.Left-HomeFooterSurface.Margin.Right-HomeFooterSurface.Padding.Left-HomeFooterSurface.Padding.Right);
-        bladeHomePrompts?.Apply(bladesEnabled,width,scale);
-        if(bladeHomePrompts is not null)bladeHomePrompts.View.Visibility=bladesEnabled?Visibility.Collapsed:Visibility.Visible;
-        if(bladesEnabled)UpdateBladeFooterCopy(bladesPage);
+        bladeHomePrompts?.Apply(useBlades,width,scale);
+        if(bladeHomePrompts is not null)bladeHomePrompts.View.Visibility=useBlades?Visibility.Collapsed:Visibility.Visible;
+        if(useBlades)UpdateBladeFooterCopy(bladesPage);
         else FreezeBladeFooterCopy();
-        bladeDetailPrompts?.Apply(bladesEnabled,DetailFooter.ActualWidth>1?DetailFooter.ActualWidth:ActualWidth-80,scale);
+        bladeDetailPrompts?.Apply(useBlades,DetailFooter.ActualWidth>1?DetailFooter.ActualWidth:ActualWidth-80,scale);
     }
 }

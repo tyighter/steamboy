@@ -39,19 +39,7 @@ public partial class LauncherWindow
         var sheet = new ControllerSheet(owner, "Asset workbench / " + game.Name, ThemeIndex);
         sheet.Width = Math.Max(sheet.Width, Math.Min(1280, owner.ActualWidth - 48));
         var stage = new Grid { Background = sheet.Palette.Inset, ClipToBounds = true };
-        var previewPanel = new Grid();
-        previewPanel.RowDefinitions.Add(new RowDefinition());
-        previewPanel.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-        previewPanel.Children.Add(stage);
-        var angleSlider = new Slider
-        {
-            Minimum = -85, Maximum = 65, TickFrequency = 1, IsSnapToTickEnabled = true,
-            IsMoveToPointEnabled = true, Focusable = false, Margin = new Thickness(4, 10, 4, 0),
-            Foreground = sheet.Palette.Ink
-        };
-        System.Windows.Automation.AutomationProperties.SetName(angleSlider, "View angle");
-        Grid.SetRow(angleSlider, 1);
-        previewPanel.Children.Add(angleSlider);
+        Slider? angleSlider = null;
         var tabStrip = new System.Windows.Controls.Primitives.UniformGrid
         {
             Rows = 1, Margin = new Thickness(0, 12, 0, 0)
@@ -59,6 +47,7 @@ public partial class LauncherWindow
         string[] tabNames = ["Front", "Left spine", "Right side", "Top", "Disc and cartridge"];
         var tabs = new Button[tabNames.Length];
         var activeTab = 0;
+        var xmb = ThemeIndex == 2;
         for (var i = 0; i < tabs.Length; i++)
         {
             var button = new Button
@@ -66,10 +55,14 @@ public partial class LauncherWindow
                 Content = tabNames[i], Focusable = false, Margin = new Thickness(0, 0, 4, 0),
                 Padding = new Thickness(6, 8, 6, 8), Foreground = sheet.Palette.Ink
             };
+            if (sheet.ThemedButtons) button.FontSize = 17;
             tabStrip.Children.Add(tabs[i] = button);
         }
-        sheet.SetSidePreview(previewPanel, tabStrip, minimumControlsWidth: 236);
-        var depth=art.Depth;var rotation=art.SpineRotation;var rightRotation=art.RightSideRotation;var useLogo=false;var angle=0d;var mediaMode=false;var flatMode=false;var alignSpine=false;var alignment=art.Alignment;var saved=false;
+        sheet.SetSidePreview(stage, tabStrip, minimumControlsWidth: 236);
+        var depth=art.Depth;var rotation=art.SpineRotation;var rightRotation=art.RightSideRotation;var useLogo=false;var angle=0d;var mediaMode=false;var flatMode=false;var alignment=art.Alignment;var saved=false;
+        var sideEdits = art.SideEdits;
+        GameCase.Face? SideFace() => activeTab is >= 1 and <= 3 ? (GameCase.Face)(activeTab - 1) : null;
+        SpineAlignment FaceAlignment() => SideFace() switch { GameCase.Face.Left => alignment, GameCase.Face.Right => sideEdits.Right, _ => sideEdits.Top };
         CancellationTokenSource? previewRequest = null;
         sheet.Closing += (_, e) => e.Cancel = sheet.Working && !closing.IsCancellationRequested;
         string? left=null,right=null,top=null,logo=null;CarouselVisual? visual=null;
@@ -79,7 +72,6 @@ public partial class LauncherWindow
         var hasDefaultMediaArtwork = new Lazy<bool>(() => assets.MediaImageFor(game) is not null || assets.SteamArt(game, SteamArtworkSlot.Wide) is not null);
         bool HasMediaArtwork() => mediaImageDraft is not null || hasDefaultMediaArtwork.Value;
         var cropTimer = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromMilliseconds(60) };
-        var textRowTemplate = sheet.Rows.ItemTemplate;
         var cropButtonTemplate = SettingsButtonTemplate(ThemeIndex, sheet.Palette.Selection, sheet.Palette.Ink);
         var iconButtonTemplate = new ControlTemplate(typeof(Button)) { VisualTree = new FrameworkElementFactory(typeof(ContentPresenter)) };
         var cropButtons = new Dictionary<string, Button[]>();
@@ -93,118 +85,135 @@ public partial class LauncherWindow
         bool OriginalLogo(){try{var path=Path.Combine(assets.EditableSpineFolder(game),"spine.json");return File.Exists(path)&&JsonNode.Parse(File.ReadAllText(path))?["steamLogo"]?.GetValue<bool>()==true;}catch(Exception ex)when(ex is IOException or JsonException){return false;}}
         useLogo=OriginalLogo();
         var ids = new List<string>();
-        var labels = new List<string>();
-        void ResetDraft(){alignment=art.Alignment;depth=art.Depth;rotation=art.SpineRotation;rightRotation=art.RightSideRotation;useLogo=OriginalLogo();left=right=top=logo=null;posterDraft=null;posterPreview=null;}
+        void ResetDraft(){alignment=art.Alignment;sideEdits=art.SideEdits;depth=art.Depth;rotation=art.SpineRotation;rightRotation=art.RightSideRotation;useLogo=OriginalLogo();left=right=top=logo=null;posterDraft=null;posterPreview=null;}
         void SelectTab(int index)
         {
             if (sheet.Working || activeTab == index) return;
             activeTab = index;
             mediaMode = index == 4;
-            flatMode = index == 1 && alignSpine;
-            angle = index switch { 0 => 0, 1 => 65, 2 => -85, _ => angle };
-            angleSlider.Value = angle;
+            flatMode = false;
+            angle = index switch { 1 or 3 => 65, 2 => -65, _ => 0 };
             sheet.Rows.SelectedIndex = 0;
             Rows();
             Preview();
         }
         void Rows()
         {
+            var previous = sheet.Rows.SelectedIndex;
             ids.Clear();
-            labels.Clear();
             cropButtons.Clear();
-            void Add(string id, string text) { ids.Add(id); labels.Add(text); }
+            angleSlider = null;
             string Draft(string? path) => path is null ? "" : " | draft";
-
-            switch (activeTab)
+            var items = new List<ListBoxItem>();
+            if (activeTab == 0)
             {
-                case 0:
-                    Add("poster", "Choose front cover..." + (posterDraft is null ? "" : " | draft"));
-                    Add("logo", "Choose Steam logo..." + Draft(logo));
-                    break;
-                case 1:
-                    Add("left", "Choose left spine artwork..." + Draft(left));
-                    Add("mode", "Preview: " + (flatMode ? "Flat spine alignment" : "Game box"));
-                    Add("depth", $"Spine thickness: {depth:0.00}");
-                    Add("rotation", $"Left spine rotation: {rotation}\u00B0");
-                    Add("steam-logo", "Spine source: " + (useLogo ? "Live Steam logo" : "Current / chosen image"));
-                    if (flatMode)
+                items.Add(CropAction("Choose front cover…" + (posterDraft is null ? "" : " | draft"), "poster"));
+                items.Add(CropAction("Choose Steam logo…" + Draft(logo), "logo"));
+                items.Add(AngleRow());
+                items.Add(CropAction("Reset box draft", "reset"));
+                items.Add(CropAction("Save box / logo changes", "save"));
+            }
+            else
+            {
+                items.AddRange(CropRows());
+                if (SideFace() is { } face)
+                {
+                    items.Add(AngleRow());
+                    items.Add(CropAction(flatMode ? "Preview game box" : "Preview flat artwork", "mode"));
+                    if (face == GameCase.Face.Left)
                     {
-                        Add("spine-scale-x", $"Spine scale X: {1 + alignment.ScaleXDelta:P0}");
-                        Add("spine-scale-y", $"Spine scale Y: {1 + alignment.ScaleYDelta:P0}");
-                        Add("spine-x", $"Spine horizontal pan: {alignment.X:P0}");
-                        Add("spine-y", $"Spine vertical pan: {alignment.Y:P1}");
-                        Add("spine-reset", "Reset spine alignment");
+                        items.Add(CropAction($"Spine thickness: {depth:0.00}", "depth"));
+                        items.Add(CropAction(useLogo ? "Use chosen spine image" : "Use live Steam logo", "steam-logo"));
                     }
-                    break;
-                case 2:
-                    Add("right", "Choose right side artwork..." + Draft(right));
-                    Add("right-rotation", $"Right side rotation: {rightRotation}\u00B0");
-                    break;
-                case 3:
-                    Add("top", "Choose top artwork..." + Draft(top));
-                    break;
+                }
             }
-            if (!mediaMode)
-            {
-                if (!flatMode) Add("angle", $"View angle: {angle:0}\u00B0");
-                Add("reset", "Reset box draft");
-                Add("save", "Save box / logo changes");
-            }
-            angleSlider.Visibility = mediaMode || flatMode ? Visibility.Collapsed : Visibility.Visible;
             for (var index = 0; index < tabs.Length; index++)
             {
-                tabs[index].Background = index == activeTab ? sheet.Palette.Selection : sheet.Palette.Tile;
-                tabs[index].BorderBrush = index == activeTab ? sheet.Palette.Ink : sheet.Palette.Line;
-                tabs[index].FontWeight = index == activeTab ? FontWeights.SemiBold : FontWeights.Normal;
+                var selected = index == activeTab;
+                tabs[index].Background = selected ? sheet.PrimaryActionFill : sheet.ActionFill;
+                tabs[index].BorderBrush = selected ? sheet.Palette.Ink : sheet.ThemedButtons ? Brushes.Transparent : sheet.Palette.Line;
+                if (sheet.ThemedButtons) tabs[index].BorderThickness = new Thickness(selected ? 2 : 0);
+                tabs[index].FontWeight = selected ? FontWeights.SemiBold : FontWeights.Normal;
             }
-            sheet.Rows.ItemTemplate = mediaMode ? null : textRowTemplate;
-            sheet.ChooseOnDoubleClick = !mediaMode;
-            if (mediaMode)
-            {
-                sheet.Rows.ItemsSource = CropRows();
-                sheet.Rows.SelectedIndex = 0;
-            }
-            else sheet.SetRows(labels);
+            sheet.Rows.ItemTemplate = null;
+            sheet.ChooseOnDoubleClick = false;
+            sheet.Rows.ItemsSource = items;
+            sheet.Rows.SelectedIndex = Math.Clamp(previous, 0, items.Count - 1);
             sheet.PromptButtons["LB"].Content = "Previous tab";
             sheet.PromptButtons["RB"].Content = "Next tab";
             sheet.Status.Text = mediaMode
-                ? HasMediaArtwork() ? "Use the D-pad to move and A to press a button. Drag or scroll the preview with a mouse."
+                ? mediaImageDraft is not null ? "Saving this image also updates the horizontal cover in Steam."
+                    : HasMediaArtwork() ? "Use the D-pad to move and A to select. Drag or scroll the preview with a mouse."
                     : "Choose an image to start cropping."
-                : "Up / Down Select | Left / Right Adjust | A Choose / save | B Discard and close";
+                : "Use the D-pad to move and A to select. Use Left and Right to adjust View angle.";
         }
-        ListBoxItem[] CropRows()
+        List<ListBoxItem> CropRows()
         {
-            ids.Add("art-image");
-            var choose = CropAction("Choose image", "art-image");
-            if (!HasMediaArtwork()) return [choose];
-            ids.AddRange(["pan", "zoom", "art-reset", "save"]);
-            return
+            var choose = CropAction("Choose image", mediaMode ? "art-image" : "face-image");
+            if (mediaMode && !HasMediaArtwork()) return [choose];
+            List<ListBoxItem> rows =
             [
                 choose,
                 CropGroup("pan", "Pan", 3,
                     [("pan", 0, "Pan up", 0, 1, 0, .05, 0), ("pan", -90, "Pan left", 1, 0, .05, 0, 0),
                      ("pan", 180, "Pan down", 1, 1, 0, -.05, 0), ("pan", 90, "Pan right", 1, 2, -.05, 0, 0)]),
                 CropGroup("zoom", "Zoom", 2,
-                    [("zoom-out", 0, "Zoom out", 0, 0, 0, 0, -.10), ("zoom-in", 0, "Zoom in", 0, 1, 0, 0, .10)]),
-                CropAction("Reset crop", "art-reset"),
-                CropAction(mediaImageDraft is null ? "Save crop" : "Save image and crop", "save")
+                    [("zoom-out", 0, "Zoom out", 0, 0, 0, 0, -.10), ("zoom-in", 0, "Zoom in", 0, 1, 0, 0, .10)])
             ];
+            if (!mediaMode)
+                rows.Add(CropGroup("rotate", "Rotate", 2, [("rotate", 0, "Rotate clockwise", 0, 1, 0, 0, 0)]));
+            rows.Add(CropAction("Reset crop", "art-reset"));
+            rows.Add(CropAction(mediaMode ? mediaImageDraft is null ? "Save crop" : "Save image to Steam" : "Save", "save"));
+            return rows;
+        }
+        ListBoxItem AngleRow()
+        {
+            ids.Add("angle");
+            var label = new TextBlock { Text = $"View angle: {angle:0}°", FontSize = 17 };
+            var slider = new Slider
+            {
+                Minimum = -85, Maximum = 65, TickFrequency = 1, IsSnapToTickEnabled = true,
+                IsMoveToPointEnabled = true, Focusable = false, Margin = new Thickness(0, 5, 0, 0),
+                Value = angle, Foreground = sheet.Palette.Ink
+            };
+            System.Windows.Automation.AutomationProperties.SetName(slider, "View angle");
+            slider.ValueChanged += (_, change) =>
+            {
+                angle = change.NewValue;
+                label.Text = $"View angle: {angle:0}°";
+                if (flatMode)
+                {
+                    flatMode = false;
+                    var mode = ids.IndexOf("mode");
+                    if (mode >= 0 && sheet.Rows.Items[mode] is ListBoxItem { Content: Button button })
+                        button.Content = "Preview flat artwork";
+                    Preview();
+                }
+                else PosePreview();
+            };
+            angleSlider = slider;
+            return new ListBoxItem { Padding = new Thickness(6, 4, 6, 4), Content = new StackPanel { Children = { label, slider } } };
         }
         ListBoxItem CropAction(string caption, string id)
         {
+            ids.Add(id);
             var button = new Button
             {
                 Content = caption, Focusable = false, Template = cropButtonTemplate, FontSize = 17,
                 Padding = new Thickness(8, 4, 8, 4), MinHeight = 32,
-                Background = sheet.Palette.Tile, Foreground = sheet.Palette.Ink,
-                BorderBrush = sheet.Palette.Line, BorderThickness = new Thickness(1)
+                Background = sheet.ThemedButtons && id == "save" ? sheet.PrimaryActionFill : sheet.ActionFill,
+                Foreground = sheet.Palette.Ink, BorderBrush = sheet.ThemedButtons ? Brushes.Transparent : sheet.Palette.Line,
+                BorderThickness = new Thickness(sheet.ThemedButtons ? 0 : 1)
             };
             button.Click += (_, _) => _ = ChooseRow(ids.IndexOf(id));
-            return new ListBoxItem { Content = button, Padding = new Thickness(6, 2, 6, 2) };
+            var row = new ListBoxItem { Content = button, Padding = new Thickness(6, 2, 6, 2) };
+            if (sheet.ThemedButtons) row.Background = Brushes.Transparent;
+            return row;
         }
         ListBoxItem CropGroup(string id, string caption, int columns,
             (string Icon, int Rotation, string Name, int Row, int Column, double X, double Y, double Zoom)[] controls)
         {
+            ids.Add(id);
             var grid = new Grid { HorizontalAlignment = HorizontalAlignment.Left };
             for (var i = 0; i < columns; i++) grid.ColumnDefinitions.Add(new ColumnDefinition());
             for (var i = 0; i <= controls.Max(control => control.Row); i++) grid.RowDefinitions.Add(new RowDefinition());
@@ -214,7 +223,9 @@ public partial class LauncherWindow
                 var (icon, rotation, name, row, column, x, y, zoom) = controls[i];
                 if (!cropIcons.TryGetValue(icon, out var image))
                 {
-                    image = PackagedArtwork.Image($"Workbench/{icon}.png");
+                    var path = $"Workbench/{icon}.png";
+                    image = PackagedArtwork.Image(path);
+                    if (xmb && PackagedArtwork.FindOverride(path) is null) image = XmbWorkbenchGlyph(image);
                     cropIcons.Add(icon, image);
                 }
                 var iconImage = new Image { Source = image, Width = 56, Height = 56, RenderTransformOrigin = new Point(.5, .5),
@@ -222,8 +233,9 @@ public partial class LauncherWindow
                 var button = new Button
                 {
                     Content = iconImage,
-                    ToolTip = name, Focusable = false, Template = iconButtonTemplate,
-                    Width = 56, Margin = new Thickness(0, 0, 6, 3), Background = Brushes.Transparent, BorderThickness = new Thickness(0)
+                    ToolTip = name, Focusable = false, Template = xmb ? cropButtonTemplate : iconButtonTemplate,
+                    Width = 56, Height = 56, Padding = new Thickness(0), Margin = new Thickness(0, 0, 6, 3),
+                    Background = xmb ? sheet.ActionFill : Brushes.Transparent, BorderThickness = new Thickness(0)
                 };
                 button.Loaded += (_, _) => UpdateCropFocus();
                 System.Windows.Automation.AutomationProperties.SetName(button, name);
@@ -232,7 +244,8 @@ public partial class LauncherWindow
                 {
                     sheet.Rows.SelectedIndex = ids.IndexOf(id);
                     FocusCropButton(index);
-                    NudgeCrop(x, y, zoom);
+                    if (id == "rotate") RotateArtwork();
+                    else NudgeCrop(x, y, zoom);
                 };
                 Grid.SetRow(button, row);
                 Grid.SetColumn(button, column);
@@ -275,12 +288,17 @@ public partial class LauncherWindow
         bool NavigateCrop(PadAction action)
         {
             if (sheet.Working) return action == PadAction.Exit;
-            if (!mediaMode || action is not (PadAction.Up or PadAction.Down or PadAction.Previous or PadAction.Next)) return false;
+            if (action is not (PadAction.Up or PadAction.Down or PadAction.Previous or PadAction.Next)) return false;
 
             var rowIndex = sheet.Rows.SelectedIndex;
             var id = ids.ElementAtOrDefault(rowIndex);
             var vertical = action is PadAction.Up or PadAction.Down;
             var direction = action is PadAction.Down or PadAction.Next ? 1 : -1;
+            if (!vertical && id is ("angle" or "depth"))
+            {
+                Adjust(direction);
+                return true;
+            }
             int? originColumn = null;
             if (id is not null && cropButtons.TryGetValue(id, out var controls))
             {
@@ -314,9 +332,48 @@ public partial class LauncherWindow
             }
             return true;
         }
-        void NudgeCrop(double x, double y, double zoom) => ChangeCrop(new(
-            Math.Clamp(mediaCrop.X + x, -1, 1), Math.Clamp(mediaCrop.Y + y, -1, 1),
-            Math.Clamp(Math.Round(mediaCrop.Zoom + zoom, 2), 1, 4)));
+        void NudgeCrop(double x, double y, double zoom)
+        {
+            if (mediaMode)
+            {
+                ChangeCrop(new(Math.Clamp(mediaCrop.X + x, -1, 1), Math.Clamp(mediaCrop.Y + y, -1, 1),
+                    Math.Clamp(Math.Round(mediaCrop.Zoom + zoom, 2), 1, 4)));
+                return;
+            }
+            var face = FaceAlignment();
+            SetFaceAlignment(face with
+            {
+                X = Math.Clamp(face.X - x, -1, 1), Y = Math.Clamp(face.Y - y, -1, 1),
+                ScaleXDelta = Math.Clamp(Math.Round(face.ScaleXDelta + zoom, 2), -.75, 3),
+                ScaleYDelta = Math.Clamp(Math.Round(face.ScaleYDelta + zoom, 2), -.75, 3)
+            });
+        }
+
+        void SetFaceAlignment(SpineAlignment value)
+        {
+            if (sheet.Working || FaceAlignment() == value) return;
+            switch (SideFace())
+            {
+                case GameCase.Face.Left: alignment = value; break;
+                case GameCase.Face.Right: sideEdits = sideEdits with { Right = value }; break;
+                case GameCase.Face.Top: sideEdits = sideEdits with { Top = value }; break;
+                default: return;
+            }
+            if (!cropTimer.IsEnabled) cropTimer.Start();
+        }
+
+        void RotateArtwork()
+        {
+            if (sheet.Working) return;
+            int Clockwise(int value) => ((value + 90) % 360 + 360) % 360;
+            switch (SideFace())
+            {
+                case GameCase.Face.Left: rotation = Clockwise(rotation); break;
+                case GameCase.Face.Right: rightRotation = Clockwise(rightRotation); break;
+                case GameCase.Face.Top: sideEdits = sideEdits with { TopRotation = Clockwise(sideEdits.TopRotation) }; break;
+            }
+            if (!cropTimer.IsEnabled) cropTimer.Start();
+        }
 
         void ChangeCrop(MediaCrop crop)
         {
@@ -325,6 +382,12 @@ public partial class LauncherWindow
             if (!cropTimer.IsEnabled) cropTimer.Start();
         }
         BitmapSource? Image(string? chosen,string? original,int width=0)=>assets.BoxImage(chosen??original,width);
+        void PosePreview()
+        {
+            var topFace = SideFace() == GameCase.Face.Top;
+            visual?.Pose(topFace ? 0 : angle, false, false);
+            if (topFace) visual?.SetPitch?.Invoke(angle);
+        }
         async void Preview()
         {
             previewRequest?.Cancel();
@@ -333,7 +396,7 @@ public partial class LauncherWindow
             var token = request.Token;
             sheet.ShowActivity(true);
             var media = mediaMode;
-            var flat = flatMode;
+            var flat = flatMode ? SideFace() : null;
             var groups = library.Collections;
             try
             {
@@ -345,7 +408,7 @@ public partial class LauncherWindow
                 }
                 else
                 {
-                    var draft = (left, right, top, logo, posterPreview, useLogo, depth, rotation, rightRotation, alignment);
+                    var draft = (left, right, top, logo, posterPreview, useLogo, depth, rotation, rightRotation, alignment, sideEdits);
                     var (type, coverColoredSides) = assets.BoxStyle(game, ArtworkCollectionContext);
                     await Task.Delay(45, token);
                     updated = await GameCase.CreateAsync(() =>
@@ -356,7 +419,7 @@ public partial class LauncherWindow
                             draft.depth, false, draft.rotation, draft.useLogo || draft.left is null && art.SpineLogo,
                             assets.HasSharpBoxCorners(game, type), assets.CasePlatform(game, groups), steamLogo, false,
                             Image(draft.right, art.RightSide), Image(draft.top, art.TopSide), draft.left is not null || art.CustomSpine,
-                            draft.alignment, draft.rightRotation, assets.HasDefaultCoverFrame(game, art.Cover), type, coverColoredSides);
+                            draft.alignment, draft.rightRotation, assets.HasDefaultCoverFrame(game, art.Cover), type, coverColoredSides, draft.sideEdits);
                     }, flat, token);
                 }
                 token.ThrowIfCancellationRequested();
@@ -374,13 +437,13 @@ public partial class LauncherWindow
                     visual.SetOutline?.Invoke(false);
                     stage.Children.Add(new Viewbox { Stretch = Stretch.Uniform, Child = visual.Element });
                 }
-                else if (flat) stage.Children.Add(visual.Element);
+                else if (flat is not null) stage.Children.Add(visual.Element);
                 else
                 {
                     visual.Element.Width = 270;
                     visual.Element.Height = 300;
                     stage.Children.Add(new Viewbox { Stretch = Stretch.Uniform, Child = visual.Element });
-                    visual.Pose(angle, false, false);
+                    PosePreview();
                 }
             }
             catch (OperationCanceledException) when (token.IsCancellationRequested) { }
@@ -399,37 +462,38 @@ public partial class LauncherWindow
             }
         }
         string? Browse(string title){var picker=new ImageFilePicker(settings,log,pad,title){Owner=sheet,Topmost=true};if(picker.ShowDialog()!=true||picker.ResultPath is not {} file)return null;if(new FileInfo(file).Length>32*1024*1024||ThemeAssets.Image(file,64) is null)throw new IOException("Choose a valid image smaller than 32 MB.");return file;}
-        void Adjust(int step){if(ids.ElementAtOrDefault(sheet.Rows.SelectedIndex) is not {} id)return;switch(id){case "angle":angleSlider.Value += step * 5;return;case "spine-scale-x":alignment=alignment with { ScaleXDelta=Math.Clamp(alignment.ScaleXDelta+step*.02,-.75,3) };break;
-            case "spine-scale-y":alignment=alignment with { ScaleYDelta=Math.Clamp(alignment.ScaleYDelta+step*.02,-.75,3) };break;
-            case "spine-x":alignment=alignment with { X=Math.Clamp(alignment.X+step*.01,-1,1) };break;
-            case "spine-y":alignment=alignment with { Y=Math.Clamp(alignment.Y+step*.005,-1,1) };break;
-            case "depth":depth=Math.Clamp(Math.Round(depth+step*.01,2),.12,.48);break;case "rotation":rotation=(rotation+step*90+360)%360;break;case "right-rotation":rightRotation=(rightRotation+step*90+360)%360;break;
-            default:return;}Rows();Preview();}
-        angleSlider.ValueChanged += (_, change) =>
+        void Adjust(int step)
         {
-            if (angle == change.NewValue) return;
-            angle = change.NewValue;
-            visual?.Pose(angle, false, false);
-            Rows();
-        };
-        cropTimer.Tick += (_, _) => { cropTimer.Stop(); if (mediaMode && !sheet.Working) Preview(); };
+            if (ids.ElementAtOrDefault(sheet.Rows.SelectedIndex) == "angle" && angleSlider is not null)
+                angleSlider.Value += step * 5;
+            else if (ids.ElementAtOrDefault(sheet.Rows.SelectedIndex) == "depth")
+            {
+                depth = Math.Clamp(Math.Round(depth + step * .01, 2), .12, .48);
+                Rows(); Preview();
+            }
+        }
+        cropTimer.Tick += (_, _) => { cropTimer.Stop(); if (!sheet.Working) Preview(); };
         sheet.Closed += (_, _) => { cropTimer.Stop(); ClearCropOutline(); };
         Point? cropDragStart = null;
         MediaCrop cropAtDragStart = default;
-        bool CanDragCrop() => mediaMode && !sheet.Working && HasMediaArtwork();
+        SpineAlignment alignmentAtDragStart = default;
+        bool CanDragCrop() => !sheet.Working && (mediaMode ? HasMediaArtwork() : SideFace() is not null);
         stage.MouseLeftButtonDown += (_, args) =>
         {
             if (!CanDragCrop() || !stage.CaptureMouse()) return;
             cropDragStart = args.GetPosition(stage);
             cropAtDragStart = mediaCrop;
+            alignmentAtDragStart = FaceAlignment();
             args.Handled = true;
         };
         stage.MouseMove += (_, args) =>
         {
             if (cropDragStart is not { } start || !stage.IsMouseCaptured) return;
             var offset = args.GetPosition(stage) - start;
-            ChangeCrop(mediaCrop with { X = Math.Clamp(cropAtDragStart.X - 2 * offset.X / Math.Max(1, stage.ActualWidth), -1, 1),
-                Y = Math.Clamp(cropAtDragStart.Y - 2 * offset.Y / Math.Max(1, stage.ActualHeight), -1, 1) });
+            var dx = 2 * offset.X / Math.Max(1, stage.ActualWidth);
+            var dy = 2 * offset.Y / Math.Max(1, stage.ActualHeight);
+            if (mediaMode) ChangeCrop(mediaCrop with { X = Math.Clamp(cropAtDragStart.X - dx, -1, 1), Y = Math.Clamp(cropAtDragStart.Y - dy, -1, 1) });
+            else SetFaceAlignment(FaceAlignment() with { X = Math.Clamp(alignmentAtDragStart.X + dx, -1, 1), Y = Math.Clamp(alignmentAtDragStart.Y + dy, -1, 1) });
         };
         stage.MouseLeftButtonUp += (_, _) => { if (stage.IsMouseCaptured) stage.ReleaseMouseCapture(); };
         stage.LostMouseCapture += (_, _) => cropDragStart = null;
@@ -446,7 +510,6 @@ public partial class LauncherWindow
             if (sheet.Working) return;
             var step = action is PadAction.Next or PadAction.Details ? 1 : -1;
             if (action is PadAction.AddTrailer or PadAction.Details) SelectTab((activeTab + step + tabs.Length) % tabs.Length);
-            if (!mediaMode && action is (PadAction.Previous or PadAction.Next)) Adjust(step);
         };
         sheet.Chosen += i => _ = ChooseRow(i);
         async Task ChooseRow(int i)
@@ -459,34 +522,53 @@ public partial class LauncherWindow
             }
             try{switch(id){
             case "mode":
-                alignSpine = !alignSpine;
-                flatMode = alignSpine;
+                flatMode = !flatMode;
                 Rows();Preview();break;
-            case "spine-reset":alignment=default;Rows();Preview();break;
             case "steam-logo":useLogo=!useLogo;if(useLogo&&rotation==0)rotation=90;Rows();Preview();break;
-            case "left": case "right": case "top":
-                var source = ChooseWorkbenchImageSource(sheet, $"Choose {id} artwork",
-                    new("Local files", "local-files"), new("LaunchBox", "launchbox"),
+            case "face-image":
+                var face = SideFace()!.Value;
+                var faceName = face == GameCase.Face.Left ? "left spine" : face == GameCase.Face.Right ? "right side" : "top";
+                var faceId = face.ToString().ToLowerInvariant();
+                var source = ChooseWorkbenchImageSource(sheet, $"Choose {faceName} artwork",
+                    new("SteamGridDB", "steamgrid"), new("Local files", "local-files"), new("LaunchBox", "launchbox"),
                     new("Game logo and background color", "logo-color"), new("Solid color", "solid-color"));
-                var chosen = source switch
+                string? chosen;
+                if (source == 0)
                 {
-                    0 => Browse($"Choose {id} artwork for {game.Name}"),
-                    1 => PickLaunchBoxSpine(sheet, game),
-                    2 => CreateColorFace(sheet, id, Image(logo, assets.SteamArt(game, SteamArtworkSlot.Logo), 900), depth, colorDrafts, includeLogo: true),
-                    3 => CreateColorFace(sheet, id, null, depth, colorDrafts, includeLogo: false),
-                    _ => null
-                };
+                    sheet.Working = true;
+                    try
+                    {
+                        var slot = face == GameCase.Face.Top ? SteamArtworkSlot.Wide : SteamArtworkSlot.Poster;
+                        var current = face switch { GameCase.Face.Left => left ?? art.Spine, GameCase.Face.Right => right ?? art.RightSide, _ => top ?? art.TopSide };
+                        var replacement = await ChooseArtwork(game, slot, faceName + " artwork", true, sheet,
+                            caseArtwork: true, caseArtworkPath: current);
+                        chosen = replacement is { } faceArt
+                            ? await CacheSteamArtwork(faceArt.Bytes, faceArt.Format, sheet.Lifetime.Token) : null;
+                    }
+                    finally { sheet.Working = false; }
+                }
+                else
+                    chosen = source switch
+                    {
+                        1 => Browse($"Choose {faceName} artwork for {game.Name}"),
+                        2 => PickLaunchBoxSpine(sheet, game),
+                        3 => CreateColorFace(sheet, faceId, Image(logo, assets.SteamArt(game, SteamArtworkSlot.Logo), 900), depth, colorDrafts, includeLogo: true),
+                        4 => CreateColorFace(sheet, faceId, null, depth, colorDrafts, includeLogo: false),
+                        _ => null
+                    };
                 if (chosen is null) break;
-                if (id == "left")
+                if (face == GameCase.Face.Left)
                 {
                     left = chosen;
                     useLogo = false;
-                    if (source != 0) rotation = 0;
-                    if (source == 3) alignment = default;
+                    if (source != 1) rotation = 0;
+                    if (source == 4) alignment = default;
                 }
-                else if (id == "right") right = chosen;
+                else if (face == GameCase.Face.Right) right = chosen;
                 else top = chosen;
-                Rows();Preview();break;
+                Rows();
+                sheet.Rows.SelectedIndex = 1;
+                Preview();break;
             case "poster":
                 var posterSource = ChooseWorkbenchImageSource(sheet, "Choose front cover",
                     new("SteamGridDB", "steamgrid"), new("Local files", "local-files"));
@@ -533,21 +615,30 @@ public partial class LauncherWindow
                 sheet.Rows.SelectedIndex = 1;
                 Preview();
                 break;
-            case "art-reset":ChangeCrop(MediaCrop.Centered);break;
+            case "art-reset":
+                if (mediaMode) ChangeCrop(MediaCrop.Centered);
+                else SetFaceAlignment(default);
+                break;
             case "reset":ResetDraft();Rows();Preview();break;
             case "save":
                 if (mediaMode && mediaCrop == savedMediaCrop && mediaImageDraft is null) { sheet.Close(); break; }
                 sheet.Working = true;
-                angleSlider.IsEnabled = false;
+                if (angleSlider is not null) angleSlider.IsEnabled = false;
                 previewRequest?.Cancel();
                 sheet.ShowActivity(true);
-                sheet.Status.Text = mediaMode ? "Saving disc and cartridge artwork…"
+                sheet.Status.Text = mediaMode ? mediaImageDraft is null ? "Saving crop…" : "Saving horizontal artwork to Steam…"
                     : posterDraft is not null || logo is not null ? "Saving artwork to Steam…" : "Saving case artwork…";
                 using (BeginArtworkActivity("Saving Asset Workbench changes…"))
                 {
                 if(mediaMode)
                 {
-                    await Task.Run(() => assets.SaveMediaAppearance(game, mediaCrop, mediaImageDraft), closing.Token);
+                    if (mediaImageDraft is { } draft)
+                    {
+                        var bytes = await File.ReadAllBytesAsync(draft, closing.Token);
+                        await SaveSteamArtwork(game, SteamArtworkSlot.Wide, bytes, Path.GetExtension(draft)[1..], closing.Token);
+                    }
+                    if (mediaCrop != savedMediaCrop)
+                        await Task.Run(() => assets.SaveMediaCrop(game, mediaCrop), closing.Token);
                 }
                 else
                 {
@@ -563,7 +654,30 @@ public partial class LauncherWindow
                         if (left is not null) SaveWorkbenchImage(left, Path.Combine(folder, "left.png"));
                         if (right is not null) SaveWorkbenchImage(right, Path.Combine(folder, "right.png"));
                         if (top is not null) SaveWorkbenchImage(top, Path.Combine(folder, "top.png"));
-                        var path=Path.Combine(folder,"spine.json");var node=File.Exists(path)?JsonNode.Parse(File.ReadAllText(path))!.AsObject():new JsonObject();node["depth"]=depth;node["rotation"]=rotation;node["rightRotation"]=rightRotation;node["logo"]=useLogo||left is null&&art.SpineLogo;node["steamLogo"]=useLogo;node.Remove("zoomDelta");node["scaleXDelta"]=alignment.ScaleXDelta;node["scaleYDelta"]=alignment.ScaleYDelta;node["panX"]=alignment.X;node["panY"]=alignment.Y;SaveWorkbenchJson(path,node);
+                        var path = Path.Combine(folder, "spine.json");
+                        var node = File.Exists(path) ? JsonNode.Parse(File.ReadAllText(path))!.AsObject() : new JsonObject();
+                        node["depth"] = depth;
+                        node["rotation"] = rotation;
+                        node["rightRotation"] = rightRotation;
+                        node["logo"] = useLogo || left is null && art.SpineLogo;
+                        node["steamLogo"] = useLogo;
+                        node.Remove("zoomDelta");
+                        node["scaleXDelta"] = alignment.ScaleXDelta;
+                        node["scaleYDelta"] = alignment.ScaleYDelta;
+                        node["panX"] = alignment.X;
+                        node["panY"] = alignment.Y;
+                        node["topRotation"] = sideEdits.TopRotation;
+                        WriteAlignment("right", sideEdits.Right);
+                        WriteAlignment("top", sideEdits.Top);
+                        SaveWorkbenchJson(path, node);
+
+                        void WriteAlignment(string face, SpineAlignment crop)
+                        {
+                            node[face + "ScaleXDelta"] = crop.ScaleXDelta;
+                            node[face + "ScaleYDelta"] = crop.ScaleYDelta;
+                            node[face + "PanX"] = crop.X;
+                            node[face + "PanY"] = crop.Y;
+                        }
                     }, closing.Token);
                 }
                 }
@@ -574,7 +688,7 @@ public partial class LauncherWindow
             default:Adjust(1);break;
         }}catch(OperationCanceledException)when(closing.IsCancellationRequested){}
         catch(Exception ex)when(ex is IOException or UnauthorizedAccessException or JsonException or InvalidOperationException or NotSupportedException or FormatException)
-        {sheet.Working=false;angleSlider.IsEnabled=true;sheet.ShowActivity(false);sheet.Status.Text="Could not save / preview: "+ex.Message;log.Write(ex.ToString());}}
+        {sheet.Working=false;if(angleSlider is not null)angleSlider.IsEnabled=true;sheet.ShowActivity(false);sheet.Status.Text="Could not save / preview: "+ex.Message;log.Write(ex.ToString());}}
         for (var i = 0; i < tabs.Length; i++)
         {
             var index = i;
@@ -595,6 +709,25 @@ public partial class LauncherWindow
             await RefreshEditedArtwork();
         }
     }
+    private static BitmapSource XmbWorkbenchGlyph(BitmapSource icon)
+    {
+        // Keep the supplied white pictogram and let the XMB button draw its own surface.
+        var source = new FormatConvertedBitmap(icon, PixelFormats.Bgra32, null, 0);
+        var stride = source.PixelWidth * 4;
+        var pixels = new byte[stride * source.PixelHeight];
+        source.CopyPixels(pixels, stride, 0);
+        for (var i = 0; i < pixels.Length; i += 4)
+        {
+            var lightness = Math.Min(pixels[i], Math.Min(pixels[i + 1], pixels[i + 2]));
+            pixels[i + 3] = (byte)(pixels[i + 3] * Math.Clamp((lightness - 40) / 215d, 0, 1));
+            pixels[i] = pixels[i + 1] = pixels[i + 2] = 255;
+        }
+        var glyph = BitmapSource.Create(source.PixelWidth, source.PixelHeight, source.DpiX, source.DpiY,
+            PixelFormats.Bgra32, null, pixels, stride);
+        glyph.Freeze();
+        return glyph;
+    }
+
     private string? PickLaunchBoxSpine(Window owner, Game game, bool reviewing = false)
     {
         var picker = new ControllerSheet(owner, (reviewing ? "Review missing left spine / " : "LaunchBox spines / ") + game.Name, ThemeIndex);
@@ -789,5 +922,17 @@ public partial class LauncherWindow
     }
 
     private static void SaveWorkbenchJson(string path,JsonObject node){Directory.CreateDirectory(Path.GetDirectoryName(path)!);if(File.Exists(path))File.Copy(path,path+".previous",true);File.WriteAllText(path+".pending",node.ToJsonString(new JsonSerializerOptions{WriteIndented=true}));File.Move(path+".pending",path,true);}
-    private static void SaveWorkbenchImage(string source,string destination){if(new FileInfo(source).Length>32*1024*1024)throw new IOException("Choose an image smaller than 32 MB.");var image=ThemeAssets.Image(source,0)??throw new IOException("Image could not be opened.");Directory.CreateDirectory(Path.GetDirectoryName(destination)!);if(File.Exists(destination))File.Copy(destination,destination+".previous",true);var encoder=new PngBitmapEncoder();encoder.Frames.Add(BitmapFrame.Create(image));using(var file=File.Create(destination+".pending"))encoder.Save(file);File.Move(destination+".pending",destination,true);}
+    private static void SaveWorkbenchImage(string source,string destination)
+    {
+        var limit = Path.GetExtension(source).Equals(".webp", StringComparison.OrdinalIgnoreCase)
+            ? SteamGridDb.MaxWebPBytes : SteamGridDb.MaxImageBytes;
+        if (new FileInfo(source).Length > limit) throw new IOException($"Choose an image smaller than {limit / (1024 * 1024)} MB.");
+        var image = ThemeAssets.Image(source,0) ?? throw new IOException("Image could not be opened.");
+        Directory.CreateDirectory(Path.GetDirectoryName(destination)!);
+        if (File.Exists(destination)) File.Copy(destination,destination+".previous",true);
+        var encoder = new PngBitmapEncoder();
+        encoder.Frames.Add(BitmapFrame.Create(image));
+        using (var file=File.Create(destination+".pending")) encoder.Save(file);
+        File.Move(destination+".pending",destination,true);
+    }
 }

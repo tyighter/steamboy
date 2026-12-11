@@ -10,9 +10,11 @@ namespace FakeSteam.Presentation;
 
 public sealed record GameArt(string? Cover, string? Spine, double Depth, GameMetadata Metadata,
     int SpineRotation = 0, bool SpineLogo = false, string? RightSide = null, string? TopSide = null,
-    bool CustomSpine = false, SpineAlignment Alignment = default, int RightSideRotation = 0);
+    bool CustomSpine = false, SpineAlignment Alignment = default, int RightSideRotation = 0,
+    CaseSideEdits SideEdits = default);
 
 public readonly record struct SpineAlignment(double ScaleXDelta, double ScaleYDelta, double X, double Y);
+public readonly record struct CaseSideEdits(SpineAlignment Right, SpineAlignment Top, int TopRotation);
 
 public sealed record GameMetadata(string Platform, string? ReleaseDate, string? Genre,
     string? Developer, string? Publisher, string? Description)
@@ -248,11 +250,17 @@ public sealed partial class ThemeAssets
     {
         var current = boxPreferences;
         var fallback = current.Games.GetValueOrDefault(game.Key);
-        var active = collection is not null && current.Collections.TryGetValue(collection.Id, out var selected) &&
-            collection.Games.Any(member => member.Key == game.Key) ? selected : default;
         var pokemon = PokemonCollectionMember(game);
+        var active = collection is null ? default : current.Collections.GetValueOrDefault(collection.Id);
+        var activePokemon = pokemon && collection is not null && CollectionEdits.IsPokemon(collection);
+        if (collection is not null && (active != default || activePokemon) &&
+            !collection.Games.Any(member => member.Key == game.Key))
+        {
+            active = default;
+            activePokemon = false;
+        }
         return (active.Type ?? fallback.Type ?? (pokemon ? CollectionBoxType.Cardboard : CollectionBoxType.Default),
-            active.ColoredSides ?? fallback.ColoredSides ?? pokemon);
+            active.ColoredSides ?? (activePokemon ? true : fallback.ColoredSides ?? pokemon));
     }
 
     internal bool HasSharpBoxCorners(Game game, CollectionBoxType type) => type switch
@@ -325,7 +333,8 @@ public sealed partial class ThemeAssets
         var organized=OrganizedSpine(game,spine.Depth==0 ? .22 : spine.Depth,spine.Rotation,spine.Logo);
         return new GameArt(CoverArt(game), customSpine is null ? organized.Left ?? spine.Path : settings.Resolve(customSpine),
             organized.Depth,GetMetadata(game),customSpine is null ? organized.Rotation : 0,
-            customSpine is null && organized.Logo,organized.Right,organized.Top,customSpine is not null || organized.Manual,organized.Alignment,organized.RightRotation);
+            customSpine is null && organized.Logo,organized.Right,organized.Top,customSpine is not null || organized.Manual,
+            organized.Alignment,organized.RightRotation,organized.SideEdits);
     }
 
     public GameMetadata GetMetadata(Game game)

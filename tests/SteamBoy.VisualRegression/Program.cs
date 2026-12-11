@@ -30,11 +30,13 @@ class Check
  var user=Path.Combine(fixture,"user");var grid=Path.Combine(user,"config","grid");Directory.CreateDirectory(grid);
  var games=Enumerable.Range(1,8).Select(i=>new Game("fixture:"+i,new[]{"Amber Harbor","Blue Summit","Clockwork Garden","Distant Stars","Emerald Valley","Forest Road","Golden Coast","Hidden Temple"}[i-1],(uint)(900000+i),(uint)(900000+i),true)).ToArray();
  for(var i=0;i<games.Length;i++){Pattern(Path.Combine(grid,games[i].ArtworkId+"p.png"),600,900,i,games[i].Name);Pattern(Path.Combine(grid,games[i].ArtworkId+".png"),600,338,i,games[i].Name);}
+ Pattern(Path.Combine(grid,games[1].ArtworkId+"_icon.png"),64,64,5,"");
  var collections=new[]{new SteamCollection("fixture-gba","GBA",games),new SteamCollection("fixture-pokemon","Pokémon",games),new SteamCollection("fixture-adventure","Adventure",games)};
  var library=new SteamLibrary(null,[],games,user) with{Recent=games,Collections=collections};
  var settings=Settings.Load(Path.Combine(runtime,"launcher.json")) with{ThemePath=Path.GetFullPath("assets/SteamTheme"),Input="keyboard",AnimateWallpaper=false};
  var theme=new ThemeAssets(settings,library,new LauncherLog(Path.Combine(runtime,"visual.log")));
  var baselines=Path.GetFullPath("tests/visual-baselines");var output=Path.GetFullPath(".build/visual-regression");Directory.CreateDirectory(baselines);Directory.CreateDirectory(output);
+ CheckDesktopLibrary(settings, library, theme, output);
  var reports=new List<string>();var failures=0;
  var pulse=new Window{Width=2,Height=2,Left=-10000,Top=-10000,WindowStyle=WindowStyle.None,ShowInTaskbar=false,ShowActivated=false};pulse.Show();
  foreach(var size in new[]{(1920,1080),(2560,1440),(3440,1440)})foreach(var name in new[]{"standard","xmb","blades","adventure"}){
@@ -56,6 +58,118 @@ class Check
    else{var reference=BitmapFrame.Create(new Uri(baseline),BitmapCreateOptions.None,BitmapCacheOption.OnLoad);var result=Compare(reference,image);status=result.Passed?"PASS":"FAIL";if(!result.Passed)failures++;status+=$" · {result.Changed} changed pixels · worst tile {result.WorstTile:P1}";Save(result.Difference,Path.Combine(output,name+"-diff.png"));}
    Console.WriteLine(status+" "+name);reports.Add("<section><h2>"+WebUtility.HtmlEncode(name)+"</h2><p>"+WebUtility.HtmlEncode(status)+"</p><img src='"+new Uri(baseline).AbsoluteUri+"' title='Baseline'><img src='"+new Uri(current).AbsoluteUri+"' title='Current'>"+(!accept?"<img src='"+new Uri(Path.Combine(output,name+"-diff.png")).AbsoluteUri+"' title='Difference'>":"")+"</section>");
  }
+ }
+ static void CheckDesktopLibrary(Settings settings, SteamLibrary library, ThemeAssets theme, string output)
+ {
+   var games = library.Games;
+   library = library with { Collections = [
+     new SteamCollection("general", "Adventure", [games[1], games[2]]),
+     new SteamCollection("gba", "GBA", [games[1], games[0]]),
+     new SteamCollection("ds", "DS", [games[0]])
+   ] };
+   var fixture = Path.Combine(settings.BaseDirectory, $"desktop-{Environment.ProcessId}");
+   Directory.CreateDirectory(fixture);
+   var desktopSettings = Settings.Load(Path.Combine(fixture, "launcher.json")) with
+     { ThemePath = settings.ThemePath, Input = "keyboard", AnimateWallpaper = false };
+   var window = new LauncherWindow(desktopSettings, new LauncherLog(Path.Combine(fixture, "desktop.log")))
+     { ShowActivated = false, ShowInTaskbar = false, Opacity = 0 };
+   void Field(string name, object value) => typeof(LauncherWindow).GetField(name, Flags)!.SetValue(window, value);
+   Field("initialized", true);
+   Field("ExitResident", true);
+   try
+   {
+     Field("library", library);
+     Field("theme", theme);
+     window.Show();
+     Call(window, "LoadWindowMode");
+     var view = (DesktopLibraryView)window.FindName("DesktopLibrary");
+     var details = (Grid)window.FindName("DetailsPanel");
+     var themedHost = (Grid)window.FindName("ThemedDetailsHost");
+     var desktopHost = (Grid)view.FindName("DetailsHost");
+     var search = (TextBox)view.FindName("SearchField");
+     var list = (ListBox)view.FindName("GameList");
+     var title = (TextBlock)window.FindName("DetailsTitle");
+     var count = (TextBlock)view.FindName("GameCount");
+     string RowName(object row) => (string)row.GetType().GetProperty("Name")!.GetValue(row)!;
+     string[] Headers() => list.Items.Cast<object>()
+       .Where(row => (bool)row.GetType().GetProperty("IsHeader")!.GetValue(row)!)
+       .Select(RowName).ToArray();
+     var emptyMessage = (TextBlock)view.FindName("EmptyMessage");
+     if (window.WindowStyle != WindowStyle.None || details.Parent != themedHost)
+       throw new InvalidOperationException("Desktop mode should start disabled.");
+     Call(window, "SetDesktopMode", true);
+     window.Width = 1100;
+     window.Height = 720;
+     Pump();
+     if (window.WindowStyle != WindowStyle.SingleBorderWindow || window.Topmost || details.Parent != desktopHost ||
+         !view.IsVisible || !details.IsVisible || title.Text != games[0].Name)
+       throw new InvalidOperationException("Desktop mode did not display the selected game inline in a resizable window.");
+     if (!Headers().SequenceEqual(new[] { "DS", "GBA", "Adventure", "Uncategorized" }) ||
+         RowName(list.Items[3]) != games[0].Name || count.Text != "8 games")
+       throw new InvalidOperationException("Desktop sections did not put consoles before collections and sort their games.");
+     list.SelectedIndex = 2;
+     Call(view, "ToggleSelectedSection", (object?)null);
+     if (RowName(list.Items[3]) != "Adventure" || title.Text != games[0].Name)
+       throw new InvalidOperationException("Collapsing a section should hide its games and preserve the displayed details.");
+     Call(view, "SetAllSectionsExpanded", false);
+     if (!Headers().SequenceEqual(new[] { "DS", "GBA", "Adventure", "Uncategorized" }) || list.Items.Count != 4 ||
+         title.Text != games[0].Name)
+       throw new InvalidOperationException("Collapse all should hide every game row and preserve inline details.");
+     Call(view, "SetAllSectionsExpanded", true);
+     if (list.Items.Count <= 4)
+       throw new InvalidOperationException("Expand all did not restore the game rows.");
+     list.SelectedIndex = 2;
+     Call(view, "ToggleSelectedSection", (object?)null);
+     search.Text = "summit";
+     Pump();
+     if (!Headers().SequenceEqual(new[] { "GBA", "Adventure" }) || count.Text != "1 game" ||
+         title.Text != games[1].Name || !list.IsVisible)
+       throw new InvalidOperationException("Search did not show a matching game in both of its collections.");
+     search.Text = "no such game";
+     Pump();
+     if (list.Items.Count != 0 || emptyMessage.Visibility != Visibility.Visible || details.IsVisible)
+       throw new InvalidOperationException("An empty desktop search should clear the inline details.");
+     search.Clear();
+     Pump();
+     if (RowName(list.Items[3]) != "Adventure")
+       throw new InvalidOperationException("Clearing search did not restore the collapsed collection.");
+     Call(view, "SelectGame", games[1]);
+     Pump();
+     if (RowName(list.Items[3]) != games[0].Name || title.Text != games[1].Name || !details.IsVisible)
+       throw new InvalidOperationException("Opening a game from library tools did not expand its collection and show inline details.");
+     object RowIcon(object row) => row.GetType().GetProperty("Icon")!.GetValue(row)!;
+     if (RowIcon(list.SelectedItem) is not BitmapSource { PixelWidth: 32, PixelHeight: 32 } ||
+         RowIcon(list.Items[3]) is not BitmapSource { PixelWidth: 32, PixelHeight: > 32 })
+       throw new InvalidOperationException("Game rows did not prefer the game icon and fall back to a cover thumbnail.");
+     var image = new RenderTargetBitmap((int)view.ActualWidth, (int)view.ActualHeight, 96, 96, PixelFormats.Pbgra32);
+     image.Render(view);
+     Save(image, Path.Combine(output, "desktop-library.png"));
+     Call(window, "ShowReleaseNotesIfNew");
+     var notes = (Grid)window.FindName("ReleaseNotesPanel");
+     var noteTitle = (TextBlock)window.FindName("ReleaseNotesTitle");
+     var notesContent = (StackPanel)window.FindName("ReleaseNotesContent");
+     var version = typeof(LauncherWindow).Assembly.GetName().Version!.ToString(3);
+     var displayedNotes = notesContent.Children.OfType<TextBlock>()
+       .Select(line => new System.Windows.Documents.TextRange(line.ContentStart, line.ContentEnd).Text).ToArray();
+     if (!notes.IsVisible || !noteTitle.Text.EndsWith(version) || displayedNotes.Length == 0 ||
+         version == "0.1.7" && (!displayedNotes.Any(line => line.Contains("Collapse all")) ||
+                               displayedNotes.Any(line => line.Contains("Use live scene"))))
+       throw new InvalidOperationException("The first-launch panel did not load the current release notes.");
+     window.UpdateLayout();
+     var notesImage = new RenderTargetBitmap((int)view.ActualWidth, (int)view.ActualHeight, 96, 96, PixelFormats.Pbgra32);
+     notesImage.Render((Visual)window.Content);
+     Save(notesImage, Path.Combine(output, "desktop-release-notes.png"));
+     Call(window, "DismissReleaseNotes");
+     Field("releaseNotesDismissed", false);
+     Call(window, "ShowReleaseNotesIfNew");
+     if (notes.IsVisible || File.ReadAllText(Path.Combine(fixture, "release-notes-seen")) != version)
+       throw new InvalidOperationException("Dismissed release notes reappeared for the same build.");
+     Call(window, "SetDesktopMode", false);
+     if (window.WindowStyle != WindowStyle.None || details.Parent != themedHost || view.IsVisible)
+       throw new InvalidOperationException("Disabling desktop mode did not restore the fullscreen preference and themed details host.");
+     Console.WriteLine("PASS desktop game icons, collection order, bulk toggles, search, inline details, fullscreen restoration and release notes");
+   }
+   finally { window.Close(); }
  }
  static FrameworkElement Scene(string name,int width,int height,Game[] games,SteamCollection[] collections,ThemeAssets theme){
    var root=new Grid{Background=new LinearGradientBrush(Color.FromRgb(14,32,58),Color.FromRgb(28,81,103),35)};

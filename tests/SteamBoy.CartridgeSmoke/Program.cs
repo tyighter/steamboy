@@ -11,7 +11,7 @@ using FakeSteam.Steam;
 using FakeSteam.Presentation;
 class Check{
 static readonly BindingFlags Static=BindingFlags.Static|BindingFlags.Public|BindingFlags.NonPublic;
-[STAThread]static void Main(){var app=new Application{ShutdownMode=ShutdownMode.OnExplicitShutdown};var root=Path.GetFullPath(".build/cartridge-fixture");var carts=Path.Combine(root,"assets","Cartridges");Directory.CreateDirectory(carts);Directory.CreateDirectory(Path.Combine(root,"assets","SteamTheme"));File.WriteAllText(Path.Combine(root,"logo.png"),"project marker");Directory.CreateDirectory(Path.Combine(root,"assets","Collection Covers"));foreach(var console in new[]{"ps1","ps2"})File.Copy("assets/Cartridges/"+console+".png",Path.Combine(carts,console+".png"),true);File.Copy("assets/Cartridges/PS5.png",Path.Combine(carts,"PS5.png"),true);File.Copy("assets/Cartridges/3ds.png",Path.Combine(carts,"3ds.png"),true);File.Copy("assets/Cartridges/layout.json",Path.Combine(carts,"layout.json"),true);var layoutPath=Path.Combine(carts,"layout.json");var layout=JsonNode.Parse(File.ReadAllText(layoutPath))!;layout["gbc"]!["File"]="missing-fixture.png";File.WriteAllText(layoutPath,layout.ToJsonString());var gbc=Path.Combine(carts,"gbc.png");if(File.Exists(gbc))File.Delete(gbc);
+[STAThread]static void Main(string[] args){var app=new Application{ShutdownMode=ShutdownMode.OnExplicitShutdown};var root=Path.GetFullPath(".build/cartridge-fixture");var carts=Path.Combine(root,"assets","Cartridges");Directory.CreateDirectory(carts);Directory.CreateDirectory(Path.Combine(root,"assets","SteamTheme"));File.WriteAllText(Path.Combine(root,"logo.png"),"project marker");Directory.CreateDirectory(Path.Combine(root,"assets","Collection Covers"));foreach(var console in new[]{"ps1","ps2"})File.Copy("assets/Cartridges/"+console+".png",Path.Combine(carts,console+".png"),true);File.Copy("assets/Cartridges/PS5.png",Path.Combine(carts,"PS5.png"),true);File.Copy("assets/Cartridges/3ds.png",Path.Combine(carts,"3ds.png"),true);File.Copy("assets/Cartridges/layout.json",Path.Combine(carts,"layout.json"),true);var layoutPath=Path.Combine(carts,"layout.json");var layout=JsonNode.Parse(File.ReadAllText(layoutPath))!;layout["gbc"]!["File"]="missing-fixture.png";File.WriteAllText(layoutPath,layout.ToJsonString());var gbc=Path.Combine(carts,"gbc.png");if(File.Exists(gbc))File.Delete(gbc);
 var runtime=Path.Combine(root,"library-data","runtime");Directory.CreateDirectory(runtime);var settings=Settings.Load(Path.Combine(runtime,"launcher.json")) with{ThemePath=Path.Combine(root,"assets","SteamTheme")};var user=Path.Combine(root,"userdata","1");var grid=Path.Combine(user,"config","grid");Directory.CreateDirectory(grid);var image=new RenderTargetBitmap(600,300,96,96,PixelFormats.Pbgra32);var drawing=new DrawingVisual();using(var dc=drawing.RenderOpen())dc.DrawRectangle(Brushes.RoyalBlue,null,new Rect(0,0,600,300));image.Render(drawing);var encoder=new PngBitmapEncoder();encoder.Frames.Add(BitmapFrame.Create(image));using(var file=File.Create(Path.Combine(grid,"123.png")))encoder.Save(file);
 var poster=new RenderTargetBitmap(600,900,96,96,PixelFormats.Pbgra32);var posterDrawing=new DrawingVisual();using(var dc=posterDrawing.RenderOpen())dc.DrawRectangle(Brushes.RoyalBlue,null,new Rect(0,0,600,900));poster.Render(posterDrawing);var posterEncoder=new PngBitmapEncoder();posterEncoder.Frames.Add(BitmapFrame.Create(poster));using(var output=File.Create(Path.Combine(grid,"123p.png")))posterEncoder.Save(output);var game=new Game("native:123","3DS test",123,123,false);var library=new SteamLibrary(null,[],[game],user);var theme=new ThemeAssets(settings,library,new LauncherLog(Path.Combine(runtime,"check.log")));var type=typeof(ThemeAssets).Assembly.GetType("FakeSteam.Presentation.CartridgeVisual")!;var create=type.GetMethod("Create",Static)!;object? Make(string name)=>create.Invoke(null,new object[]{game,theme,new[]{new SteamCollection("test",name,new[]{game})}});
 Require(theme.SteamArt(game,SteamArtworkSlot.Wide) is {} steamWide && File.ReadAllBytes(steamWide).SequenceEqual(File.ReadAllBytes(Path.Combine(grid,"123.png"))),"Cartridge label uses Steam horizontal artwork");Require(Make("3DS") is not null&&Make("Nintendo 3DS") is not null,"3DS names select new cartridge");Require(Make("GBC") is not null,"Missing future GBC asset uses default disc");layout["gbc"]!["File"]="gbc.png";layout["gbc"]!["Scale"]=1;File.WriteAllText(layoutPath,layout.ToJsonString());File.Copy("assets/Cartridges/gbc.png",gbc);Require(Make("GBC") is not null&&Make("Game Boy Color") is not null&&Make("Nintendo Game Boy Color") is not null,"GBC filename and aliases pick up newly added asset without rebuild");
@@ -76,10 +76,39 @@ foreach(var name in new[]{"PS5","N64"})
 var cache=type.GetField("PreparedArtwork",Static)!.GetValue(null)!;var get=cache.GetType().GetMethod("GetOrCreateValue")!;var keys=(System.Collections.IDictionary)get.Invoke(cache,new object[]{theme})!;
 foreach(var console in new[]{"ps1","ps2"})Require(keys.Keys.Cast<string>().Any(k=>k.Contains("|"+console+"|")),console+" renders its own template instead of the default");
 Require(!keys.Keys.Cast<string>().Any(k=>k.Contains("|nonsteam|")),"PS5 assignment takes priority over the Non Steam disc");Require(keys.Keys.Cast<string>().Any(k=>k.Contains("|ps5|")),"PS5 renders its own disc rather than the generic default");
+Require(Make("Non Steam") is not null, "Non Steam collection renders a disc");
+var nonSteamTexture = keys[keys.Keys.Cast<string>().Last(key => key.Contains("|nonsteam|"))]!;
+var nonSteamMask = (BitmapSource)nonSteamTexture.GetType().GetProperty("Mask")!.GetValue(nonSteamTexture)!;
+var nonSteamPixels = new byte[nonSteamMask.PixelWidth * nonSteamMask.PixelHeight * 4];
+new FormatConvertedBitmap(nonSteamMask, PixelFormats.Bgra32, null, 0)
+    .CopyPixels(nonSteamPixels, nonSteamMask.PixelWidth * 4, 0);
+Require(Enumerable.Range(0, nonSteamPixels.Length / 4).Any(i =>
+    nonSteamPixels[i * 4] > 200 && nonSteamPixels[i * 4 + 1] < 130 &&
+    nonSteamPixels[i * 4 + 2] < 100), "The generic Non Steam disc prints the static horizontal cover");
+var mediaSettingsPath = Path.Combine(runtime, "game-media-crops.json");
+var oldMediaSettings = File.Exists(mediaSettingsPath) ? File.ReadAllText(mediaSettingsPath) : null;
+try
+{
+    File.WriteAllText(mediaSettingsPath, """{"native:123":{"X":0.25,"Y":-0.5,"Zoom":1.5,"Image":"legacy.png"}}""");
+    var legacy = new ThemeAssets(settings, library, new LauncherLog(Path.Combine(runtime, "check.log")));
+    const BindingFlags instance = BindingFlags.Instance | BindingFlags.NonPublic;
+    var cropFor = typeof(ThemeAssets).GetMethod("MediaCropFor", instance)!;
+    var cropBefore = cropFor.Invoke(legacy, [game]);
+    typeof(ThemeAssets).GetMethod("ClearStandaloneMediaImage", instance)!.Invoke(legacy, [game]);
+    var persisted = JsonNode.Parse(File.ReadAllText(mediaSettingsPath))![game.Key]!;
+    Require(persisted["Image"] is null && Equals(cropBefore, cropFor.Invoke(legacy, [game])),
+        "A new horizontal selection removes a legacy media image and preserves its crop");
+}
+finally
+{
+    if (oldMediaSettings is null) File.Delete(mediaSettingsPath);
+    else File.WriteAllText(mediaSettingsPath, oldMediaSettings);
+}
+if (args is ["--horizontal-only"]) { app.Shutdown(); return; }
 var collection=new SteamCollection("ps5","PS5",new[]{game});var fallback=theme.CollectionCover(collection);Require(fallback is not null&&File.Exists(fallback)&&fallback.StartsWith(runtime),"Missing collection cover uses a locally cached Steam poster collage");
 var custom=Path.Combine(root,"assets","Collection Covers","ps5.png");File.Copy(Path.Combine(grid,"123p.png"),custom,true);Require(theme.CollectionCover(collection)==custom,"New ps5.png collection cover takes priority without rebuilding");File.Delete(custom);Require(theme.CollectionCover(collection)==fallback,"Removing a custom cover restores the Steam fallback");
 Require(theme.CollectionCover(new SteamCollection("empty","Empty",[])) is null,"Empty collections without Steam art retain their text fallback");
-Require(Make("Unassigned collection") is not null,"Unassigned games receive default disc");Require(Make("Non Steam") is not null,"Non Steam collection receives handwritten disc");
+Require(Make("Unassigned collection") is not null,"Unassigned games receive default disc");
 var hidden = BindingFlags.Instance | BindingFlags.NonPublic;
 ((JsonObject)layout["gba"]!).Remove("DepthToHeight");
 File.WriteAllText(layoutPath, layout.ToJsonString());

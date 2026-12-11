@@ -16,6 +16,7 @@ public partial class WallpaperEnginePicker : Window
     private readonly WallpaperEngineLibrary library;
     private readonly WallpaperImport importer;
     private readonly LauncherLog log;
+    private readonly Gamepad pad;
     private readonly string optionsDirectory;
     private readonly DispatcherTimer input = new() { Interval = TimeSpan.FromMilliseconds(25) };
     private readonly CancellationTokenSource cancellation = new();
@@ -31,6 +32,7 @@ public partial class WallpaperEnginePicker : Window
     {
         this.library = library;
         this.log = log;
+        this.pad = pad;
         optionsDirectory=Path.Combine(settings.BaseDirectory,"wallpaper-options");
         importer = new WallpaperImport(settings, log);
         InitializeComponent();
@@ -44,10 +46,9 @@ public partial class WallpaperEnginePicker : Window
         {
             input.Tick += (_, _) =>
             {
-                if (!IsActive || pad.Poll() is not { } action) return;
+                if (!IsActive || pad.Poll() is not { } action || pad.IsNavigationEcho(action, fromPad: true)) return;
                 PromptInput.Use(this, keyboard: false);
-                Cursor = Cursors.None;
-                ForceCursor = true;
+                PointerToolTips.HidePointer(this);
                 Navigate(action);
             };
             input.Start();
@@ -69,6 +70,7 @@ public partial class WallpaperEnginePicker : Window
         Loaded += (_, _) =>
         {
             if (Owner is LauncherWindow launcher) DialogPalette.For(launcher.DialogThemeIndex).Apply(Resources);
+            StandardControls.ApplyPalette(Resources, (Owner as LauncherWindow)?.DialogThemeIndex ?? 0);
             Desktop.Fit(this, settings.Monitor);
             Wallpapers.Focus();
         };
@@ -107,7 +109,7 @@ public partial class WallpaperEnginePicker : Window
         {
             page = nextPage;
             Wallpapers.ItemsSource = matches.Skip(page * PageSize).Take(PageSize)
-                .Select(item => new Tile(item, ThemeAssets.Image(item.Thumbnail, 400))).ToArray();
+                .Select(item => new Tile(item, WallpaperThumbnail(item.Thumbnail, 400))).ToArray();
         }
         Wallpapers.SelectedIndex = index % PageSize;
     }
@@ -141,7 +143,7 @@ public partial class WallpaperEnginePicker : Window
         };
         if (action is null) return;
         e.Handled = true;
-        Navigate(action.Value);
+        if (!pad.IsNavigationEcho(action.Value, fromPad: false, e.IsRepeat)) Navigate(action.Value);
     }
 
     private void Navigate(PadAction action)
@@ -198,7 +200,7 @@ public partial class WallpaperEnginePicker : Window
         var tile = Wallpapers.SelectedItem as Tile;
         var item = tile?.Wallpaper;
         DurationButton.Visibility = DurationRow.Visibility = Visibility.Collapsed;
-        Preview.Source = ThemeAssets.Image(item?.Thumbnail, 900) ?? tile?.Image;
+        Preview.Source = WallpaperThumbnail(item?.Thumbnail, 900) ?? tile?.Image;
         QueueWallpaperPreview(item);
         SelectionTitle.Text = item?.Title ?? "";
         SelectionFormat.Text = item?.Format ?? "";

@@ -3,6 +3,7 @@ using System.Text.Json.Nodes;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
+using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using FakeSteam.Steam;
 using FakeSteam.Windows;
@@ -88,8 +89,15 @@ public partial class LauncherWindow
         ManagementItems.Foreground = palette.Ink;
         ManagementGame.Foreground = palette.Muted;
         palette.Apply(ManagementCard.Resources);
-        ManagementCard.Resources["ManagementSelection"] = ThemeIndex == 0 ? System.Windows.Media.Brushes.WhiteSmoke : palette.Selection;
-        ManagementCard.Resources["ManagementSelectedInk"] = ThemeIndex == 0 ? System.Windows.Media.Brushes.Black : palette.Ink;
+        ApplyManagementTilePalette(ManagementCard.Resources, palette);
+    }
+
+    private void ApplyManagementTilePalette(ResourceDictionary resources, DialogPalette palette)
+    {
+        resources["ManagementTileFill"] = ThemeIndex switch { 0 => StandardControls.Secondary, 2 => StandardControls.XmbSecondary, _ => palette.Tile };
+        resources["ManagementTileLine"] = ThemeIndex is 0 or 2 ? Brushes.Transparent : palette.Line;
+        resources["ManagementTileRadius"] = ThemeIndex switch { 0 => StandardControls.Radius, 2 => StandardControls.XmbRadius, _ => new CornerRadius(6) };
+        resources["ManagementSelection"] = ThemeIndex switch { 0 => StandardControls.Primary, 2 => StandardControls.XmbPrimary, _ => palette.Selection };
     }
 
     private void OpenQuitMenu()
@@ -122,6 +130,11 @@ public partial class LauncherWindow
         sheet.Rows.Margin = new Thickness(0, 12, 0, 0);
         sheet.Rows.ItemsPanel = (ItemsPanelTemplate)ManagementItems.Resources["TwoColumnTiles"];
         sheet.Rows.ItemTemplate = (DataTemplate)ManagementItems.Resources["ManagementTile"];
+        if (sheet.ThemedButtons)
+        {
+            ApplyManagementTilePalette(sheet.Resources, sheet.Palette);
+            sheet.Rows.ItemContainerStyle = ManagementItems.ItemContainerStyle;
+        }
         sheet.Rows.ItemsSource = items;
         sheet.Rows.SelectedIndex = 0;
         sheet.PromptButtons["LB"].Visibility = sheet.PromptButtons["RB"].Visibility = Visibility.Collapsed;
@@ -238,18 +251,21 @@ public partial class LauncherWindow
             _ => index
         };
     }
-    private bool ConfirmArtwork(Window owner, Game game, SteamArtworkSlot slot, BitmapSource replacement, bool mediaArtwork = false)
+    private bool ConfirmArtwork(Window owner, Game game, SteamArtworkSlot slot, BitmapSource replacement,
+        bool mediaArtwork = false, string? caseArtwork = null, string? caseArtworkPath = null)
     {
         var accepted = false;
-        var sheet = new ControllerSheet(owner, $"Preview {(mediaArtwork ? "disc or cartridge artwork" : slot.ToString())} / {game.Name}", ThemeIndex);
+        var workbenchArtwork = mediaArtwork || caseArtwork is not null;
+        var label = caseArtwork ?? (mediaArtwork ? "disc or cartridge artwork" : slot.ToString());
+        var sheet = new ControllerSheet(owner, $"Preview {label} / {game.Name}", ThemeIndex);
         SteamGridDbPicker.WidenLandscapeViewer(sheet, owner, slot);
         sheet.Preview.Visibility = Visibility.Visible;
         sheet.Preview.Height = Math.Clamp(sheet.Height - 330, 80, 430);
         AnimatedArtwork.Watch(sheet.Preview);
         sheet.Preview.Source = replacement;
         sheet.PromptButtons["LB"].Visibility = sheet.PromptButtons["RB"].Visibility = Visibility.Collapsed;
-        sheet.SetRows([mediaArtwork ? "Use this image" : "Use this image in Steam", "Show current image", "Show replacement image", "Cancel"]);
-        sheet.Status.Text = mediaArtwork ? "Use this image to adjust the crop in Asset Workbench. B cancels."
+        sheet.SetRows([workbenchArtwork ? "Use this image" : "Use this image in Steam", "Show current image", "Show replacement image", "Cancel"]);
+        sheet.Status.Text = workbenchArtwork ? "Use this image to adjust the crop in Asset Workbench. B cancels."
             : "Review before replacing Steam artwork. B cancels.";
         sheet.Chosen += i =>
         {
@@ -261,7 +277,8 @@ public partial class LauncherWindow
             else
             {
                 sheet.Preview.Source = i == 1
-                    ? theme?.BoxImage((mediaArtwork ? theme.MediaImageFor(game) : null) ?? theme.SteamArt(game, slot), 1000)
+                    ? theme?.BoxImage(caseArtwork is not null ? caseArtworkPath :
+                        (mediaArtwork ? theme.MediaImageFor(game) : null) ?? theme.SteamArt(game, slot), 1000)
                     : replacement;
                 sheet.Status.Text = sheet.Preview.Source is null ? "This slot has no current image." : i == 1 ? "Current image" : "Replacement image";
             }
@@ -292,16 +309,18 @@ public partial class LauncherWindow
     }
 
     private async Task<(byte[] Bytes, string Format)?> ChooseArtwork(Game game, SteamArtworkSlot slot, string label, bool useSteamGrid,
-        Window? owner = null, bool mediaArtwork = false)
+        Window? owner = null, bool mediaArtwork = false, bool caseArtwork = false, string? caseArtworkPath = null)
     {
         owner ??= this;
+        var cropPoster = slot == SteamArtworkSlot.Poster && !caseArtwork;
+        var faceLabel = caseArtwork ? label : null;
         if (useSteamGrid)
         {
                 (byte[] Bytes, string Format)? croppedPoster = null;
                 var browser = new SteamGridDbPicker(owner, settings, game, slot, ThemeIndex, log,
-                    async (owner, art, token) => slot == SteamArtworkSlot.Poster && art.Format != "webp"
+                    async (owner, art, token) => cropPoster && art.Format != "webp"
                         ? (croppedPoster = await ChoosePosterCrop(owner, game, art.Bytes, art.Format, token)) is not null
-                        : ConfirmArtwork(owner, game, slot, art.Preview, mediaArtwork),
+                        : ConfirmArtwork(owner, game, slot, art.Preview, mediaArtwork, faceLabel, caseArtworkPath),
                     gameMedia.LaunchBox.Get(game)?.Title);
                 var resumeFocusTimer = focusReturnTimer.IsEnabled;
                 focusReturnTimer.Stop();
@@ -312,14 +331,14 @@ public partial class LauncherWindow
                     if (resumeFocusTimer && !closing.IsCancellationRequested) focusReturnTimer.Start();
                     pad.Reset();
                 }
-                return artwork is null ? null : slot == SteamArtworkSlot.Poster && artwork.Format != "webp"
+                return artwork is null ? null : cropPoster && artwork.Format != "webp"
                     ? croppedPoster : (artwork.Bytes, artwork.Format);
         }
 
         var picker = new ImageFilePicker(settings, log, pad, $"Choose {label} for {game.Name}") { Owner = owner, Topmost = true };
         if (picker.ShowDialog() != true || picker.ResultPath is not { } imagePath) return null;
         if (new FileInfo(imagePath).Length > SteamGridDb.MaxImageBytes) throw new IOException("Choose an image smaller than 32 MB.");
-        if (slot == SteamArtworkSlot.Poster)
+        if (cropPoster)
         {
             var poster = await File.ReadAllBytesAsync(imagePath, closing.Token);
             var posterFormat = Path.GetExtension(imagePath).Equals(".png", StringComparison.OrdinalIgnoreCase) ? "png" : "jpg";
@@ -327,7 +346,13 @@ public partial class LauncherWindow
         }
         var bitmap = await Task.Run(() => ThemeAssets.Image(imagePath, 1000), closing.Token)
             ?? throw new IOException("That image could not be opened.");
-        if (!ConfirmArtwork(owner, game, slot, bitmap, mediaArtwork)) return null;
+        if (slot == SteamArtworkSlot.Wide && !caseArtwork && bitmap.PixelWidth <= bitmap.PixelHeight)
+        {
+            var horizontal = CropHorizontal(bitmap);
+            return ConfirmArtwork(owner, game, slot, horizontal, mediaArtwork)
+                ? (EncodeArtwork(horizontal), "png") : null;
+        }
+        if (!ConfirmArtwork(owner, game, slot, bitmap, mediaArtwork, faceLabel, caseArtworkPath)) return null;
         var bytes = await File.ReadAllBytesAsync(imagePath, closing.Token);
         var format = Path.GetExtension(imagePath).Equals(".png", StringComparison.OrdinalIgnoreCase) ? "png" : "jpg";
         return (bytes, format);

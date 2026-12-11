@@ -49,8 +49,9 @@ public partial class LauncherWindow
         BackButton.Visibility = gridOpen ? Visibility.Visible : Visibility.Collapsed;
         PlayButton.Content = xmbColumn == XmbSettingsColumn ? "Settings" : "Open";
         PlayButton.IsEnabled = !busy && (XmbItemCount > 0 || xmbColumn == XmbSettingsColumn);
-        SteamButton.Content = "Next initial";
-        SteamButton.IsEnabled = XmbGames.Count > 1;
+        var canEditCollection = CollectionToEdit is not null;
+        SteamButton.Content = canEditCollection ? "Edit collection" : "Next initial";
+        SteamButton.IsEnabled = canEditCollection || XmbGames.Count > 1;
         XmbView.ShowBoxes = XmbBoxesCheck.IsChecked == true;
         XmbView.ShowFeaturedMedia = cartridgeMediaEnabled && xmbColumn == 0 && !gridOpen;
         XmbView.AngledFeaturedMedia = StandardAnglesCheck.IsChecked == true;
@@ -95,8 +96,7 @@ public partial class LauncherWindow
     private void MoveXmbGame(int step)
     {
         if (XmbItemCount == 0) return;
-        var amount = pad.FastRepeat && xmbGridCollection is null ? 5 : 1;
-        xmbGameIndex = Math.Clamp(xmbGameIndex + step * amount, 0, XmbItemCount - 1);
+        xmbGameIndex = Math.Clamp(xmbGameIndex + step, 0, XmbItemCount - 1);
         if (xmbGridCollection is null) xmbPositions[XmbColumnKey] = xmbGameIndex;
         XmbView.ScrollDirection = Math.Sign(step);
         Render(true);

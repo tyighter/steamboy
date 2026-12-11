@@ -18,7 +18,8 @@ public partial class LauncherWindow
     private SettingsRailAction settingsRailAction;
     private SettingsControlOutline? settingsOutline;
     private AdornerLayer? settingsOutlineLayer;
-    private bool fullscreen = true;
+    private bool fullscreenPreference = true;
+    private bool fullscreen => fullscreenPreference && !desktopMode;
     private string WindowModePath => Path.Combine(settings.BaseDirectory, "fullscreen.json");
 
     private void LoadWindowMode()
@@ -26,7 +27,7 @@ public partial class LauncherWindow
         try
         {
             if (File.Exists(WindowModePath))
-                fullscreen = JsonSerializer.Deserialize<bool>(File.ReadAllText(WindowModePath));
+                fullscreenPreference = JsonSerializer.Deserialize<bool>(File.ReadAllText(WindowModePath));
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)
         {
@@ -68,13 +69,13 @@ public partial class LauncherWindow
 
     private void SetFullscreen(bool enabled)
     {
-        if (fullscreen == enabled) return;
-        fullscreen = enabled;
+        if (desktopMode || fullscreenPreference == enabled) return;
+        fullscreenPreference = enabled;
         ApplyWindowMode();
         try
         {
             Directory.CreateDirectory(settings.BaseDirectory);
-            File.WriteAllText(WindowModePath + ".pending", JsonSerializer.Serialize(fullscreen));
+            File.WriteAllText(WindowModePath + ".pending", JsonSerializer.Serialize(fullscreenPreference));
             File.Move(WindowModePath + ".pending", WindowModePath, overwrite: true);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
@@ -110,7 +111,7 @@ public partial class LauncherWindow
                 (SettingsRow.DiscStrength, DiscStrengthRow), (SettingsRow.CartridgeStrength, CartridgeStrengthRow),
                 (SettingsRow.CartridgeTilt, CartridgeTiltRow)]),
             new("Wallpaper & trailers", [(SettingsRow.StaticWallpaper, StaticWallpaperRow), (SettingsRow.Wallpaper, WallpaperSettingsRow),
-                (SettingsRow.WallpaperAlignment, WallpaperAlignmentRow),
+                (SettingsRow.WallpaperMode, WallpaperModeRow), (SettingsRow.WallpaperAlignment, WallpaperAlignmentRow),
                 (SettingsRow.WallpaperRandomStart, WallpaperRandomStartRow), (SettingsRow.WallpaperAudio, WallpaperAudioRow),
                 (SettingsRow.HomeTrailers, HomeTrailersRow), (SettingsRow.TrailerCache, TrailerCacheRow),
                 (SettingsRow.TrailerDelay, TrailerDelayRow)]),
@@ -123,8 +124,8 @@ public partial class LauncherWindow
             new("Recomp Launcher", [(SettingsRow.RecompGames, RecompGamesRow)]),
             new("Console collections", [(SettingsRow.MergePcCollections, MergePcCollectionsRow), (SettingsRow.NoSteamLogos, NoSteamLogosRow), (SettingsRow.ConsoleNames, ConsoleNamesRow)]),
             new("System", [(SettingsRow.FirstRunSetup, FirstRunSetupRow), (SettingsRow.ControllerSetup, ControllerSetupRow),
-                (SettingsRow.HomeButtonListener, HomeButtonListenerRow), (SettingsRow.Fullscreen, FullscreenRow),
-                (SettingsRow.UpdateRecovery, UpdateRecoveryRow)])
+                (SettingsRow.HomeButtonListener, HomeButtonListenerRow), (SettingsRow.DesktopMode, DesktopModeRow), (SettingsRow.Fullscreen, FullscreenRow),
+                (SettingsRow.DiscordPresence, DiscordPresenceRow), (SettingsRow.UpdateRecovery, UpdateRecoveryRow)])
         ];
         var content = new StackPanel { Margin = new Thickness(0, 0, 12, 0) };
         for (var i = 0; i < settingsGroups.Length; i++)
@@ -162,7 +163,7 @@ public partial class LauncherWindow
             button.FontSize = 20;
             button.MinHeight = 46;
             button.MinWidth = Math.Max(48, button.MinWidth);
-            button.Padding = new Thickness(16, 8, 16, 8);
+            button.Padding = ReferenceEquals(button.Parent, WallpaperAnchorGrid) ? new Thickness(0) : new Thickness(16, 8, 16, 8);
             button.Foreground = Brushes.White;
             button.Template = SettingsButtonTemplate(0, Brushes.DimGray, Brushes.White);
         }
@@ -336,8 +337,9 @@ public partial class LauncherWindow
             var bounds = new Rect(AdornedElement.RenderSize);
             bounds.Inflate(-1.5, -1.5);
             var accent = target.TryFindResource("SettingsAccentBrush") as Brush ?? Brushes.White;
-            context.DrawRoundedRectangle(null, new Pen(Brushes.Black, 4), bounds, 8, 8);
-            context.DrawRoundedRectangle(null, new Pen(accent, 2.5), bounds, 8, 8);
+            var radius = target.TryFindResource("ThemeButtonRadius") is CornerRadius corner ? corner.TopLeft : 8;
+            context.DrawRoundedRectangle(null, new Pen(Brushes.Black, 4), bounds, radius, radius);
+            context.DrawRoundedRectangle(null, new Pen(accent, 2.5), bounds, radius, radius);
         }
 
         protected override HitTestResult? HitTestCore(PointHitTestParameters hitTestParameters) => null;

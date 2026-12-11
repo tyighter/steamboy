@@ -51,6 +51,6 @@ public partial class LauncherWindow
             false, art.SpineRotation, art.SpineLogo, assets.HasSharpBoxCorners(game, type), assets.CasePlatform(game, groups),
             assets.BoxImage(assets.SteamArt(game, SteamArtworkSlot.Logo), 900), false, assets.BoxImage(art.RightSide, 0),
             assets.BoxImage(art.TopSide, 0), art.CustomSpine, art.Alignment, art.RightSideRotation,
-            assets.HasDefaultCoverFrame(game, art.Cover), type, coverColoredSides);
+            assets.HasDefaultCoverFrame(game, art.Cover), type, coverColoredSides, art.SideEdits);
     }
 }

@@ -15,6 +15,7 @@ public partial class ImageFilePicker : Window
     private readonly Settings settings;
     private readonly FilePickerKind kind;
     private readonly LauncherLog log;
+    private readonly Gamepad pad;
     private readonly string preferencePath,projectDirectory;
     private readonly CancellationTokenSource closing=new();
     private readonly DispatcherTimer input = new(DispatcherPriority.Input) { Interval = TimeSpan.FromMilliseconds(16) };
@@ -35,7 +36,7 @@ public partial class ImageFilePicker : Window
     internal ImageFilePicker(Settings settings, LauncherLog log, Gamepad pad, string title,
         FilePickerKind kind, string? initialFolder, string? initialSelection)
     {
-        this.settings=settings;this.kind=kind;this.log=log;projectDirectory=FindProjectDirectory(settings);
+        this.settings=settings;this.kind=kind;this.log=log;this.pad=pad;projectDirectory=FindProjectDirectory(settings);
         preferencePath=Path.Combine(settings.BaseDirectory,kind switch
         {
             FilePickerKind.Images => "image-picker-default-folder.json",
@@ -51,7 +52,7 @@ public partial class ImageFilePicker : Window
             "LB" => "Backspace", "RB" => "PgDn", "View" => "F3", _ => null
         });
         Activated += (_, _) => PromptInput.Sync(this);DialogPalette.For(0).Apply(Resources);LoadNetworkBookmarks();PickerTitle.Text=title;UpdateDefaultLabel();pad.Reset();
-        input.Tick+=(_,_)=>{if(!IsActive||settings.Input=="keyboard"||(networkAddressOpen ? pad.PollKeyboard() : pad.Poll()) is not { } action)return;PromptInput.Use(this, keyboard: false);Cursor=Cursors.None;ForceCursor=true;Navigate(action);};input.Start();
+        input.Tick+=(_,_)=>{if(!IsActive||settings.Input=="keyboard"||(networkAddressOpen ? pad.PollKeyboard() : pad.Poll()) is not { } action||pad.IsNavigationEcho(action, fromPad: true))return;PromptInput.Use(this, keyboard: false);PointerToolTips.HidePointer(this);Navigate(action);};input.Start();
         PreviewMouseMove+=(_,_)=>{if(ForceCursor){ForceCursor=false;Cursor=null;}};
         Loaded+=async(_,_)=>{
             var palette = Owner switch
@@ -61,6 +62,12 @@ public partial class ImageFilePicker : Window
                 _ => DialogPalette.For(0)
             };
             palette.Apply(Resources);
+            StandardControls.ApplyPalette(Resources, Owner switch
+            {
+                LauncherWindow launcher => launcher.DialogThemeIndex,
+                ControllerSheet sheet => sheet.ThemeIndex,
+                _ => 0
+            });
             Desktop.Fit(this,settings.Monitor);var available=await Task.Run(()=>Directory.Exists(defaultDirectory));await LoadFolder(available?defaultDirectory:projectDirectory, available ? initialSelection : null);if(!available)PickerStatus.Text="Starting folder unavailable. Opened the project folder instead.";Entries.Focus();};
         Closed+=(_,_)=>{input.Stop();closing.Cancel();previewRequest?.Cancel();VideoPreview.Close();pad.Reset();};
     }
@@ -217,10 +224,15 @@ public partial class ImageFilePicker : Window
     private void PickerKeyDown(object sender,KeyEventArgs e)
     {
         PromptInput.Use(this, keyboard: true);
-        if(networkAddressOpen){if(e.Key is Key.F6 or Key.F7 or Key.PageDown){NavigateNetworkAddress(e.Key==Key.F6?PadAction.Play:e.Key==Key.F7?PadAction.Steam:PadAction.Details);e.Handled=true;}else if(e.Key==Key.Escape){CloseNetworkAddress();e.Handled=true;}else if(e.Key==Key.Enter){ConnectNetworkAddress();e.Handled=true;}else if(!NetworkAddress.IsKeyboardFocusWithin){PadAction? a=e.Key switch{Key.Up=>PadAction.Up,Key.Down=>PadAction.Down,Key.Left=>PadAction.Previous,Key.Right=>PadAction.Next,_=>null};if(a is {} networkAction){NavigateNetworkAddress(networkAction);e.Handled=true;}}return;}
+        if(networkAddressOpen){if(e.Key is Key.F6 or Key.F7 or Key.PageDown){NavigateNetworkAddress(e.Key==Key.F6?PadAction.Play:e.Key==Key.F7?PadAction.Steam:PadAction.Details);e.Handled=true;}else if(e.Key==Key.Escape){CloseNetworkAddress();e.Handled=true;}else if(e.Key==Key.Enter){ConnectNetworkAddress();e.Handled=true;}else if(!NetworkAddress.IsKeyboardFocusWithin){PadAction? a=e.Key switch{Key.Up=>PadAction.Up,Key.Down=>PadAction.Down,Key.Left=>PadAction.Previous,Key.Right=>PadAction.Next,_=>null};if(a is {} networkAction){e.Handled=true;if(!pad.IsNavigationEcho(networkAction, fromPad: false, e.IsRepeat))NavigateNetworkAddress(networkAction);}}return;}
         if(PathField.IsKeyboardFocusWithin){if(e.Key==Key.Enter){_=LoadFolder(PathField.Text);Entries.Focus();e.Handled=true;}else if(e.Key==Key.Escape){Entries.Focus();e.Handled=true;}return;}
         PadAction? action=e.Key switch{Key.Up=>PadAction.Up,Key.Down=>PadAction.Down,Key.Left or Key.Back=>PadAction.AddTrailer,Key.Right when ChoosesFolder=>PadAction.Next,Key.Right or Key.Enter=>PadAction.Play,Key.Escape=>PadAction.Exit,Key.X or Key.F2=>PadAction.X,Key.Y or Key.Home=>PadAction.Steam,Key.PageDown or Key.F4=>PadAction.Details,Key.F3=>PadAction.Settings,_=>null};
-        if(action is { } chosen){e.Handled=true;Navigate(chosen);}
+        if(action is { } chosen)
+        {
+            e.Handled=true;
+            var input = e.Key switch { Key.Left => PadAction.Previous, Key.Right => PadAction.Next, _ => chosen };
+            if (!pad.IsNavigationEcho(input, fromPad: false, e.IsRepeat)) Navigate(chosen);
+        }
     }
     private void EntryConfirmed(object sender,MouseButtonEventArgs e)=>Choose();
     private void ChooseClicked(object sender,RoutedEventArgs e){if(UsesCurrentFolderOnOpen)ChooseCurrentFolder();else Choose();}

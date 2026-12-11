@@ -9,14 +9,16 @@ public partial class LauncherWindow
     private sealed record EffectPreferences(double Disc = 0, double Cartridge = 0, int DiscBaseline = 1,
         double BladesOpacity = 80, bool BladesOpaqueSides = true, bool BladesWhiteText = false, bool BladesGemShading = true,
         bool StandardBoxes = true, bool StandardAngles = true, bool StandardSelector = false, bool XmbBoxes = false,
-        double CoverSpacing = 100, double XmbSpacing = 100, double CartridgeTilt = GameCase.DefaultCartridgeTilt);
+        double CoverSpacing = 100, double XmbSpacing = 100, double CartridgeTilt = GameCase.DefaultCartridgeTilt,
+        int CartridgeBaseline = 1);
     private bool effectSettingsReady;
     private readonly DispatcherTimer effectSaveTimer = new() { Interval = TimeSpan.FromMilliseconds(300) };
     private string EffectSettingsPath => Path.Combine(settings.BaseDirectory, "effect-strength.json");
 
     private void SetupEffectSettings()
     {
-        var migrate=false;
+        var migrateDisc = false;
+        var migrateCartridge = false;
         try
         {
             if (File.Exists(EffectSettingsPath) &&
@@ -31,10 +33,12 @@ public partial class LauncherWindow
                 StandardAnglesCheck.IsChecked = saved.StandardAngles;
                 StandardSelectorCheck.IsChecked = saved.StandardSelector;
                 BladesOpaqueSidesCheck.IsChecked=saved.BladesOpaqueSides;BladesWhiteTextCheck.IsChecked=saved.BladesWhiteText;
-                migrate=saved.DiscBaseline<2;
+                migrateDisc = saved.DiscBaseline < 2;
+                migrateCartridge = saved.CartridgeBaseline < 2;
                 BladesOpacitySlider.Value=double.IsFinite(saved.BladesOpacity)?Math.Clamp(saved.BladesOpacity,0,100):80;
-                DiscStrengthSlider.Value = double.IsFinite(saved.Disc) ? Math.Clamp(migrate?saved.Disc/2-50:saved.Disc,-100,100) : 0;
-                CartridgeStrengthSlider.Value = double.IsFinite(saved.Cartridge) ? Math.Clamp(saved.Cartridge,-100,100) : 0;
+                DiscStrengthSlider.Value = double.IsFinite(saved.Disc) ? Math.Clamp(migrateDisc?saved.Disc/2-50:saved.Disc,-100,100) : 0;
+                CartridgeStrengthSlider.Value = double.IsFinite(saved.Cartridge)
+                    ? Math.Clamp(migrateCartridge ? saved.Cartridge / 2 - 50 : saved.Cartridge, -100, 100) : 0;
                 CartridgeTiltSlider.Value = double.IsFinite(saved.CartridgeTilt)
                     ? Math.Clamp(saved.CartridgeTilt, CartridgeTiltSlider.Minimum, CartridgeTiltSlider.Maximum) : GameCase.DefaultCartridgeTilt;
             }
@@ -46,12 +50,11 @@ public partial class LauncherWindow
         UpdateEffectLabels();
         effectSaveTimer.Tick += (_, _) => SaveEffectStrength();
         Closed += (_, _) => { if (effectSaveTimer.IsEnabled) SaveEffectStrength(); };
-        if(migrate)SaveEffectStrength();
+        if (migrateDisc || migrateCartridge) SaveEffectStrength();
     }
 
-    internal double EffectStrength(bool disc) => disc
-        ? 2 * (1 + DiscStrengthSlider.Value / 100)
-        : 1 + CartridgeStrengthSlider.Value / 100;
+    internal double EffectStrength(bool disc) =>
+        2 * (1 + (disc ? DiscStrengthSlider.Value : CartridgeStrengthSlider.Value) / 100);
 
     private void EffectStrengthChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
     {
@@ -101,7 +104,7 @@ public partial class LauncherWindow
                     BladesOpacitySlider.Value, BladesOpaqueSidesCheck.IsChecked == true, BladesWhiteTextCheck.IsChecked == true,
                     BladesGemCheck.IsChecked == true, standardBoxes, StandardAnglesCheck.IsChecked == true,
                     StandardSelectorCheck.IsChecked == true, XmbBoxesCheck.IsChecked == true, CoverSpacingSlider.Value,
-                    XmbSpacingSlider.Value, CartridgeTiltSlider.Value)));
+                    XmbSpacingSlider.Value, CartridgeTiltSlider.Value, CartridgeBaseline: 2)));
             File.Move(EffectSettingsPath + ".pending",EffectSettingsPath,overwrite:true);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)

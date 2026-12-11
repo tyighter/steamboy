@@ -38,7 +38,7 @@ public partial class LauncherWindow
 
     private void PlayFootstep(){if(themeSounds&&IsActive&&!settingsOpen&&!busy&&libraryTools is null)footstepSound.Play();}
 
-    private bool WantsAmbience=>adventureAmbience&&adventureEnabled&&startupComplete&&IsActive&&!detailsOpen&&!settingsOpen&&!busy&&WindowState==WindowState.Normal;
+    private bool WantsAmbience=>!desktopMode&&adventureAmbience&&adventureEnabled&&startupComplete&&IsActive&&!detailsOpen&&!settingsOpen&&!busy&&WindowState==WindowState.Normal;
 
     private async void UpdateThemeAudio(){
 

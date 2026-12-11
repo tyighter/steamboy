@@ -171,8 +171,7 @@ internal static class CartridgeVisual
         var customPath = preview?.ImagePath ?? theme.MediaImageFor(game);
         var sourcePath = customPath ?? theme.SteamArt(game, SteamArtworkSlot.Wide);
         var sourceImage = theme.BoxImage(sourcePath, 900);
-        var useSource = customPath is not null || key != "nonsteam" || crop != MediaCrop.Centered || AnimatedArtwork.HasAnimation(sourceImage);
-        var label = useSource && sourceImage is not null ? sourceImage : key == "nonsteam" ? HandwrittenTitle(game.Name) : null;
+        var label = sourceImage ?? (key == "nonsteam" ? HandwrittenTitle(game.Name) : null);
         if (label is null && (layout.GreenLabel || key is "default" or EpicLibrary.Key)) label = DefaultTitle(game.Name);
 
         const double naturalWidth = 244;
@@ -613,14 +612,16 @@ internal static class CartridgeVisual
 
                 : new Rect(0, 0, width, height);
 
-            var projected = new Rect(yawPivot + (bounds.X - yawPivot) * selectorYaw.ScaleX,
-                bounds.Y, bounds.Width * selectorYaw.ScaleX, bounds.Height);
-            return front.TransformToVisual(target).TransformBounds(projected);
+            return ProjectBounds(target, bounds);
 
         }, visible => CarouselMotion.Fade(stroke, visible ? 1 : 0, false), featuredCenter, featuredRadius, featuredTop,
             layout.Disc ? 2000 : 650, () => motionReady.Task, layout.Disc ? StopDiscMotion : null,
             () => { mirror.Visibility = contactShadow.Visibility = Visibility.Collapsed; })
         {
+            IsDisc = layout.Disc,
+            VisibleMediaBounds = target => layout.Disc
+                ? ProjectBounds(target, new Rect(center.X - physicalRadius, center.Y - physicalRadius, physicalRadius * 2, physicalRadius * 2))
+                : ProjectBounds(target, artworkBounds),
             SetMediaYaw = (angle, animate) =>
             {
                 setFrontYaw(angle, animate);
@@ -629,6 +630,12 @@ internal static class CartridgeVisual
             }
         };
 
+        Rect ProjectBounds(Visual target, Rect bounds)
+        {
+            var projected = new Rect(yawPivot + (bounds.X - yawPivot) * selectorYaw.ScaleX,
+                bounds.Y, bounds.Width * selectorYaw.ScaleX, bounds.Height);
+            return front.TransformToVisual(target).TransformBounds(projected);
+        }
 
 
         async Task ReadyAfterSpinRamp(int sequence)
@@ -1012,8 +1019,6 @@ internal static class CartridgeVisual
     private static void Insert(Animatable target, DependencyProperty property, double end, double start, double lift, double push,Action? completed=null)
 
     {
-
-        target.SetValue(property, end);
 
         var keys = new DoubleAnimationUsingKeyFrames { BeginTime = TimeSpan.FromMilliseconds(InsertionDelay),
 

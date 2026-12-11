@@ -13,6 +13,41 @@ var full=Neutral();BitConverter.GetBytes(0).CopyTo(full,0);BitConverter.GetBytes
 using(var input=(IDisposable)Activator.CreateInstance(type,true)!){var read=type.GetMethod("Read")!;for(int i=0;i<3;i++)read.Invoke(input,[null,null,null]);Console.WriteLine("PASS Native DirectInput enumeration and polling");}
 var padType=typeof(Settings).Assembly.GetType("FakeSteam.Windows.Gamepad")!;using(var pad=(IDisposable)Activator.CreateInstance(padType,true)!){padType.GetMethod("Poll")!.Invoke(pad,[true,false]);padType.GetMethod("Reset")!.Invoke(pad,null);Console.WriteLine("PASS Combined input polling and reset");}
 
+using (var pad = (IDisposable)Activator.CreateInstance(padType, true)!)
+{
+    var poll = padType.GetMethod("PollButtons", BindingFlags.Instance | BindingFlags.NonPublic)!;
+    string? Input(ushort directions, ushort dpad, long time, bool walking = false) =>
+        poll.Invoke(pad, [directions, dpad, walking, false, false, time])?.ToString();
+    Check(Input(2, 2, 1000) == "Down" && Input(2, 2, 1360) is null && Input(2, 2, 2500) is null,
+        "A held D-pad press moves a selector exactly once");
+    Check(Input(0, 0, 2510) is null && Input(2, 2, 2520) == "Down" &&
+        Input(0, 0, 2530) is null && Input(2, 2, 2540) == "Down",
+        "Rapid release and repress still delivers both taps");
+    Check(Input(10, 10, 2560) is null && Input(8, 8, 2570) is null &&
+        Input(0, 0, 2580) is null && Input(8, 8, 2590) == "Next",
+        "A change through a diagonal during one press does not move a second space");
+    Input(0, 0, 2600);
+    Check(Input(8, 0, 2610) == "Next" && Input(8, 0, 2900) is null && Input(8, 0, 2970) == "Next",
+        "The analog stick keeps hold-to-scroll navigation");
+    Input(0, 0, 2980);
+    Check(Input(9, 9, 3000, walking: true) == "NorthEast" &&
+        Input(9, 9, 3120, walking: true) == "NorthEast", "Adventure still accepts held diagonal walking");
+
+    var echoType = padType.GetNestedType("DirectionEcho", BindingFlags.NonPublic)!;
+    var echo = Activator.CreateInstance(echoType, true)!;
+    var ignore = echoType.GetMethod("Ignore", BindingFlags.Instance | BindingFlags.NonPublic)!;
+    bool Echo(string action, bool controller, long time) =>
+        (bool)ignore.Invoke(echo, [Enum.Parse(ignore.GetParameters()[0].ParameterType, action), controller, time])!;
+    Check(!Echo("Down", true, 1000) && Echo("Down", false, 1010) &&
+        !Echo("Down", false, 1020) && Echo("Down", true, 1030),
+        "Controller and keyboard reports pair in either order without losing the next tap");
+    Check(!Echo("Next", true, 1100) && !Echo("Next", true, 1110) &&
+        Echo("Next", false, 1120) && Echo("Next", false, 1130),
+        "Two quick D-pad taps each move once even if their keyboard echoes arrive together");
+    Check(!Echo("Up", false, 1200) && !Echo("Up", true, 1400),
+        "A later separate input is accepted once the echo window has expired");
+}
+
 var keyboard = typeof(Settings).Assembly.GetType("FakeSteam.Presentation.OnScreenKeys")!;
 var layout = (string[])keyboard.GetField("Qwerty", BindingFlags.Static | BindingFlags.NonPublic)!.GetValue(null)!;
 Check(string.Concat(layout.Skip(10).Take(10)) == "qwertyuiop" &&

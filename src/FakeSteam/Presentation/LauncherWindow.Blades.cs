@@ -34,14 +34,15 @@ public partial class LauncherWindow
     }
     private void RenderBlades(bool animate){
         UpdateBladesScreenshot();
-        if (bladesEnabled && SettingsPanel.Parent == SettingsOverlay)
+        var useBladeSettings = bladesEnabled && !desktopMode;
+        if (useBladeSettings && SettingsPanel.Parent == SettingsOverlay)
         {
             SettingsOverlay.Children.Remove(SettingsPanel);
             BladesView.AttachSettings(SettingsPanel);
             SettingsBackdropScene.Effect = null;
             SettingsBackdropScene.IsHitTestVisible = true;
         }
-        else if (!bladesEnabled && SettingsPanel.Parent != SettingsOverlay)
+        else if (!useBladeSettings && SettingsPanel.Parent != SettingsOverlay)
         {
             BladesView.DetachSettings(SettingsPanel);
             SettingsOverlay.Children.Add(SettingsPanel);
@@ -49,10 +50,10 @@ public partial class LauncherWindow
             SettingsBackdropScene.ClearValue(IsHitTestVisibleProperty);
         }
         SettingsOverlay.Visibility = SettingsShade.Visibility =
-            settingsOpen && !bladesEnabled ? Visibility.Visible : Visibility.Collapsed;
+            settingsOpen && !useBladeSettings ? Visibility.Visible : Visibility.Collapsed;
 
-        BladesView.Visibility=bladesEnabled&&!detailsOpen?Visibility.Visible:Visibility.Collapsed;
-        if(!bladesEnabled||detailsOpen||theme is null)return;
+        BladesView.Visibility=bladesEnabled&&!desktopMode&&!detailsOpen?Visibility.Visible:Visibility.Collapsed;
+        if(!bladesEnabled||desktopMode||detailsOpen||theme is null)return;
         HomeScroll.Visibility=HomeTitleHost.Visibility=HoverLayer.Visibility=Visibility.Hidden;SceneSurface.Effect=null;
         LoadBladesProfile();RefreshBladesAccountStatistics();
         BladesView.AccountStatistics=bladesStatistics;BladesView.InstalledGames=library.Games.Where(g=>g.IsShortcut||g.InstallDirectory is not null).Select(g=>g.Key).Distinct().Count();

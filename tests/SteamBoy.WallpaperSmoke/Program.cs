@@ -15,13 +15,21 @@ class Check {
    var app=new Application();var root=Path.GetFullPath(".build/wallpaper-options-test");Directory.CreateDirectory(root);
    if(args is ["--capture",var executable,var project]){CheckLiveCapture(executable,project);return;}
    var folder=Path.Combine(root,"steamapps/workshop/content/431960/1234");Directory.CreateDirectory(folder);
-   File.WriteAllText(Path.Combine(folder,"project.json"),"""{"title":"Controller options test","type":"scene","general":{"properties":{"accent":{"type":"color","text":"Accent color","value":"1 0 0"},"clock":{"type":"bool","text":"Clock","value":true},"speed":{"type":"slider","text":"Speed","value":5,"min":0,"max":10,"step":0.5},"look":{"type":"combo","text":"Appearance","value":1,"options":[{"label":"Night","value":1},{"label":"Day","value":2}]}}}}""");
+   File.WriteAllText(Path.Combine(folder,"project.json"),"""{"title":"Controller options test","type":"scene","preview":"preview.gif","general":{"properties":{"accent":{"type":"color","text":"Accent color","value":"1 0 0"},"clock":{"type":"bool","text":"Clock","value":true},"speed":{"type":"slider","text":"Speed","value":5,"min":0,"max":10,"step":0.5},"look":{"type":"combo","text":"Appearance","value":1,"options":[{"label":"Night","value":1},{"label":"Day","value":2}]}}}}""");
+   // Two GIF frames with an entirely black opener followed by a red image.
+   File.WriteAllBytes(Path.Combine(folder, "preview.gif"), Convert.FromBase64String(
+       "R0lGODlhAgACAIAAAAAAAP8AACH5BAQQAAAALAAAAAACAAIAAAIEBEEQBQAh+QQEEAAAACwAAAAAAgACAAACBAzDMAUAOw=="));
    var log=new LauncherLog(Path.Combine(root,"test.log"));var libraryType=assembly.GetType("FakeSteam.Presentation.WallpaperEngineLibrary")!;
    CheckDuplicateDiscovery(root,log,libraryType);
    var library=libraryType.GetMethod("Read")!.Invoke(null,new object[]{new[]{root},log})!;
    var pad=Activator.CreateInstance(assembly.GetType("FakeSteam.Windows.Gamepad")!,true)!;
    var settings=Settings.Load(Path.Combine(root,"launcher.json")) with{Input="keyboard"};
    var window=(Window)Activator.CreateInstance(typeof(WallpaperEnginePicker),Flags,null,new object[]{library,settings,log,pad},null)!;
+   var tile = ((ListBox)Field(window, "Wallpapers")!).Items[0];
+   var thumbnail = (BitmapSource)tile.GetType().GetProperty("Image")!.GetValue(tile)!;
+   var pixel = new byte[4];
+   new FormatConvertedBitmap(thumbnail, PixelFormats.Bgra32, null, 0).CopyPixels(new Int32Rect(0, 0, 1, 1), pixel, 4, 0);
+   Require(pixel[2] > 200 && pixel[1] < 30 && pixel[0] < 30, "The grid skips a blank GIF opener and shows the visible preview frame");
    Require(Equals(((Button)Field(window,"ImportButton")!).Content,"Use live scene")&&
       ((FrameworkElement)Field(window,"DurationRow")!).Visibility==Visibility.Collapsed,
       "Scenes offer live playback without a recording length");
@@ -136,24 +144,55 @@ class Check {
        var hwnd=await (Task<IntPtr>)import.GetMethod("FindRendererWindow",BindingFlags.Static|BindingFlags.NonPublic)!
           .Invoke(null,new object[]{name,timeout.Token})!;
        var bounds=desktop.GetMethod("BackgroundWindowBounds",BindingFlags.Static|BindingFlags.NonPublic)!.Invoke(null,new object[]{launcher})!;
-       desktop.GetMethod("PlaceBackgroundWindow",BindingFlags.Static|BindingFlags.NonPublic)!.Invoke(null,new[]{(object)hwnd,bounds});
+       await Task.Run(() => desktop.GetMethod("PlaceBackgroundWindow",BindingFlags.Static|BindingFlags.NonPublic)!
+          .Invoke(null,new[]{(object)hwnd,bounds}),timeout.Token);
        var captureType=assembly.GetType("FakeSteam.Presentation.WallpaperWindowCapture")!;
-       using var capture=(IDisposable)Activator.CreateInstance(captureType,new object[]{hwnd})!;
        var read=captureType.GetMethod("ReadFrame")!;
-       string? first=null;
-       await Task.Delay(1500,timeout.Token);
-       for(var i=0;i<100;i++)
+       var present=captureType.GetMethod("TryPresent",BindingFlags.Static|BindingFlags.NonPublic)!;
+       WriteableBitmap? image=null;
+       await Task.Run(async () =>
        {
-          await Task.Delay(80,timeout.Token);
-          var frame=await (Task<BitmapSource?>)read.Invoke(capture,new object[]{timeout.Token})!;
-          if(frame is null)continue;
-          var pixels=new byte[frame.PixelWidth*frame.PixelHeight*4];
-          frame.CopyPixels(pixels,frame.PixelWidth*4,0);
-          var current=Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(pixels));
-          if(first is not null&&current!=first){Console.WriteLine("PASS Wallpaper Engine scene supplies changing live frames");return;}
-          first=current;
-       }
-       throw new TimeoutException($"Wallpaper Engine did not produce changing frames (first frame: {first??"none"}).");
+          using var capture=(IDisposable)Activator.CreateInstance(captureType,new object[]{hwnd})!;
+          var first=await ChangedFrame();
+          await launcher.Dispatcher.InvokeAsync(() =>
+          {
+             launcher.Width=513;launcher.Height=277;launcher.UpdateLayout();
+             bounds=desktop.GetMethod("BackgroundWindowBounds",BindingFlags.Static|BindingFlags.NonPublic)!.Invoke(null,new object[]{launcher})!;
+             desktop.GetMethod("MoveBackgroundWindow",BindingFlags.Static|BindingFlags.NonPublic)!
+                .Invoke(null,new[]{(object)hwnd,bounds,false});
+          });
+          await ChangedFrame(first);
+          Console.WriteLine("PASS Wallpaper Engine frames advance on a capture worker and recover after resizing");
+
+          async Task<(int Width,int Height)> ChangedFrame((int Width,int Height)? previous=null)
+          {
+             string? firstHash=null;
+             for(var i=0;i<85;i++)
+             {
+                await Task.Delay(55,timeout.Token);
+                var pending=(Task)read.Invoke(capture,new object[]{timeout.Token})!;
+                await pending;
+                var frame=pending.GetType().GetProperty("Result")!.GetValue(pending);
+                if(frame is null)continue;
+                var presented=await launcher.Dispatcher.InvokeAsync(() =>
+                {
+                   object?[] args=[frame,image];
+                   if(!(bool)present.Invoke(null,args)!)return (Size:(Width:0,Height:0),Hash:(string?)null);
+                   image=(WriteableBitmap)args[1]!;
+                   if(launcher.Content is not Image displayed)launcher.Content=displayed=new Image();
+                   displayed.Source=image;
+                   var pixels=new byte[image.PixelWidth*image.PixelHeight*4];
+                   image.CopyPixels(pixels,image.PixelWidth*4,0);
+                   return (Size:(Width:image.PixelWidth,Height:image.PixelHeight),
+                      Hash:(string?)Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(pixels)));
+                });
+                if(presented.Hash is null||presented.Size==previous)continue;
+                if(firstHash is not null&&presented.Hash!=firstHash)return presented.Size;
+                firstHash=presented.Hash;
+             }
+             throw new TimeoutException("Wallpaper Engine did not supply changing frames at the requested size.");
+          }
+       },timeout.Token);
     }
     finally{cmd.Invoke(null,new object[]{executable,new[]{"-control","closeWallpaper","-location",name}});}
  }

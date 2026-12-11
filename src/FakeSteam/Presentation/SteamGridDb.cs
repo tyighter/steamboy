@@ -13,7 +13,7 @@ internal sealed class SteamGridDb(string key, HttpClient? transport = null)
     internal const string KeyPage = "https://www.steamgriddb.com/profile/preferences/api";
     internal const int PageSize = 8;
     internal const int MaxImageBytes = 32 * 1024 * 1024;
-    private const int MaxWebPBytes = 64 * 1024 * 1024;
+    internal const int MaxWebPBytes = 64 * 1024 * 1024;
     private const string Api = "https://www.steamgriddb.com/api/v2/";
     private static readonly HttpClient Http = new(new HttpClientHandler { AllowAutoRedirect = false });
     private static readonly SemaphoreSlim ThumbnailSlots = new(4);

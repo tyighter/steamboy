@@ -7,8 +7,8 @@ using FakeSteam.Steam;
 namespace FakeSteam.Presentation;
 internal static partial class GameCase
 {
-    internal sealed record CaseKey(string Title,BitmapSource? Cover,BitmapSource? Spine,double Depth,bool Square,int SpineRotation,bool SpineLogo,bool SharpCorners,string Platform,BitmapSource? SteamLogo,bool Pokemon,BitmapSource? RightArt,BitmapSource? TopArt,bool CustomSpine,SpineAlignment Alignment,int RightRotation,bool DefaultCoverFrame = false, CollectionBoxType BoxType = CollectionBoxType.Default, bool CoverColoredSides = false);
-    private sealed record PreparedCase(Model3DGroup Main,Model3DGroup Reflection,double HalfWidth,double Radius,CollectionShape? Shape,Brush Front,Brush Spine);
+    internal sealed record CaseKey(string Title,BitmapSource? Cover,BitmapSource? Spine,double Depth,bool Square,int SpineRotation,bool SpineLogo,bool SharpCorners,string Platform,BitmapSource? SteamLogo,bool Pokemon,BitmapSource? RightArt,BitmapSource? TopArt,bool CustomSpine,SpineAlignment Alignment,int RightRotation,bool DefaultCoverFrame = false, CollectionBoxType BoxType = CollectionBoxType.Default, bool CoverColoredSides = false, CaseSideEdits SideEdits = default);
+    private sealed record PreparedCase(Model3DGroup Main,Model3DGroup Reflection,double HalfWidth,double Radius,CollectionShape? Shape,Brush Front,Brush Spine,Brush Right,Brush Top);
     private static readonly BoundedCache<CaseKey,Lazy<PreparedCase>> models=new(48);
     internal static int CachedModelCount=>models.Count;
     internal static void Prepare(string title,BitmapSource? cover,BitmapSource? spine,double depth,bool square=false,int spineRotation=0,bool spineLogo=false,bool sharpCorners=false,string platform="",BitmapSource? steamLogo=null,bool pokemon=false,BitmapSource? rightArt=null,BitmapSource? topArt=null,bool customSpine=false,SpineAlignment alignment=default,int rightRotation=0,bool defaultCoverFrame=false)=>_ = Prepared(new(title,cover,spine,depth,square,spineRotation,spineLogo,sharpCorners,platform,steamLogo,pokemon,rightArt,topArt,customSpine,alignment,rightRotation,defaultCoverFrame));
@@ -22,7 +22,7 @@ internal static partial class GameCase
     private static PreparedCase BuildPrepared(CaseKey data)
     {
         if(Thread.CurrentThread.GetApartmentState()==ApartmentState.STA)Interlocked.Increment(ref UiBuildCount);
-        var (title,cover,spine,depth,square,spineRotation,spineLogo,sharpCorners,platform,steamLogo,pokemon,rightArt,topArt,customSpine,alignment,rightRotation,defaultCoverFrame,boxType,coverColoredSides)=data;
+        var (title,cover,spine,depth,square,spineRotation,spineLogo,sharpCorners,platform,steamLogo,pokemon,rightArt,topArt,customSpine,alignment,rightRotation,defaultCoverFrame,boxType,coverColoredSides,sideEdits)=data;
         var colorSides = (pokemon || coverColoredSides) && cover is not null;
         Brush front = cover is null
             ? TextTexture(title, rotate: false)
@@ -44,7 +44,7 @@ internal static partial class GameCase
             var frontOnly = collectionShape is null
                 ? Mesh(front, Brushes.Transparent, 0, halfWidth, radius, 1, Brushes.Transparent, Brushes.Transparent, finish: finish)
                 : CollectionMesh(collectionShape, 0, 1, false);
-            return Freeze(frontOnly, Brushes.Transparent);
+            return Freeze(frontOnly, Brushes.Transparent, Brushes.Transparent, Brushes.Transparent);
         }
         var printDepth = depth - (finish == ObjectFinish.Cardboard ? 0 : Math.Min(.018, depth * .12));
         var side = spine is null && steamLogo is not null
@@ -89,26 +89,44 @@ internal static partial class GameCase
         {
             var leftBackground = PosterEdge(cover, false);
             var rightBackground = PosterEdge(cover, true);
-            spineMatte = new SolidColorBrush(leftBackground);
-            if (!customSpine) side = LogoSpine(leftBackground, steamLogo, depth, 90);
+            side = LogoSpine(leftBackground, steamLogo, depth, 90);
             right = LogoSpine(rightBackground, steamLogo, depth, 270);
             top = new SolidColorBrush(rightBackground);
         }
-        if(rightArt is not null)right=new ImageBrush(rightArt){Stretch=Stretch.Fill};
-        if(topArt is not null)top=new ImageBrush(topArt){Stretch=Stretch.Fill};
+        else
+        {
+            if (rightArt is not null) right = new ImageBrush(rightArt) { Stretch = Stretch.Fill };
+            if (topArt is not null) top = new ImageBrush(topArt) { Stretch = Stretch.Fill };
+        }
         if(square) side=right=top=new SolidColorBrush(Color.FromRgb(32,32,32));
-        if (alignment != default && !square) side = AlignedSpine(side, spineMatte, alignment);
-        var main = collectionShape is null ? Mesh(front, side, depth, halfWidth, radius, 1, right, top,finish:finish,bevelShell:shell,rightRotation:rightArt is null && gradientEdges ? 0 : rightRotation) : CollectionMesh(collectionShape,depth,1,false);
-        return Freeze(main, side);
+        var bottom = top;
+        var meshRotation = colorSides || (rightArt is null && gradientEdges) ? 0 : rightRotation;
+        var rightPreview = RotateFace(right, meshRotation);
+        if (!square && !colorSides)
+        {
+            if (alignment != default) side = AlignedFace(side, spineMatte, alignment);
+            if (sideEdits.Right != default)
+            {
+                right = rightPreview = AlignedFace(rightPreview, shell, sideEdits.Right);
+                meshRotation = 0;
+            }
+            top = RotateFace(top, sideEdits.TopRotation);
+            if (sideEdits.Top != default) top = AlignedFace(top, shell, sideEdits.Top);
+        }
+        var main = collectionShape is null ? Mesh(front, side, depth, halfWidth, radius, 1, right, top,
+            finish:finish,bevelShell:shell,rightRotation:meshRotation,bottomSide:bottom) : CollectionMesh(collectionShape,depth,1,false);
+        return Freeze(main, side, rightPreview, top);
 
-        PreparedCase Freeze(Model3DGroup model, Brush sideBrush)
+        PreparedCase Freeze(Model3DGroup model, Brush sideBrush, Brush rightBrush, Brush topBrush)
         {
             model.Freeze();
             var reflection = Reflection(model, .20);
             reflection.Freeze();
             front.Freeze();
             sideBrush.Freeze();
-            return new(model, reflection, halfWidth, radius, collectionShape, front, sideBrush);
+            rightBrush.Freeze();
+            topBrush.Freeze();
+            return new(model, reflection, halfWidth, radius, collectionShape, front, sideBrush, rightBrush, topBrush);
         }
     }
 }

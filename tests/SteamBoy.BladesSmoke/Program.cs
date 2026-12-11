@@ -13,7 +13,10 @@ const BindingFlags Hidden=BindingFlags.Instance|BindingFlags.NonPublic;
 [STAThread]static void Main(string[] args){var root=Path.GetFullPath(".build/blades-runtime");Directory.CreateDirectory(root);File.WriteAllText(Path.Combine(root,"theme.json"),"\"standard\"");foreach(var name in new[]{"launchbox-catalog.zip","launchbox-metadata.json","launchbox-media.json","launchbox-matches.json"})File.Copy(Path.GetFullPath("library-data/runtime/"+name),Path.Combine(root,name),true);var app=new Application();var settings=Settings.Load(Path.Combine(root,"launcher.json")) with{Input="keyboard",AnimateWallpaper=false,ThemePath=Path.GetFullPath("assets/SteamTheme")};var win=new LauncherWindow(settings,new LauncherLog(Path.Combine(root,"check.log")));typeof(LauncherWindow).GetEvent("StartupReady",Hidden)!.GetAddMethod(true)!.Invoke(win,new object[]{new EventHandler(async(_,_)=>{try{
 using(var valid=System.Text.Json.JsonDocument.Parse("{\"level\":11,\"achievements\":1054}")){var stats=typeof(SteamClient).Assembly.GetType("FakeSteam.Steam.SteamAccountStatisticsReader")!.GetMethod("Parse",BindingFlags.Static|BindingFlags.NonPublic)!.Invoke(null,new object[]{valid.RootElement});Require((int?)stats!.GetType().GetProperty("Level")!.GetValue(stats)==11&&(long?)stats.GetType().GetProperty("Achievements")!.GetValue(stats)==1054,"Steam account statistics retain level and unlocked achievement totals");}
 using(var missing=System.Text.Json.JsonDocument.Parse("{\"level\":null,\"achievements\":-1}"))Require(typeof(SteamClient).Assembly.GetType("FakeSteam.Steam.SteamAccountStatisticsReader")!.GetMethod("Parse",BindingFlags.Static|BindingFlags.NonPublic)!.Invoke(null,new object[]{missing.RootElement}) is null,"Unavailable account statistics are not displayed as zero");
-await win.Dispatcher.InvokeAsync(()=>{},DispatcherPriority.ContextIdle);Set(win,"startupComplete",true);Invoke(win,"ApplyTheme",3);Invoke(win,"ResetToHome");await Task.Delay(900);
+await win.Dispatcher.InvokeAsync(()=>{},DispatcherPriority.ContextIdle);Set(win,"startupComplete",true);
+await CheckStandardReflections(win);
+if (args is ["--standard-reflections"]) return;
+Invoke(win,"ApplyTheme",3);Invoke(win,"ResetToHome");await Task.Delay(900);
 Require((bool)Field(win,"bladesEnabled")&&((FrameworkElement)Field(win,"BladesView")).IsVisible,"Blades theme appears in fourth dropdown slot");Require(File.ReadAllText(Path.Combine(root,"theme.json"))=="\"blades\"","Theme choice persists");Require((int)Field(win,"bladesPage")==1,"Home blade is default");Require((bool)Field(win,"Cases").GetType().GetProperty("DeferRendering")!.GetValue(Field(win,"Cases"))!,"Blades defers hidden 3D boxes and cartridges");
 var gemToggle=(CheckBox)Field(win,"BladesGemCheck");gemToggle.IsChecked=false;Require(!((BladesMenu)Field(win,"BladesView")).GemShading,"Gem shading toggle updates the dashboard immediately");Require(((Border)((Array)Field(Field(win,"BladesView"),"paneSurfaces")).GetValue(1)!).Background is SolidColorBrush,"Disabling gem shading produces a flat coloured pane");gemToggle.IsChecked=true;
 Require(((Border)((Array)Field(Field(win,"BladesView"),"paneSurfaces")).GetValue(1)!).Background is RadialGradientBrush,"Gem mode gives the center pane a lighter radial glass finish");
@@ -285,6 +288,28 @@ var towns=new DrawingVisual();using(var dc=towns.RenderOpen()){dc.DrawRectangle(
 var interiors=new DrawingVisual();using(var dc=interiors.RenderOpen()){var seen=new HashSet<int>();foreach(var game in ((SteamLibrary)Field(win,"library")).Collections.SelectMany(c=>c.Games)){var variant=(int)adventure.GetType().GetMethod("InteriorVariant",BindingFlags.Static|BindingFlags.NonPublic)!.Invoke(null,new object[]{game.Key})!;if(!seen.Add(variant))continue;Set(adventure,"inside",game);dc.PushTransform(new TranslateTransform(variant%2*700,variant/2*560));Invoke(adventure,"DrawInterior",dc);dc.Pop();if(seen.Count==4)break;}Require(seen.Count==4,"Four stable interior variants available");}SaveVisual(interiors,1400,1120,".build/adventure-interiors.png");
 Set(adventure,"dialog","Welcome, traveller. Choose an adventure, or hear its story.");Set(adventure,"conversation",true);Set(adventure,"inside",((IReadOnlyList<Game>)Field(win,"recent"))[0]);var placeField=adventure.GetType().GetField("place",Hidden)!;placeField.SetValue(adventure,Enum.Parse(placeField.FieldType,"Interior"));((FrameworkElement)adventure).InvalidateVisual();await Task.Delay(120);Shot(win,".build/adventure-dialog.png");Action(win,"Down");Action(win,"Play");Require(!(bool)Field(adventure,"conversation")&&(bool)adventure.GetType().GetProperty("GamesmasterSpeaking",Hidden)!.GetValue(adventure)!,"Game synopsis retains Gamesmaster as speaker");await Task.Delay(100);Shot(win,".build/adventure-synopsis.png");Invoke(win,"ApplyTheme",0);Require(((Border)Field(win,"SettingsPanel")).Background is SolidColorBrush plain&&plain.Color.R==16,"Standard restores original dark settings");Invoke(win,"OpenGameDetails");await Task.Delay(250);Require(((Grid)Field(win,"DetailsPanel")).Background is SolidColorBrush restored&&restored.Color.R==17,"Standard details restores original palette");Action(win,"Exit");Console.WriteLine("PASS Blades integration");
 }catch(Exception ex){Console.Error.WriteLine(ex);Environment.ExitCode=1;}finally{Set(win,"ExitResident",true);win.Close();}})});app.Run(win);}
+static async Task CheckStandardReflections(LauncherWindow window)
+{
+    Invoke(window, "ResetToHome");
+    Action(window, "Up");
+    await Task.Delay(500);
+    Require(Field(window, "shelf").ToString() == "Collections", "Up opens the upper collections shelf");
+    var collectionsPage = (FrameworkElement)Field(window, "CollectionsPage");
+    Require(collectionsPage.IsVisible, "The collection page is visible while browsing it");
+    Action(window, "Down");
+    await Task.Delay(500);
+    window.UpdateLayout();
+    var scroll = (ScrollViewer)Field(window, "HomeScroll");
+    var upperHost = (FrameworkElement)Field(window, "UpperCollectionsHost");
+    var recentPage = (FrameworkElement)Field(window, "RecentPage");
+    var homeRows = (FrameworkElement)Field(window, "HomeRows");
+    var recentTop = recentPage.TranslatePoint(new Point(), homeRows).Y;
+    Require(Field(window, "shelf").ToString() == "Recent" && collectionsPage.Visibility == Visibility.Hidden &&
+        Math.Abs(scroll.VerticalOffset - recentTop) < 1 &&
+        VisualTreeHelper.GetClip(upperHost) is { } upperClip &&
+        upperHost.TranslatePoint(upperClip.Bounds.BottomLeft, homeRows).Y <= recentTop,
+        "Upper collection reflections are clipped before the recents page");
+}
 static object? FieldOrNull(object o,string n)=>o.GetType().GetField(n,Hidden)!.GetValue(o);
 static object Field(object o,string n)=>o.GetType().GetField(n,Hidden)!.GetValue(o)!;
 static void Set(object o,string n,object value)=>o.GetType().GetField(n,Hidden)!.SetValue(o,value);

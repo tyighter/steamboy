@@ -9,7 +9,7 @@ namespace FakeSteam.Presentation;
 
 public partial class LauncherWindow
 {
-    private SteamCollection? CollectionToEdit => detailsOpen || settingsOpen ? null : ArtworkCollectionContext;
+    private SteamCollection? CollectionToEdit => desktopMode || detailsOpen || settingsOpen ? null : ArtworkCollectionContext;
 
     private SteamCollection? ArtworkCollectionContext => ThemeIndex switch
     {

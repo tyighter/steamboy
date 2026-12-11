@@ -13,6 +13,8 @@ internal sealed record CarouselVisual(FrameworkElement Element, Action<double, b
 {
     internal Action<double>? SetPitch { get; init; }
     internal Action<double?, bool>? SetMediaYaw { get; init; }
+    internal Func<Visual, Rect>? VisibleMediaBounds { get; init; }
+    internal bool IsDisc { get; init; }
 }
 
 internal static partial class GameCase
@@ -129,10 +131,12 @@ internal static partial class GameCase
     {
         var key = new CaseKey(title, cover, spine, depth, square, spineRotation, spineLogo, sharpCorners,
             platform, steamLogo, pokemon, rightArt, topArt, customSpine, alignment, rightRotation, defaultCoverFrame);
-        return CreateVisual(Prepared(key), depth, flatPreview);
+        return CreateVisual(Prepared(key), depth, flatPreview ? Face.Left : null);
     }
 
-    internal static async Task<CarouselVisual> CreateAsync(Func<CaseKey> getKey, bool flatPreview, CancellationToken token)
+    internal enum Face { Left, Right, Top }
+
+    internal static async Task<CarouselVisual> CreateAsync(Func<CaseKey> getKey, Face? flatFace, CancellationToken token)
     {
         var (model, depth) = await Task.Run(() =>
         {
@@ -141,21 +145,28 @@ internal static partial class GameCase
             return (Prepared(key), key.Depth);
         }, token);
         token.ThrowIfCancellationRequested();
-        return CreateVisual(model, depth, flatPreview);
+        return CreateVisual(model, depth, flatFace);
     }
 
-    internal static CarouselVisual CreateFromKey(CaseKey key) => CreateVisual(Prepared(key), key.Depth, false);
+    internal static CarouselVisual CreateFromKey(CaseKey key) => CreateVisual(Prepared(key), key.Depth, null);
     internal static void PrepareKey(CaseKey key) => _ = Prepared(key);
 
-    private static CarouselVisual CreateVisual(PreparedCase prepared, double depth, bool flatPreview)
+    private static CarouselVisual CreateVisual(PreparedCase prepared, double depth, Face? flatFace)
     {
-        if (flatPreview)
+        if (flatFace is { } face)
         {
-            var strip = new StackPanel { Orientation = Orientation.Horizontal };
-            strip.Children.Add(new Border { Width = depth * 100, Height = (HalfHeight - prepared.Radius) * 200,
-                Background = prepared.Spine, VerticalAlignment = VerticalAlignment.Center });
-            strip.Children.Add(new Border { Width = prepared.HalfWidth * 200, Height = HalfHeight * 200,
-                Background = prepared.Front });
+            var strip = new StackPanel { Orientation = face == Face.Top ? Orientation.Vertical : Orientation.Horizontal };
+            var front = new Border { Width = prepared.HalfWidth * 200, Height = HalfHeight * 200, Background = prepared.Front };
+            var edge = new Border
+            {
+                Width = face == Face.Top ? (prepared.HalfWidth - prepared.Radius) * 200 : depth * 100,
+                Height = face == Face.Top ? depth * 100 : (HalfHeight - prepared.Radius) * 200,
+                Background = face switch { Face.Left => prepared.Spine, Face.Right => prepared.Right, _ => prepared.Top },
+                HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center
+            };
+            if (face == Face.Right) strip.Children.Add(front);
+            strip.Children.Add(edge);
+            if (face != Face.Right) strip.Children.Add(front);
             return new CarouselVisual(new Viewbox { Child = strip, Margin = new Thickness(12) }, (_, _, _) => { });
         }
 
@@ -279,7 +290,22 @@ internal static partial class GameCase
             }) { SetPitch = angle => CarouselMotion.To(pitch, AxisAngleRotation3D.AngleProperty, angle, false) };
     }
 
-    private static Brush AlignedSpine(Brush source, Brush matte, SpineAlignment alignment)
+    private static Brush RotateFace(Brush source, int angle)
+    {
+        if (angle == 0) return source;
+        var frame = new Rect(0, 0, 1, 1);
+        var drawing = new DrawingGroup();
+        using (var canvas = drawing.Open())
+        {
+            canvas.PushTransform(new RotateTransform(angle, .5, .5));
+            canvas.DrawRectangle(source, null, frame);
+            canvas.Pop();
+        }
+        drawing.Freeze();
+        return new DrawingBrush(drawing) { Stretch = Stretch.Fill, ViewboxUnits = BrushMappingMode.Absolute, Viewbox = frame };
+    }
+
+    private static Brush AlignedFace(Brush source, Brush matte, SpineAlignment alignment)
     {
         var frame = new Rect(0, 0, 1, 1);
         var scaleX = 1 + alignment.ScaleXDelta;
@@ -371,8 +397,8 @@ internal static partial class GameCase
         return Cached(new DrawingBrush(drawing) { Stretch = Stretch.Fill });
     }
 
-    private static Model3DGroup Mesh(Brush front,Brush spine,double depth,double halfWidth,double radius,double alpha,Brush rightSide,Brush topSide,bool fades=false,ObjectFinish finish=ObjectFinish.Plastic,Brush? bevelShell=null,int rightRotation=0)
-        => LitCaseMesh(front,spine,depth,halfWidth,radius,alpha,rightSide,topSide,fades,finish,bevelShell,rightRotation);
+    private static Model3DGroup Mesh(Brush front,Brush spine,double depth,double halfWidth,double radius,double alpha,Brush rightSide,Brush topSide,bool fades=false,ObjectFinish finish=ObjectFinish.Plastic,Brush? bevelShell=null,int rightRotation=0,Brush? bottomSide=null)
+        => LitCaseMesh(front,spine,depth,halfWidth,radius,alpha,rightSide,topSide,fades,finish,bevelShell,rightRotation,bottomSide);
     private static Point[] RoundedProfile(double halfWidth, double halfHeight, double radius)
     {
         Point[] centers = [new(halfWidth - radius, -halfHeight + radius), new(halfWidth - radius, halfHeight - radius),

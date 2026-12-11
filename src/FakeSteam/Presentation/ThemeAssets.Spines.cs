@@ -36,14 +36,14 @@ public sealed partial class ThemeAssets
         catch(Exception ex) when(ex is IOException or UnauthorizedAccessException or JsonException or InvalidOperationException)
         { log.Write($"Could not read organized spine library: {ex.Message}"); }
     }
-    private (string? Left,string? Right,string? Top,double Depth,int Rotation,bool Logo,bool Manual,SpineAlignment Alignment,int RightRotation) OrganizedSpine(Game game,double depth,int rotation,bool logo)
+    private (string? Left,string? Right,string? Top,double Depth,int Rotation,bool Logo,bool Manual,SpineAlignment Alignment,int RightRotation,CaseSideEdits SideEdits) OrganizedSpine(Game game,double depth,int rotation,bool logo)
     {
         organized.TryGetValue(game.Key,out var entry);
         entry ??= organized.GetValueOrDefault("artwork:"+game.ArtworkId);
         var relative=entry?.Folder ?? Path.Combine(SpinePlatform(CasePlatform(game)),SpineName(game.Name));
         var folder=Path.GetFullPath(Path.Combine(spineLibrary,relative));
         if(!folder.StartsWith(spineLibrary.TrimEnd(Path.DirectorySeparatorChar)+Path.DirectorySeparatorChar,StringComparison.OrdinalIgnoreCase))
-            return (null,null,null,depth,rotation,logo,false,default,0);
+            return (null,null,null,depth,rotation,logo,false,default,0,default);
         var manual=Image("left") ?? Image("spine");
         var imported=entry is {Imported:not null} && Path.GetFileName(entry.Imported)==entry.Imported
             ? Path.Combine(folder,entry.Imported) : null;
@@ -53,6 +53,7 @@ public sealed partial class ThemeAssets
         var explicitLogo = false;
         SpineAlignment alignment = default;
         var rightRotation = 0;
+        CaseSideEdits sideEdits = default;
         depth=entry?.Depth ?? depth;
         rotation=manual is not null ? 0 : entry?.Rotation ?? rotation;
         logo=manual is null && (entry?.Logo ?? logo);
@@ -75,6 +76,11 @@ public sealed partial class ThemeAssets
                 var legacyZoom = ReadOffset("zoomDelta", -.75, 3);
                 alignment = new(ReadOffset("scaleXDelta", -.75, 3, legacyZoom),
                     ReadOffset("scaleYDelta", -.75, 3, legacyZoom), ReadOffset("panX", -1, 1), ReadOffset("panY", -1, 1));
+                sideEdits = new(ReadAlignment("right"), ReadAlignment("top"),
+                    item.TryGetProperty("topRotation", out var top) && top.TryGetInt32(out var topAngle) && topAngle % 90 == 0
+                        ? (topAngle % 360 + 360) % 360 : 0);
+                SpineAlignment ReadAlignment(string face) => new(ReadOffset(face + "ScaleXDelta", -.75, 3),
+                    ReadOffset(face + "ScaleYDelta", -.75, 3), ReadOffset(face + "PanX", -1, 1), ReadOffset(face + "PanY", -1, 1));
                 double ReadOffset(string name, double min, double max, double fallback = 0) =>
                     item.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.Number &&
                     value.TryGetDouble(out var number) && double.IsFinite(number) ? Math.Clamp(number, min, max) : fallback;
@@ -88,7 +94,7 @@ public sealed partial class ThemeAssets
             logo = false;
             if (!explicitRotation) rotation = 0;
         }
-        return (useSteamLogo?SteamArt(game,SteamArtworkSlot.Logo):manual??imported,Image("right"),Image("top"),depth,rotation,useSteamLogo||logo,!useSteamLogo&&manual is not null,alignment,rightRotation);
+        return (useSteamLogo?SteamArt(game,SteamArtworkSlot.Logo):manual??imported,Image("right"),Image("top"),depth,rotation,useSteamLogo||logo,!useSteamLogo&&manual is not null,alignment,rightRotation,sideEdits);
 
         string? Image(string name) => new[]{".png",".jpg",".jpeg",".webp",".bmp"}
             .Select(extension=>Path.Combine(folder,name+extension)).FirstOrDefault(File.Exists);

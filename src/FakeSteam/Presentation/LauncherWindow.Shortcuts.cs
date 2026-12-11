@@ -271,10 +271,10 @@ public partial class LauncherWindow
             Content = caption,
             Focusable = false,
             Template = buttons,
-            Background = sheet.Palette.Tile,
+            Background = sheet.ActionFill,
             Foreground = sheet.Palette.Ink,
-            BorderBrush = sheet.Palette.Line,
-            BorderThickness = new Thickness(1),
+            BorderBrush = sheet.ThemedButtons ? Brushes.Transparent : sheet.Palette.Line,
+            BorderThickness = new Thickness(sheet.ThemedButtons ? 0 : 1),
             MinHeight = 34
         };
 
@@ -305,7 +305,7 @@ public partial class LauncherWindow
                 UpdateActions();
             });
             var remove = MakeButton("\u00D7");
-            remove.Background = sheet.Palette.Inset;
+            if (!sheet.ThemedButtons) remove.Background = sheet.Palette.Inset;
             remove.MinWidth = 32;
             remove.FontSize = 21;
             remove.FontWeight = FontWeights.SemiBold;

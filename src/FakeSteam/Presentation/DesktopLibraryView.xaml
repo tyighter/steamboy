@@ -1,0 +1,106 @@
+<UserControl x:Class="FakeSteam.Presentation.DesktopLibraryView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             Background="#171E28" Foreground="#EDF2F7" FontFamily="Segoe UI">
+    <UserControl.Resources>
+        <Style x:Key="DesktopButton" TargetType="Button">
+            <Setter Property="Background" Value="#303E50"/>
+            <Setter Property="Foreground" Value="#EDF2F7"/>
+            <Setter Property="Padding" Value="16,7"/>
+            <Setter Property="MinHeight" Value="34"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="Surface" CornerRadius="5" Background="{TemplateBinding Background}"
+                                BorderBrush="Transparent" BorderThickness="1" Padding="{TemplateBinding Padding}">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" RecognizesAccessKey="True"/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Surface" Property="BorderBrush" Value="#A7C3D7"/></Trigger>
+                            <Trigger Property="IsEnabled" Value="False"><Setter TargetName="Surface" Property="Opacity" Value=".45"/></Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+    </UserControl.Resources>
+    <Grid>
+        <Grid.RowDefinitions>
+            <RowDefinition Height="60"/>
+            <RowDefinition Height="*"/>
+        </Grid.RowDefinitions>
+        <DockPanel Background="#222B39" LastChildFill="True">
+            <Button x:Name="SettingsAction" Style="{StaticResource DesktopButton}" Content="_Settings"
+                    DockPanel.Dock="Right" Margin="0,0,18,0" VerticalAlignment="Center"/>
+            <TextBlock x:Name="LibraryStatus" DockPanel.Dock="Right" Foreground="#B7CADC"
+                       VerticalAlignment="Center" Margin="12,0" MaxWidth="280" TextTrimming="CharacterEllipsis"
+                       AutomationProperties.LiveSetting="Polite"/>
+            <TextBlock Text="Library" FontSize="23" FontWeight="SemiBold" VerticalAlignment="Center" Margin="20,0"/>
+        </DockPanel>
+        <Grid Grid.Row="1">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="29*" MinWidth="155" MaxWidth="330"/>
+                <ColumnDefinition Width="71*"/>
+            </Grid.ColumnDefinitions>
+            <Border Background="#1C2531" BorderBrush="#354254" BorderThickness="0,0,1,0">
+                <DockPanel Margin="12">
+                    <Label Content="_Search games" Target="{Binding ElementName=SearchField}" Foreground="#C9D6E3"
+                           DockPanel.Dock="Top" Padding="2,0,0,6"/>
+                    <TextBox x:Name="SearchField" DockPanel.Dock="Top" Padding="7,5" Margin="0,0,0,8"
+                             Background="#121923" Foreground="#EDF2F7" CaretBrush="White" BorderBrush="#53647B"/>
+                    <TextBlock x:Name="GameCount" DockPanel.Dock="Top" Foreground="#AABACE" Margin="2,0,0,7"/>
+                    <ListBox x:Name="GameList" Background="Transparent" Foreground="#EAEFF5" BorderThickness="0"
+                             ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                             VirtualizingPanel.VirtualizationMode="Recycling" AutomationProperties.Name="Game collections">
+                        <ListBox.ItemContainerStyle>
+                            <Style TargetType="ListBoxItem">
+                                <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+                                <Setter Property="AutomationProperties.Name" Value="{Binding Name}"/>
+                            </Style>
+                        </ListBox.ItemContainerStyle>
+                        <ListBox.ItemTemplate>
+                            <DataTemplate>
+                                <Grid>
+                                    <DockPanel x:Name="GameEntry" Margin="16,4,4,4">
+                                        <Border Width="20" Height="20" CornerRadius="3" Background="#354254" Margin="0,0,7,0"
+                                                DockPanel.Dock="Left">
+                                            <Image Source="{Binding Icon}" Stretch="UniformToFill"/>
+                                        </Border>
+                                        <TextBlock Text="{Binding Name}" ToolTip="{Binding Name}"
+                                                   TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
+                                    </DockPanel>
+                                    <Border x:Name="SectionHeader" Visibility="Collapsed" Background="#2A3748"
+                                            CornerRadius="3" Padding="7,6" Margin="0,2">
+                                        <Border.ContextMenu>
+                                            <ContextMenu>
+                                                <MenuItem Header="Collapse all" Click="CollapseAllClicked"/>
+                                                <MenuItem Header="Expand all" Click="ExpandAllClicked"/>
+                                            </ContextMenu>
+                                        </Border.ContextMenu>
+                                        <DockPanel LastChildFill="True">
+                                            <TextBlock Text="{Binding Chevron}" Foreground="#B7CADC" Width="16"/>
+                                            <TextBlock Text="{Binding Count}" Foreground="#B7CADC" DockPanel.Dock="Right" Margin="8,0,2,0"/>
+                                            <TextBlock Text="{Binding Name}" ToolTip="{Binding Name}" FontWeight="SemiBold"
+                                                       TextTrimming="CharacterEllipsis"/>
+                                        </DockPanel>
+                                    </Border>
+                                </Grid>
+                                <DataTemplate.Triggers>
+                                    <DataTrigger Binding="{Binding IsHeader}" Value="True">
+                                        <Setter TargetName="GameEntry" Property="Visibility" Value="Collapsed"/>
+                                        <Setter TargetName="SectionHeader" Property="Visibility" Value="Visible"/>
+                                    </DataTrigger>
+                                </DataTemplate.Triggers>
+                            </DataTemplate>
+                        </ListBox.ItemTemplate>
+                    </ListBox>
+                </DockPanel>
+            </Border>
+            <Grid Grid.Column="1">
+                <TextBlock x:Name="EmptyMessage" Text="Your library is empty" FontSize="22"
+                           Margin="22" TextWrapping="Wrap" VerticalAlignment="Center" HorizontalAlignment="Center"/>
+                <Grid x:Name="DetailsHost"/>
+            </Grid>
+        </Grid>
+    </Grid>
+</UserControl>

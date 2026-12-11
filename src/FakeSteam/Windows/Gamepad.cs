@@ -17,6 +17,7 @@ internal sealed class Gamepad : IDisposable
 {
 
     private const ushort DpadUp = 0x0001, DpadDown = 0x0002, DpadLeft = 0x0004, DpadRight = 0x0008;
+    private const ushort Directions = DpadUp | DpadDown | DpadLeft | DpadRight;
 
     private const ushort A = 0x1000, B = 0x2000, X = 0x4000, Y = 0x8000;
 
@@ -28,8 +29,9 @@ internal sealed class Gamepad : IDisposable
     private int slot = -1;
     internal List<ControllerSnapshot> Snapshots {get;}=[];
     internal string ActiveControllerId {get;private set;}="";
-    internal bool FastRepeat {get;private set;}
     private int directionRepeats;
+    private bool dpadHeld, dpadConsumed;
+    private readonly DirectionEcho directionEcho = new();
 
     private ushort previous;
     private ushort blockedButtons;
@@ -81,7 +83,8 @@ internal sealed class Gamepad : IDisposable
         blockedButtons=sampler.Connected?sampler.HeldControls:(ushort)(blockedButtons|previous);sampler.Reset();
         previous = 0;
 
-        repeatAt = 0;directionRepeats=0;FastRepeat=false;
+        repeatAt = 0;directionRepeats=0;dpadHeld=dpadConsumed=false;
+        directionEcho.Clear();
 
     }
 
@@ -117,7 +120,7 @@ internal sealed class Gamepad : IDisposable
 
         State state = default;Snapshots.Clear();Snapshots.AddRange(sampler.Read());
         slot=Snapshots.Any(s=>s.Id.StartsWith("xinput:"))?0:-1;
-        if(Snapshots.Count==0){Movement=default;previous=0;return null;}
+        if(Snapshots.Count==0)return PollButtons(0, 0, eightDirections, deliberateNavigation, keyboard, Environment.TickCount64);
         var ordered=Snapshots.OrderBy(s=>ControllerProfiles.Get(s.Id).Bindings is null?1:0).ToArray();
         var chosen=ordered.FirstOrDefault(s=>(ControllerProfiles.Map(s)&RecognizedButtons)!=0)??ordered.FirstOrDefault(s=>
             (long)s.X*s.X+(long)s.Y*s.Y>(long)ControllerProfiles.Threshold(s.Id)*ControllerProfiles.Threshold(s.Id))??ordered[0];
@@ -125,6 +128,7 @@ internal sealed class Gamepad : IDisposable
         state.Buttons=ControllerProfiles.Map(chosen);state.LeftX=chosen.X;state.LeftY=chosen.Y;
         var threshold=ControllerProfiles.Threshold(chosen.Id);
         var buttons=(ushort)(state.Buttons & RecognizedButtons);
+        var dpad = (ushort)(buttons & Directions);
 
         if (eightDirections && (long)state.LeftX * state.LeftX + (long)state.LeftY * state.LeftY > (long)threshold * threshold)
 
@@ -140,7 +144,7 @@ internal sealed class Gamepad : IDisposable
 
         }
 
-        else if (!eightDirections && Math.Abs((int)state.LeftX) >= Math.Abs((int)state.LeftY))
+        else if (!eightDirections && dpad == 0 && Math.Abs((int)state.LeftX) >= Math.Abs((int)state.LeftY))
 
         {
 
@@ -150,7 +154,7 @@ internal sealed class Gamepad : IDisposable
 
         }
 
-        else if (!eightDirections)
+        else if (!eightDirections && dpad == 0)
 
         {
 
@@ -160,7 +164,15 @@ internal sealed class Gamepad : IDisposable
 
         }
 
-        if(!ArmInput(buttons)){previous=0;return null;}
+        return PollButtons(buttons, dpad, eightDirections, deliberateNavigation, keyboard, Environment.TickCount64);
+    }
+
+    private PadAction? PollButtons(ushort buttons, ushort dpad, bool eightDirections,
+        bool deliberateNavigation, bool keyboard, long now)
+    {
+        dpadHeld = dpad != 0;
+        if (!dpadHeld) dpadConsumed = false;
+        if(!ArmInput(buttons)){previous=0;directionRepeats=0;return null;}
         buttons=(ushort)(buttons & ~blockedButtons);
         Movement = eightDirections ? new System.Windows.Vector(
 
@@ -176,7 +188,7 @@ internal sealed class Gamepad : IDisposable
 
             wasDeliberate=deliberateNavigation;
 
-            repeatAt=Environment.TickCount64+NavigationDelay(true,deliberateNavigation);
+            repeatAt=now+NavigationDelay(true,deliberateNavigation);
 
         }
 
@@ -186,18 +198,20 @@ internal sealed class Gamepad : IDisposable
 
         if(ButtonAction(pressed) is {} buttonAction)return buttonAction;
 
-        const ushort directions = DpadUp | DpadDown | DpadLeft | DpadRight;
+        if ((buttons & Directions) == 0) { repeatAt = 0; directionRepeats=0; return null; }
 
-        if ((buttons & directions) == 0) { repeatAt = 0; directionRepeats=0;FastRepeat=false; return null; }
+        var firstPress = (pressed & Directions) != 0;
+        if (!eightDirections && dpadHeld)
+        {
+            if (dpadConsumed) return null;
+            dpadConsumed = true;
+            firstPress = true;
+        }
+        else if (!firstPress && now < repeatAt) return null;
 
-        var now = Environment.TickCount64;
-
-        if ((pressed & directions) == 0 && now < repeatAt) return null;
-
-        directionRepeats=(pressed & directions)!=0?0:directionRepeats+1;FastRepeat=!deliberateNavigation&&directionRepeats>=8;
-        var firstPress = (pressed & directions) != 0;
+        directionRepeats=firstPress?0:directionRepeats+1;
         repeatAt = now + (keyboard ? (firstPress ? 240 : 75)
-            : FastRepeat ? 65 : NavigationDelay(firstPress, deliberateNavigation));
+            : !deliberateNavigation && directionRepeats>=8 ? 65 : NavigationDelay(firstPress, deliberateNavigation));
 
         if (eightDirections)
 
@@ -221,6 +235,33 @@ internal sealed class Gamepad : IDisposable
 
         return (buttons & DpadUp) != 0 ? PadAction.Up : PadAction.Down;
 
+    }
+
+    internal bool IsNavigationEcho(PadAction action, bool fromPad, bool keyboardRepeat = false)
+    {
+        if (action is not (PadAction.Previous or PadAction.Next or PadAction.Up or PadAction.Down)) return false;
+        return !fromPad && keyboardRepeat && dpadHeld || directionEcho.Ignore(action, fromPad, Environment.TickCount64);
+    }
+
+    // Steam Input can send an arrow key and a controller direction for the same physical tap.
+    private sealed class DirectionEcho
+    {
+        private readonly List<(PadAction Action, bool FromPad, long Time)> unmatched = [];
+
+        internal bool Ignore(PadAction action, bool fromPad, long now)
+        {
+            unmatched.RemoveAll(input => now - input.Time >= 160);
+            var other = unmatched.FindIndex(input => input.Action == action && input.FromPad != fromPad);
+            if (other >= 0)
+            {
+                unmatched.RemoveAt(other);
+                return true;
+            }
+            unmatched.Add((action, fromPad, now));
+            return false;
+        }
+
+        internal void Clear() => unmatched.Clear();
     }
     internal static PadAction? ButtonAction(ushort pressed){
         pressed&=RecognizedButtons;

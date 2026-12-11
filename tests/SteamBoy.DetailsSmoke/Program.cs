@@ -16,12 +16,15 @@ class Check {
   var badgeCheck=args is ["--badge-release-check"] or ["--badge-restart-check"];
   var mediaSettingsOnly = args is ["--media-settings"];
   var workbenchOnly = args is ["--workbench-only"];
+  var xmbWorkbenchOnly = args is ["--xmb-workbench"];
   var coverMotionOnly = args is ["--cover-motion"];
+  var titleClearanceOnly = args is ["--title-clearance"];
   var appearanceOnly = args is ["--appearance-only"];
   var detailsBackOnly = args is ["--details-back"];
   var matchGalleryOnly = args is ["--match-gallery"];
+  var selectorInputOnly = args is ["--selector-input"];
   var restart=args is ["--badge-restart-check"];
-  var root=Path.GetFullPath(badgeCheck?".build/badge-release-fullscreen":coverMotionOnly?".build/details-cover-motion":".build/details-buttons-runtime");Directory.CreateDirectory(root);File.WriteAllText(Path.Combine(root,"theme.json"),"\"standard\"");File.WriteAllText(Path.Combine(root,"home-trailers.json"),"false");
+  var root=Path.GetFullPath(badgeCheck?".build/badge-release-fullscreen":coverMotionOnly?".build/details-cover-motion":titleClearanceOnly?".build/details-title-clearance":".build/details-buttons-runtime");Directory.CreateDirectory(root);File.WriteAllText(Path.Combine(root,"theme.json"),"\"standard\"");File.WriteAllText(Path.Combine(root,"home-trailers.json"),"false");
   if(badgeCheck)File.WriteAllText(Path.Combine(root,"automatic-cover-overlays.json"),"true");
   if(badgeCheck&&!restart)File.WriteAllText(Path.Combine(root,"n64-cover-badges.json"),"{}");
   if(!badgeCheck)File.WriteAllText(Path.Combine(root,"effect-strength.json"),"{\"DiscBaseline\":2}");
@@ -33,8 +36,35 @@ class Check {
   window.GetType().GetEvent("StartupReady",Flags)!.GetAddMethod(true)!.Invoke(window,new object[]{new EventHandler(async(_,_)=>{
    try{
     Invoke(window,"TakeForeground");window.Width=1920;window.Height=1080;
+    if(titleClearanceOnly){await CheckTitleClearance(window);return;}
     if(coverMotionOnly){await CheckCoverMotion(window,root);return;}
     if(badgeCheck){await CheckBadgeRelease(window,restart);return;}
+    if (selectorInputOnly)
+    {
+     Invoke(window, "ResetToHome");
+     window.GetType().GetField("recentIndex", Flags)!.SetValue(window, 0);
+     Invoke(window, "Render", false);
+     var input = window.GetType().GetMethod("ExecuteInput", Flags)!;
+     var next = Enum.Parse(input.GetParameters()[0].ParameterType, "Next");
+     input.Invoke(window, [next, true, false]);
+     Require((int)Field(window, "recentIndex") == 1, "One controller direction advances the Standard selector one cover");
+     input.Invoke(window, [next, false, false]);
+     Require((int)Field(window, "recentIndex") == 1, "The matching keyboard event does not move the Standard selector again");
+     input.Invoke(window, [next, true, false]);
+     Require((int)Field(window, "recentIndex") == 2, "A second physical tap advances the selector one more cover");
+     Invoke(window, "OpenGameDetails");
+     var details = (FrameworkElement)Field(window, "DetailsPanel");
+     var transition = window.GetType().GetProperty("CoverTransitionActive", Flags)!;
+     bool DetailsReady() => details.IsVisible && (bool)transition.GetValue(window)! == false;
+     for (var attempt = 0; attempt < 80 && !DetailsReady(); attempt++) await Task.Delay(30);
+     Require(DetailsReady(), "The details cover transition finishes before input is tested");
+     await Task.Delay(170);
+     input.Invoke(window, [next, true, false]);
+     Require(Field(window, "detailFocus").ToString() == "Controller", "One Right press from Play selects Controller in Details");
+     input.Invoke(window, [next, false, false]);
+     Require(Field(window, "detailFocus").ToString() == "Controller", "The matching keyboard event advances Details only once");
+     return;
+    }
     var library=(SteamLibrary)Field(window,"library");var game=library.Collections.First(c=>c.Name.Equals("Gamecube",StringComparison.OrdinalIgnoreCase)).Games.First(g=>g.IsShortcut);
     if (detailsBackOnly) { await CheckDetailsBack(window, game); return; }
     if (matchGalleryOnly) { CheckGalleryAfterMatch(window); return; }
@@ -46,7 +76,13 @@ class Check {
       await CheckMatchKeyboardAndCache(window,game,root);
       return;
     }
-    await CheckStandardAppearance(window,game,root,appearanceOnly);
+    if (xmbWorkbenchOnly)
+    {
+     Invoke(window, "ApplyTheme", 2);
+     window.GetType().GetField("toolGame", Flags)!.SetValue(window, game);
+     Invoke(window, "OpenGameDetails");
+    }
+    else await CheckStandardAppearance(window,game,root,appearanceOnly);
     if (appearanceOnly) return;
     var workbenchCheck = window.Dispatcher.InvokeAsync(async () =>
     {
@@ -69,6 +105,22 @@ class Check {
       Require(FirstRow().StartsWith("Choose front cover"),"Workbench opens on the Front tab");
       var previewHost = (Border)Field(workbench,"PreviewHost");
       var previewProgress = (ProgressBar)Field(workbench, "activityProgress");
+      var detailPrimary = ((Button)Field(window, "DetailPlayButton")).Background;
+      var detailSecondary = ((Button)Field(window, "DetailManageButton")).Background;
+      bool Matches(Brush first, Brush second) => (first, second) switch
+      {
+       (SolidColorBrush a, SolidColorBrush b) => a.Color == b.Color,
+       (LinearGradientBrush a, LinearGradientBrush b) => a.GradientStops.Select(stop => stop.Color)
+           .SequenceEqual(b.GradientStops.Select(stop => stop.Color)),
+       _ => false
+      };
+      var buttonRadius = xmbWorkbenchOnly ? 12 : 8;
+      var tabs = Descendants(workbench).OfType<Button>().Where(button =>
+          button.Content is string text && new[] { "Front", "Left spine", "Right side", "Top", "Disc and cartridge" }.Contains(text)).ToArray();
+      Require(tabs.Length == 5 && Matches(tabs[0].Background, detailPrimary) &&
+          tabs.Skip(1).All(tab => Matches(tab.Background, detailSecondary)) &&
+          tabs[0].Template.FindName("Surface", tabs[0]) is Border surface && surface.CornerRadius.TopLeft == buttonRadius,
+          "Workbench tabs use the active theme's details action colors and rounded surface");
       async Task WaitForPreview()
       {
        for (var attempt = 0; attempt < 150 && previewProgress.Visibility == Visibility.Visible; attempt++)
@@ -76,43 +128,58 @@ class Check {
        Require(previewProgress.Visibility == Visibility.Collapsed, "Workbench finishes preparing the preview");
       }
       await WaitForPreview();
-      var slider = Descendants(previewHost).OfType<Slider>().Single();
+      Slider AngleSlider() => rows.Items.OfType<ListBoxItem>().Select(item => item.Content)
+          .OfType<StackPanel>().SelectMany(panel => panel.Children.OfType<Slider>()).Single();
+      var slider = AngleSlider();
+      Require(!Descendants(previewHost).OfType<Slider>().Any(), "View angle is in the left controls");
       slider.Value = 35;
       Require(Descendants(previewHost).OfType<System.Windows.Shapes.Path>().Any(path=>path.Stroke?.Opacity==0),
           "The angled Workbench preview hides its selector outline");
-      foreach (var label in new[] {"Choose left spine artwork","Choose right side artwork","Choose top artwork","Choose image"})
+      foreach (var (face, startAngle) in new[] { ("Left spine", 65d), ("Right side", -65d), ("Top", 65d) })
       {
        InvokeEnum(workbench,"Navigate","Details");
-       Require(FirstRow().StartsWith(label),$"Right shoulder opens Workbench tab with {label}");
-       if (label == "Choose right side artwork")
-       {
-        await WaitForPreview();
-        Point[] RightFace()
-        {
-         previewHost.UpdateLayout();
-         var view = Descendants(previewHost).OfType<Viewport3D>().Single();
-         var main = (Model3DGroup)((ModelVisual3D)view.Children[1]).Content;
-         var faces = (Model3DGroup)main.Children[0];
-         return ((MeshGeometry3D)((GeometryModel3D)faces.Children[1]).Geometry).TextureCoordinates.ToArray();
-        }
-        var before = RightFace();
-        rows.SelectedIndex = 1;
-        InvokeEnum(workbench, "Navigate", "Next");
-        Require(previewProgress.Visibility == Visibility.Visible, "The Workbench shows progress while rebuilding a case");
-        await WaitForPreview();
-        var after = RightFace();
-        Require(slider.Value == -85 && before.Length > 0 && !before.SequenceEqual(after) && rows.SelectedIndex == 1,
-            "The right-side rotation control updates the visible right face immediately");
-       }
+       Require(FirstRow() == "Choose image", $"{face} offers the shared Choose image control");
+       var buttons = rows.Items.OfType<ListBoxItem>().Select(item => item.Content).OfType<StackPanel>()
+           .SelectMany(panel => panel.Children.OfType<System.Windows.Controls.Grid>())
+           .SelectMany(grid => grid.Children.OfType<Button>()).ToArray();
+       Require(buttons.Select(System.Windows.Automation.AutomationProperties.GetName).SequenceEqual(
+           ["Pan up", "Pan left", "Pan down", "Pan right", "Zoom out", "Zoom in", "Rotate clockwise"]),
+           $"{face} uses the disc arrows and zoom buttons plus Rotate clockwise");
+       var rotate = buttons[^1];
+       Require(rotate.Content is Image { Width: 56, Height: 56 } && rotate.BorderThickness == new Thickness(0) &&
+           (xmbWorkbenchOnly ? buttons.All(button => Matches(button.Background, detailSecondary) &&
+               button.Content is Image { Source: BitmapSource glyph } && glyph.Format == PixelFormats.Bgra32)
+               : Equals(rotate.Background, Brushes.Transparent)), $"{face} displays the supplied icons with the active button treatment");
+       await WaitForPreview();
+       var actions = rows.Items.OfType<ListBoxItem>().Select(item => item.Content).OfType<Button>().ToArray();
+       Require(Matches(actions.Single(button => Equals(button.Content, "Choose image")).Background, detailSecondary) &&
+           Matches(actions.Single(button => Equals(button.Content, "Save")).Background, detailPrimary),
+           $"{face} uses the details secondary and primary action colors");
+       if (face == "Right side")
+           Shot(workbench, xmbWorkbenchOnly ? ".build/xmb-workbench-buttons.png" : ".build/standard-workbench-buttons.png");
+       slider = AngleSlider();
+       Require(slider.Value == startAngle && Descendants(previewHost).OfType<Viewport3D>().Any(),
+           $"{face} opens in 3D with the edited face angled out at 65 degrees");
+       var angleRow = rows.Items.OfType<ListBoxItem>().Single(row => row.Content is StackPanel panel && panel.Children.Contains(slider));
+       for (var attempt = 0; attempt < 12 && rows.SelectedItem != angleRow; attempt++)
+           InvokeEnum(workbench, "Navigate", "Down");
+       Require(rows.SelectedItem == angleRow, $"D-pad Down reaches the {face} viewing angle");
+       InvokeEnum(workbench, "Navigate", "Previous");
+       Require(slider.Value == startAngle - 5, $"D-pad Left adjusts the {face} viewing angle from the left controls");
+       rotate.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+       await Task.Delay(100);
+       await WaitForPreview();
       }
+      InvokeEnum(workbench,"Navigate","Details");
+      Require(FirstRow() == "Choose image", "Right shoulder opens the disc and cartridge tab");
       InvokeEnum(workbench,"Navigate","AddTrailer");
-      Require(FirstRow().StartsWith("Choose top artwork"),"Left shoulder returns to the previous Workbench tab");
+      Require(FirstRow() == "Choose image" && AngleSlider().Value == 65, "Left shoulder returns to the top-side tab");
      }
      finally { workbench.Close(); }
     },DispatcherPriority.ApplicationIdle).Task.Unwrap();
     await (Task)Invoke(window,"OpenAssetWorkbench",window,game)!;
     await workbenchCheck;
-    if (workbenchOnly) return;
+    if (workbenchOnly || xmbWorkbenchOnly) return;
     var gameMedia = Field(window,"gameMedia");
     var launchBox = gameMedia.GetType().GetProperty("LaunchBox")!.GetValue(gameMedia)!;
     await ((Task)Field(launchBox,"catalog")).WaitAsync(TimeSpan.FromSeconds(90));
@@ -267,6 +334,59 @@ class Check {
   })});app.Run(window);
  }
  static object Field(object o,string name)=>o.GetType().GetField(name,Flags)!.GetValue(o)!;
+ static async Task CheckTitleClearance(LauncherWindow window)
+ {
+  var game=new Game("title-layout","Pokémon Alpha Sapphire",0,0,true);
+  var library=(SteamLibrary)Field(window,"library");
+  window.GetType().GetField("library",Flags)!.SetValue(window,library with
+  {
+   Games=[game], Recent=[game],
+   Collections=[new SteamCollection("clearance-3ds","3DS",[game]),new SteamCollection("clearance-other","Handheld Favorites",[game])]
+  });
+  Invoke(window,"ResetRecent",new object[]{null!});
+  Invoke(window,"ResetToHome");
+
+  var host=(FrameworkElement)Field(window,"HomeTitleHost");
+  var glass=(FrameworkElement)Field(window,"HomeTitleGlass");
+  var title=(TextBlock)Field(window,"GameTitle");
+  var heading=(FrameworkElement)Field(window,"CollectionHeading");
+  var scale=(ScaleTransform)Field(window,"HomeTitleScale");
+  double Top(FrameworkElement element) => element.TranslatePoint(new Point(),host).Y;
+  double Bottom(FrameworkElement element) => element.TranslatePoint(new Point(0,element.ActualHeight),host).Y;
+  void CheckCovers(string rowName,string description)
+  {
+   window.UpdateLayout();
+   Invoke(window,"PositionHomeTitle");
+   var row=(FrameworkElement)Field(window,rowName);
+   var cover=(Rect)row.GetType().GetMethod("SelectionBounds")!.Invoke(row,[0,host])!;
+   Require(!cover.IsEmpty && scale.ScaleY>0 && Bottom(glass)<=cover.Top-10,description);
+  }
+
+  await Task.Delay(450);
+  title.FontSize=180;
+  CheckCovers("Cases","A tall Recent title stays above the cases");
+  foreach(var (upper,direction) in new[]{(true,"Up"),(false,"Down")})
+  {
+   Invoke(window,"ResetToHome");
+   Action(window,direction);
+   Require((bool)Field(window,"upperCollections")==upper&&Field(window,"shelf").ToString()=="Collections",
+       $"Standard opens {(upper?"Collections":"Consoles")}");
+   Action(window,"Play");
+   var transitionClears = true;
+   for(var frame=0;frame<8;frame++)
+   {
+    await Task.Delay(45);
+    if(heading.IsVisible&&scale.ScaleY>0)
+     transitionClears &= Top(glass)>=Bottom(heading)+10;
+   }
+   Require(transitionClears,"The title clears the collection label during the transition");
+   for(var attempt=0;attempt<60&&(bool)Field(window,"collectionOpening");attempt++)await Task.Delay(50);
+   await Task.Delay(450);
+   Require(Field(window,"shelf").ToString()=="Members","Opening the collection shows its games");
+   CheckCovers("MembersRow","The title stays above the collection's game cases");
+   Require(heading.IsVisible&&Top(glass)>=Bottom(heading)+11,"The title stays below the collection label");
+  }
+ }
  static void CheckGalleryAfterMatch(LauncherWindow window)
  {
     Invoke(window, "ClearDetailsMedia");

@@ -464,8 +464,11 @@ public sealed partial class BladesMenu : Grid
     private TextBlock Text(string text,double size,Brush color)=>new(){Text=text,FontSize=size,Foreground=WhiteText?Brushes.White:Brushes.Black,FontFamily=new FontFamily("Segoe UI"),FontWeight=WhiteText?FontWeights.SemiBold:FontWeights.Medium,Effect=LetterHalo(WhiteText)};
     private static T At<T>(T view,double x,double y)where T:UIElement{Place(view,x,y);return view;}
     private static void Place(UIElement view,double x,double y){Canvas.SetLeft(view,x);Canvas.SetTop(view,y);}
-    private static void Move(Animatable target,DependencyProperty property,double value,bool animate){var current=(double)target.GetValue(property);target.BeginAnimation(property,null);target.SetValue(property,value);if(animate&&Math.Abs(current-value)>.1)target.BeginAnimation(property,new DoubleAnimation(current,value,TimeSpan.FromMilliseconds(480)){EasingFunction=new SineEase{EasingMode=EasingMode.EaseInOut}});}
-    private static void Move(UIElement target,DependencyProperty property,double value,bool animate){var current=(double)target.GetValue(property);target.BeginAnimation(property,null);target.SetValue(property,value);if(animate&&Math.Abs(current-value)>.1)target.BeginAnimation(property,new DoubleAnimation(current,value,TimeSpan.FromMilliseconds(480)){EasingFunction=new SineEase{EasingMode=EasingMode.EaseInOut}});}
+    private static void Move(Animatable target,DependencyProperty property,double value,bool animate){var current=(double)target.GetValue(property);target.BeginAnimation(property,null);target.SetValue(property,value);if(animate&&Math.Abs(current-value)>.1)target.BeginAnimation(property,Travel(current,value));}
+    private static void Move(UIElement target,DependencyProperty property,double value,bool animate){var current=(double)target.GetValue(property);target.BeginAnimation(property,null);target.SetValue(property,value);if(animate&&Math.Abs(current-value)>.1)target.BeginAnimation(property,Travel(current,value));}
+    private static DoubleAnimation Travel(double from, double to) =>
+        CarouselMotion.AtTargetFrameRate(new DoubleAnimation(from, to, TimeSpan.FromMilliseconds(480))
+        { EasingFunction = new SineEase { EasingMode = EasingMode.EaseInOut } });
 }
 
 

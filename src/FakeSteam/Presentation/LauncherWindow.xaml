@@ -19,6 +19,7 @@
             <ResourceDictionary.MergedDictionaries>
 
                 <ResourceDictionary Source="ControllerPrompts.xaml"/>
+                <ResourceDictionary Source="StandardControls.xaml"/>
 
             </ResourceDictionary.MergedDictionaries>
 
@@ -29,7 +30,7 @@
             <SolidColorBrush x:Key="SettingsHoverBrush" Color="#363636"/>
 
             <SolidColorBrush x:Key="SettingsAccentBrush" Color="White"/>
-            <Style TargetType="Button">
+            <Style x:Key="LauncherLegacyButton" TargetType="Button">
 
                 <Setter Property="Foreground" Value="White"/>
 
@@ -58,6 +59,15 @@
                 </Style.Triggers>
 
             </Style>
+            <Style x:Key="LauncherStandardButton" TargetType="Button" BasedOn="{StaticResource StandardButton}">
+                <Setter Property="Margin" Value="8,0,0,0"/>
+                <Setter Property="FontSize" Value="14"/>
+            </Style>
+            <Style x:Key="LauncherXmbButton" TargetType="Button" BasedOn="{StaticResource XmbButton}">
+                <Setter Property="Margin" Value="8,0,0,0"/>
+                <Setter Property="FontSize" Value="14"/>
+            </Style>
+            <Style TargetType="Button" BasedOn="{StaticResource LauncherStandardButton}"/>
 
         </ResourceDictionary>
 
@@ -87,10 +97,10 @@
 
         <Canvas x:Name="WallpaperLayer" ClipToBounds="True" IsHitTestVisible="False">
 
-            <Image x:Name="WallpaperPoster" Stretch="Uniform"/>
-            <Image x:Name="WallpaperScene" Stretch="Uniform"/>
+            <Image x:Name="WallpaperPoster" Stretch="Fill" UseLayoutRounding="False"/>
+            <Image x:Name="WallpaperScene" Stretch="Fill" UseLayoutRounding="False"/>
 
-            <MediaElement x:Name="WallpaperMovie" Stretch="Uniform" IsMuted="True" Volume="0" Visibility="Hidden"
+            <MediaElement x:Name="WallpaperMovie" Stretch="Fill" UseLayoutRounding="False" IsMuted="True" Volume="0" Visibility="Hidden"
 
                           LoadedBehavior="Manual" UnloadedBehavior="Close"
 
@@ -159,10 +169,10 @@
                         <StackPanel>
                             <TextBlock x:Name="GameTitle" FontSize="114.4" FontWeight="Light" TextWrapping="Wrap"
                                        TextTrimming="WordEllipsis" MaxHeight="270" AutomationProperties.LiveSetting="Polite"/>
-                            <TextBlock x:Name="Details" FontSize="17.25" Foreground="#D4D4D4" Margin="1,7,0,0" TextWrapping="Wrap"/>
-                            <TextBlock x:Name="Description" FontSize="18.4" Foreground="#DDD" Margin="1,11,0,0"
+                            <TextBlock x:Name="Details" FontSize="25.875" Foreground="#D4D4D4" Margin="1,7,0,0" TextWrapping="Wrap"/>
+                            <TextBlock x:Name="Description" FontSize="27.6" Foreground="#DDD" Margin="1,11,0,0"
                                        MaxWidth="1081" HorizontalAlignment="Left" TextWrapping="Wrap"
-                                       TextTrimming="WordEllipsis" MaxHeight="69" LineHeight="23"/>
+                                       TextTrimming="WordEllipsis" MaxHeight="103.5" LineHeight="34.5"/>
                         </StackPanel>
                     </Border>
 
@@ -175,7 +185,7 @@
                           HorizontalScrollBarVisibility="Disabled" Focusable="False" Background="Transparent" Margin="-38,0,-38,-80">
 
                 <StackPanel x:Name="HomeRows">
-                    <Grid x:Name="UpperCollectionsHost"/>
+                    <Grid x:Name="UpperCollectionsHost" ClipToBounds="True"/>
 
                     <StackPanel x:Name="RecentPage" ClipToBounds="False">
 
@@ -194,7 +204,7 @@
                     </StackPanel>
 
                     <Grid x:Name="LowerCollectionsHost">
-                    <Grid x:Name="CollectionsPage">
+                    <Grid x:Name="CollectionsPage" Visibility="Hidden">
 
                         <StackPanel VerticalAlignment="Top">
 
@@ -241,6 +251,7 @@
 
         <Grid x:Name="AdventureHost" Visibility="Collapsed" Background="#162635"/>
 
+        <Grid x:Name="ThemedDetailsHost">
         <Grid x:Name="DetailsPanel" Visibility="Collapsed" Background="#110D10" ClipToBounds="True" Focusable="True"
 
               TextElement.FontFamily="Segoe UI">
@@ -359,7 +370,7 @@
 
                         <Button x:Name="DetailPlayButton" Click="DetailPlayClicked" AutomationProperties.Name="Play"
 
-                                Background="#249FE2" Foreground="White" Margin="0" BorderThickness="0"
+                                Background="{StaticResource StandardPrimaryFill}" Foreground="White" Margin="0" BorderThickness="0"
 
                                 HorizontalAlignment="Stretch" VerticalAlignment="Stretch">
 
@@ -382,7 +393,7 @@
 
                                         <Trigger Property="IsMouseOver" Value="True">
 
-                                            <Setter TargetName="PlayTile" Property="Background" Value="#37B2EE"/>
+                                            <Setter TargetName="PlayTile" Property="Background" Value="{StaticResource StandardPrimaryHover}"/>
 
                                         </Trigger>
 
@@ -405,7 +416,7 @@
                       <Grid Grid.Column="2" Width="{Binding ActualHeight, ElementName=DetailActionCluster}">
                         <Border x:Name="DetailControllerOutline" BorderThickness="4" BorderBrush="Transparent" Margin="-7" IsHitTestVisible="False"/>
                         <Button x:Name="DetailControllerButton" Click="DetailControllerClicked" AutomationProperties.Name="Controller settings"
-                                ToolTip="Controller settings in Steam" Background="#263F55" Margin="0" BorderThickness="0">
+                                ToolTip="Controller settings in Steam" Background="{StaticResource StandardButtonFill}" Margin="0" BorderThickness="0">
                             <Button.Template>
                                 <ControlTemplate TargetType="Button">
                                     <Border x:Name="ControllerTile" Background="{TemplateBinding Background}">
@@ -426,7 +437,7 @@
 
                         <Border x:Name="DetailManageOutline" BorderThickness="4" BorderBrush="Transparent" Margin="-7" IsHitTestVisible="False"/>
 
-                        <Button x:Name="DetailManageButton" Click="DetailManageClicked" AutomationProperties.Name="Manage game" Background="#263F55" Margin="0" BorderThickness="0">
+                        <Button x:Name="DetailManageButton" Click="DetailManageClicked" AutomationProperties.Name="Manage game" Background="{StaticResource StandardButtonFill}" Margin="0" BorderThickness="0">
 
                             <Button.Template>
                                 <ControlTemplate TargetType="Button">
@@ -572,7 +583,7 @@
 
                                 Visibility="Collapsed" Tag="A"/>
 
-                        <Button Content="Back" Click="ExitClicked" Tag="B"/>
+                        <Button x:Name="DetailBackPrompt" Content="Back" Click="ExitClicked" Tag="B"/>
 
                         <Button x:Name="DetailShortcutPlayPrompt" Content="Play" Click="XClicked" Visibility="Collapsed" Tag="X"
 
@@ -686,9 +697,13 @@
 
         </Grid>
 
+        </Grid>
+
         <Canvas x:Name="HoverLayer" IsHitTestVisible="False" ClipToBounds="True"/>
 
       </Grid>
+
+        <local:DesktopLibraryView x:Name="DesktopLibrary" Visibility="Collapsed"/>
 
         <Border x:Name="SettingsShade" Background="#50000000" Visibility="{Binding Visibility, ElementName=SettingsPanel}"/>
 
@@ -720,7 +735,8 @@
     <ScrollViewer VerticalScrollBarVisibility="Auto" Focusable="False"><StackPanel x:Name="SettingsCategoryRail" Margin="0,0,5,0"/></ScrollViewer>
 </DockPanel>
 <ScrollViewer Grid.Column="1" x:Name="SettingsScroll" VerticalScrollBarVisibility="Auto" PanningMode="VerticalOnly" Focusable="False">
-<StackPanel VerticalAlignment="Top" Margin="0,0,12,0"><StackPanel Margin="0,0,0,18"><TextBlock Text="Appearance" FontSize="21" FontWeight="SemiBold" Margin="8,6,0,6"/><Border x:Name="ThemeSettingsRow" BorderThickness="1" Padding="12,8" Margin="0,4,0,0">
+<StackPanel VerticalAlignment="Top" Margin="0,0,12,0"><StackPanel Margin="0,0,0,18"><TextBlock Text="Appearance" FontSize="21" FontWeight="SemiBold" Margin="8,6,0,6"/>
+                        <Border x:Name="ThemeSettingsRow" BorderThickness="1" Padding="12,8" Margin="0,4,0,0">
 
                         <DockPanel>
 
@@ -986,12 +1002,30 @@
 
                             </Border>
 
-                            <Border x:Name="WallpaperAlignmentRow" BorderThickness="1" Padding="8,6">
+                            <Border x:Name="WallpaperModeRow" BorderThickness="1" Padding="8,6">
                                 <DockPanel>
-                                    <Button x:Name="WallpaperAlignmentButton" DockPanel.Dock="Right" MinWidth="100"
-                                            Click="WallpaperAlignmentClicked" AutomationProperties.Name="Change wallpaper alignment"/>
-                                    <TextBlock Text="Wallpaper alignment" FontSize="18" VerticalAlignment="Center"/>
+                                    <ComboBox x:Name="WallpaperModePicker" DockPanel.Dock="Right" Width="180" MinHeight="46" FontSize="20"
+                                              Foreground="White" Background="#171717" BorderBrush="#666" Padding="12,8"
+                                              AutomationProperties.Name="Wallpaper mode" SelectionChanged="WallpaperModeChanged"
+                                              DropDownOpened="WallpaperModeOpened" DropDownClosed="WallpaperModeClosed">
+                                        <ComboBoxItem Content="Anchored"/>
+                                        <ComboBoxItem Content="Expansive"/>
+                                    </ComboBox>
+                                    <TextBlock Text="Wallpaper mode" FontSize="18" VerticalAlignment="Center"/>
                                 </DockPanel>
+                            </Border>
+
+                            <Border x:Name="WallpaperAlignmentRow" BorderThickness="1" Padding="8,6">
+                                <StackPanel>
+                                    <DockPanel>
+                                        <Button x:Name="WallpaperAlignmentButton" DockPanel.Dock="Right" MinWidth="140"
+                                                Click="WallpaperAlignmentClicked" AutomationProperties.Name="Choose wallpaper anchor"/>
+                                        <TextBlock x:Name="WallpaperAlignmentLabel" Text="Wallpaper anchor" FontSize="18" VerticalAlignment="Center"/>
+                                    </DockPanel>
+                                    <UniformGrid x:Name="WallpaperAnchorGrid" Rows="3" Columns="3" Width="156" Height="156"
+                                                 Margin="0,8,0,0" HorizontalAlignment="Right" Visibility="Collapsed"
+                                                 AutomationProperties.Name="Wallpaper anchor points"/>
+                                </StackPanel>
                             </Border>
 
                             <UniformGrid Columns="2">
@@ -1133,8 +1167,14 @@
 <Border x:Name="HomeButtonListenerRow" BorderThickness="1" Padding="12,8" Margin="0,4,0,0">
     <CheckBox x:Name="HomeButtonListenerCheck" Content="Home-button listener" Click="HomeButtonListenerClicked"/>
 </Border>
+<Border x:Name="DesktopModeRow" BorderThickness="1" Padding="12,8" Margin="0,4,0,0">
+    <CheckBox x:Name="DesktopModeCheck" Content="Desktop mode" FontSize="18" Click="DesktopModeClicked"/>
+</Border>
 <Border x:Name="FullscreenRow" BorderThickness="1" Padding="12,8" Margin="0,4,0,0">
     <CheckBox x:Name="FullscreenCheck" Content="Fullscreen" IsChecked="True" Click="FullscreenClicked"/>
+</Border>
+<Border x:Name="DiscordPresenceRow" BorderThickness="1" Padding="12,8" Margin="0,4,0,0">
+    <Button x:Name="DiscordPresenceButton" Content="Discord Rich Presence" Click="DiscordPresenceClicked"/>
 </Border>
 <Border x:Name="UpdateRecoveryRow" BorderThickness="1" Padding="12,8" Margin="0,4,0,0"><Button x:Name="UpdateRecoveryButton" Content="Open" Click="UpdateRecoveryClicked" HorizontalAlignment="Center"/></Border></StackPanel>
 </StackPanel></ScrollViewer>
@@ -1502,8 +1542,9 @@
                                 <Setter Property="Template">
                                     <Setter.Value>
                                         <ControlTemplate TargetType="ListBoxItem">
-                                            <Border x:Name="Tile" BorderThickness="2" BorderBrush="{DynamicResource DialogLine}" CornerRadius="6"
-                                                    Background="{DynamicResource DialogTile}" Padding="{TemplateBinding Padding}">
+                                            <Border x:Name="Tile" BorderThickness="2" BorderBrush="{DynamicResource ManagementTileLine}"
+                                                    CornerRadius="{DynamicResource ManagementTileRadius}"
+                                                    Background="{DynamicResource ManagementTileFill}" Padding="{TemplateBinding Padding}">
                                                 <ContentPresenter HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"/>
                                             </Border>
                                             <ControlTemplate.Triggers>
@@ -1513,7 +1554,6 @@
                                                 <Trigger Property="IsSelected" Value="True">
                                                     <Setter TargetName="Tile" Property="BorderBrush" Value="White"/>
                                                     <Setter TargetName="Tile" Property="Background" Value="{DynamicResource ManagementSelection}"/>
-                                                    <Setter Property="Foreground" Value="{DynamicResource ManagementSelectedInk}"/>
                                                 </Trigger>
                                             </ControlTemplate.Triggers>
                                         </ControlTemplate>
@@ -1624,6 +1664,25 @@
                 <TextBlock x:Name="LaunchMessage" TextAlignment="Center" TextWrapping="Wrap" FontSize="24" FontWeight="Light" AutomationProperties.LiveSetting="Polite"/>
                 <TextBlock x:Name="LaunchCancelHint" Text="B / Esc: return to SteamBoy while the game keeps starting" Foreground="#BFCAD3" TextAlignment="Center" Margin="0,12,0,0" TextWrapping="Wrap"/>
             </StackPanel>
+        </Grid>
+
+        <Grid x:Name="ReleaseNotesPanel" Visibility="Collapsed" Background="#B00D121A"
+              KeyboardNavigation.TabNavigation="Cycle" KeyboardNavigation.DirectionalNavigation="Contained">
+            <Border Background="#242E3C" BorderBrush="#52647B" BorderThickness="1" CornerRadius="10"
+                    Padding="24" Margin="24" MaxWidth="680" MaxHeight="580"
+                    HorizontalAlignment="Stretch" VerticalAlignment="Center">
+                <DockPanel LastChildFill="True">
+                    <TextBlock x:Name="ReleaseNotesTitle" DockPanel.Dock="Top" FontSize="26" FontWeight="SemiBold"
+                               AutomationProperties.HeadingLevel="Level1" Margin="0,0,0,14"/>
+                    <Button x:Name="DismissReleaseNotesButton" DockPanel.Dock="Bottom" HorizontalAlignment="Right"
+                            Margin="0,16,0,0" Padding="22,8" Content="Dismiss"
+                            Click="DismissReleaseNotesClicked"/>
+                    <ScrollViewer x:Name="ReleaseNotesScroll" VerticalScrollBarVisibility="Auto"
+                                  HorizontalScrollBarVisibility="Disabled" Focusable="False">
+                        <StackPanel x:Name="ReleaseNotesContent" Margin="0,0,12,0"/>
+                    </ScrollViewer>
+                </DockPanel>
+            </Border>
         </Grid>
 
         <Border x:Name="ArtworkActivityPanel" VerticalAlignment="Top" HorizontalAlignment="Right"

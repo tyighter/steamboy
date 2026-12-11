@@ -94,6 +94,10 @@ internal sealed class ControllerSheet:Window
 
     private readonly Brush ink,line;
     internal DialogPalette Palette { get; }
+    internal int ThemeIndex { get; }
+    internal bool ThemedButtons => ThemeIndex is 0 or 2;
+    internal Brush ActionFill => ThemeIndex switch { 0 => StandardControls.Secondary, 2 => StandardControls.XmbSecondary, _ => Palette.Tile };
+    internal Brush PrimaryActionFill => ThemeIndex switch { 0 => StandardControls.Primary, 2 => StandardControls.XmbPrimary, _ => Palette.Selection };
 
     internal ControllerSheet(Window owner, string title, int theme, bool search = false)
         : this(owner, title, theme, search, false) { }
@@ -101,14 +105,18 @@ internal sealed class ControllerSheet:Window
     internal ControllerSheet(Window owner, string title, int theme, bool search, bool argumentKeyboard)
     {
         this.argumentKeyboard = argumentKeyboard;
+        ThemeIndex = theme;
 
         Resources.MergedDictionaries.Add(new ResourceDictionary{Source=new Uri("/SteamBoy;component/Presentation/ControllerPrompts.xaml",UriKind.Relative)});
+        StandardControls.ApplyPalette(Resources, theme);
+        if (ThemedButtons) Resources[typeof(Button)] = theme == 2 ? StandardControls.XmbButton : StandardControls.Button;
 
         Owner=owner;Title=title;WindowStyle=WindowStyle.None;ResizeMode=ResizeMode.NoResize;WindowStartupLocation=WindowStartupLocation.CenterOwner;Topmost=true;Width=Math.Max(400,Math.Min(1040,owner.ActualWidth-48));Height=Math.Max(280,Math.Min(820,owner.ActualHeight-48));ShowInTaskbar=false;
 
         FontFamily=new FontFamily(theme==1?"Consolas":"Segoe UI");if(theme==1){TextOptions.SetTextRenderingMode(this,TextRenderingMode.Aliased);TextOptions.SetTextFormattingMode(this,TextFormattingMode.Display);}
 
         Palette = DialogPalette.For(theme);
+        Palette.Apply(Resources);
         ink = Palette.Ink;
         line = Palette.Line;
         Background = Palette.Surface;
@@ -127,7 +135,8 @@ internal sealed class ControllerSheet:Window
         Grid.SetRow(statusPanel, 5);
         grid.Children.Add(statusPanel);
 
-        var style=new Style(typeof(ListBoxItem));style.Setters.Add(new Setter(Control.PaddingProperty,new Thickness(12,9,12,9)));style.Setters.Add(new Setter(Control.BorderThicknessProperty,new Thickness(2)));style.Setters.Add(new Setter(Control.BorderBrushProperty,Brushes.Transparent));style.Setters.Add(new Setter(Control.ForegroundProperty,ink));var selected=new Trigger{Property=ListBoxItem.IsSelectedProperty,Value=true};selected.Setters.Add(new Setter(Control.BorderBrushProperty,line));selected.Setters.Add(new Setter(Control.BackgroundProperty,Palette.Selection));style.Triggers.Add(selected);var surface=new FrameworkElementFactory(typeof(Border));surface.SetValue(Border.BackgroundProperty,new TemplateBindingExtension(Control.BackgroundProperty));surface.SetValue(Border.BorderBrushProperty,new TemplateBindingExtension(Control.BorderBrushProperty));surface.SetValue(Border.BorderThicknessProperty,new TemplateBindingExtension(Control.BorderThicknessProperty));surface.SetValue(Border.PaddingProperty,new TemplateBindingExtension(Control.PaddingProperty));surface.SetValue(Border.CornerRadiusProperty,new CornerRadius(theme==1?2:6));var content=new FrameworkElementFactory(typeof(ContentPresenter));content.SetValue(FrameworkElement.HorizontalAlignmentProperty,HorizontalAlignment.Stretch);surface.AppendChild(content);style.Setters.Add(new Setter(Control.TemplateProperty,new ControlTemplate(typeof(ListBoxItem)){VisualTree=surface}));Rows.ItemContainerStyle=style;
+        var rowRadius = theme switch { 0 => StandardControls.Radius, 2 => StandardControls.XmbRadius, 1 => new CornerRadius(2), _ => new CornerRadius(6) };
+        var style=new Style(typeof(ListBoxItem));style.Setters.Add(new Setter(Control.PaddingProperty,new Thickness(12,9,12,9)));style.Setters.Add(new Setter(Control.BorderThicknessProperty,new Thickness(2)));style.Setters.Add(new Setter(Control.BorderBrushProperty,Brushes.Transparent));style.Setters.Add(new Setter(Control.ForegroundProperty,ink));var selected=new Trigger{Property=ListBoxItem.IsSelectedProperty,Value=true};selected.Setters.Add(new Setter(Control.BorderBrushProperty,ThemedButtons?Brushes.White:line));selected.Setters.Add(new Setter(Control.BackgroundProperty,PrimaryActionFill));style.Triggers.Add(selected);var surface=new FrameworkElementFactory(typeof(Border));surface.SetValue(Border.BackgroundProperty,new TemplateBindingExtension(Control.BackgroundProperty));surface.SetValue(Border.BorderBrushProperty,new TemplateBindingExtension(Control.BorderBrushProperty));surface.SetValue(Border.BorderThicknessProperty,new TemplateBindingExtension(Control.BorderThicknessProperty));surface.SetValue(Border.PaddingProperty,new TemplateBindingExtension(Control.PaddingProperty));surface.SetValue(Border.CornerRadiusProperty,rowRadius);var content=new FrameworkElementFactory(typeof(ContentPresenter));content.SetValue(FrameworkElement.HorizontalAlignmentProperty,HorizontalAlignment.Stretch);surface.AppendChild(content);style.Setters.Add(new Setter(Control.TemplateProperty,new ControlTemplate(typeof(ListBoxItem)){VisualTree=surface}));Rows.ItemContainerStyle=style;
 
         var itemText=new FrameworkElementFactory(typeof(TextBlock));itemText.SetBinding(TextBlock.TextProperty,new System.Windows.Data.Binding());itemText.SetValue(TextBlock.TextWrappingProperty,TextWrapping.Wrap);Rows.ItemTemplate=new DataTemplate{VisualTree=itemText};
 
@@ -151,7 +160,8 @@ internal sealed class ControllerSheet:Window
             }
             var index = keyButtons.Count;
             var button = new Button { Content = key, FontSize = 18, Height = 36, Margin = new Thickness(2),
-                Foreground = ink, Background = Brushes.Transparent, BorderBrush = line, Focusable = false };
+                Foreground = ink, Background = ThemedButtons ? ActionFill : Brushes.Transparent, BorderBrush = line, Focusable = false };
+            if (ThemedButtons) button.Padding = new Thickness(4);
             button.Click += (_, _) => { FocusKey(index); PressKey(); };
             keyButtons.Add(button);
             keys.Children.Add(button);
@@ -171,7 +181,8 @@ internal sealed class ControllerSheet:Window
                 e.Key is not (Key.Enter or Key.Escape or Key.Tab or Key.F2 or Key.F3 or Key.F4 or Key.F5 or Key.PageUp or Key.PageDown)) return;
 
             if(e.IsRepeat&&(e.Key is (Key.Enter or Key.Escape)||theme==1&&e.Key==Key.Space)){e.Handled=true;return;}
-            PadAction? action=e.Key switch{Key.Up=>PadAction.Up,Key.Down=>PadAction.Down,Key.Left=>PadAction.Previous,Key.Right=>PadAction.Next,Key.Space when theme==1=>PadAction.Play,Key.Enter=>PadAction.Play,Key.Escape=>PadAction.Exit,Key.PageUp=>PadAction.AddTrailer,Key.PageDown=>PadAction.Details,Key.F3=>PadAction.X,Key.Tab=>PadAction.Steam,Key.F2=>PadAction.Settings,Key.F4=>PadAction.Refresh,Key.F5=>PadAction.Search,_=>null};if(action is {} a){e.Handled=true;Navigate(a);}
+            PadAction? action=e.Key switch{Key.Up=>PadAction.Up,Key.Down=>PadAction.Down,Key.Left=>PadAction.Previous,Key.Right=>PadAction.Next,Key.Space when theme==1=>PadAction.Play,Key.Enter=>PadAction.Play,Key.Escape=>PadAction.Exit,Key.PageUp=>PadAction.AddTrailer,Key.PageDown=>PadAction.Details,Key.F3=>PadAction.X,Key.Tab=>PadAction.Steam,Key.F2=>PadAction.Settings,Key.F4=>PadAction.Refresh,Key.F5=>PadAction.Search,_=>null};
+            if(action is {} a){e.Handled=true;if(!pad.IsNavigationEcho(a, fromPad: false, e.IsRepeat))Navigate(a);}
 
         };
 
@@ -180,13 +191,13 @@ internal sealed class ControllerSheet:Window
         timer.Tick += (_, _) =>
         {
             if (!IsActive) return;
-            if (!ForceCursor && Environment.TickCount64 - lastMouse > 3000) { Cursor = Cursors.None; ForceCursor = true; }
+            if (!ForceCursor && Environment.TickCount64 - lastMouse > 3000) PointerToolTips.HidePointer(this);
             var action = keyboard ? pad.PollKeyboard() : pad.Poll(deliberateNavigation: true);
             InputFrame?.Invoke();
-            if (!CaptureInput && AcceptControllerFrame() && action is { } input)
+            if (!CaptureInput && AcceptControllerFrame() && action is { } input && !pad.IsNavigationEcho(input, fromPad: true))
             {
                 PromptInput.Use(this, keyboard: false);
-                Cursor = Cursors.None;
+                PointerToolTips.HidePointer(this);
                 Navigate(input);
             }
         };
@@ -273,9 +284,9 @@ internal sealed class ControllerSheet:Window
 
     private void FocusKey(int index)
     {
-        if (index != keyIndex) keyButtons[keyIndex]!.Background = Brushes.Transparent;
+        if (index != keyIndex) keyButtons[keyIndex]!.Background = ThemedButtons ? ActionFill : Brushes.Transparent;
         keyIndex = index;
-        keyButtons[keyIndex]!.Background = Palette.Selection;
+        keyButtons[keyIndex]!.Background = PrimaryActionFill;
     }
 
     private void PressKey()

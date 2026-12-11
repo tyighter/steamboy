@@ -204,7 +204,11 @@ public partial class LauncherWindow
             log.Write($"Verified artwork saved to Steam ({game.Key}, {slot}).");
             return saved;
         }, token);
-        theme?.RememberSteamArtwork(game, slot, file);
+        if (theme is { } artwork)
+        {
+            artwork.RememberSteamArtwork(game, slot, file);
+            if (slot == SteamArtworkSlot.Wide) artwork.ClearStandaloneMediaImage(game);
+        }
     }
 
     private async Task<bool> WriteSteamArtwork(Game game, SteamArtworkSlot slot, string path, CancellationToken token,

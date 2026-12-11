@@ -77,16 +77,7 @@ public partial class WallpaperEnginePicker
             void DrawFrame()
             {
                 gif.SelectActiveFrame(FrameDimension.Time, frame);
-                var scale = Math.Min(1d, 640d / Math.Max(gif.Width, gif.Height));
-                using var bitmap = new System.Drawing.Bitmap(gif,
-                    Math.Max(1, (int)(gif.Width * scale)), Math.Max(1, (int)(gif.Height * scale)));
-                var handle = bitmap.GetHbitmap(System.Drawing.Color.Black);
-                try
-                {
-                    Preview.Source = Imaging.CreateBitmapSourceFromHBitmap(handle, IntPtr.Zero, Int32Rect.Empty,
-                        BitmapSizeOptions.FromEmptyOptions());
-                }
-                finally { DeleteObject(handle); }
+                Preview.Source = WallpaperGifFrame(gif, 640);
 
                 var delay = delays is not null && delays.Length >= (frame + 1) * 4 ? BitConverter.ToInt32(delays, frame * 4) : 10;
                 wallpaperGifTimer.Interval = TimeSpan.FromMilliseconds(delay <= 1 ? 100 : delay * 10d);
@@ -109,6 +100,55 @@ public partial class WallpaperEnginePicker
             log.Write($"Could not animate wallpaper preview: {ex.Message}");
             return false;
         }
+    }
+
+    private static BitmapSource? WallpaperThumbnail(string? path, int size)
+    {
+        if (!string.Equals(Path.GetExtension(path), ".gif", StringComparison.OrdinalIgnoreCase))
+            return ThemeAssets.Image(path, size);
+
+        try
+        {
+            using var gif = System.Drawing.Image.FromFile(path!);
+            var count = Math.Min(gif.GetFrameCount(FrameDimension.Time), 24);
+            for (var frame = 0; frame < count; frame++)
+            {
+                gif.SelectActiveFrame(FrameDimension.Time, frame);
+                if (count == 1 || HasVisibleGifContent(gif)) return WallpaperGifFrame(gif, size);
+            }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or ExternalException) { }
+        return ThemeAssets.Image(path, size);
+    }
+
+    private static bool HasVisibleGifContent(System.Drawing.Image gif)
+    {
+        using var sample = new System.Drawing.Bitmap(gif, 12, 12);
+        var visiblePixels = 0;
+        for (var y = 0; y < sample.Height; y++)
+        for (var x = 0; x < sample.Width; x++)
+        {
+            var pixel = sample.GetPixel(x, y);
+            if (pixel.A > 16 && Math.Max(pixel.R, Math.Max(pixel.G, pixel.B)) > 18 && ++visiblePixels >= 4)
+                return true;
+        }
+        return false;
+    }
+
+    private static BitmapSource WallpaperGifFrame(System.Drawing.Image gif, int size)
+    {
+        var scale = Math.Min(1d, (double)size / Math.Max(gif.Width, gif.Height));
+        using var bitmap = new System.Drawing.Bitmap(gif,
+            Math.Max(1, (int)(gif.Width * scale)), Math.Max(1, (int)(gif.Height * scale)));
+        var handle = bitmap.GetHbitmap(System.Drawing.Color.Black);
+        try
+        {
+            var frame = Imaging.CreateBitmapSourceFromHBitmap(handle, IntPtr.Zero, Int32Rect.Empty,
+                BitmapSizeOptions.FromEmptyOptions());
+            frame.Freeze();
+            return frame;
+        }
+        finally { DeleteObject(handle); }
     }
 
     private EventHandler? wallpaperGifTick;

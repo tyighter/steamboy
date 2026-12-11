@@ -100,14 +100,19 @@ internal static class Desktop
     internal static void PlaceBackgroundWindow(IntPtr window, System.Drawing.Rectangle bounds)
     {
         const int extendedStyle = -20, toolWindow = 0x80, appWindow = 0x40000, noActivate = 0x08000000;
-        const uint frameChanged = 0x0020, asyncWindowPos = 0x4000;
         var style = GetWindowLong(window, extendedStyle);
         var backgroundStyle = (style | toolWindow | noActivate) & ~appWindow;
         if (style != backgroundStyle) SetWindowLong(window, extendedStyle, backgroundStyle);
 
+        MoveBackgroundWindow(window, bounds, style != backgroundStyle);
+    }
+
+    internal static void MoveBackgroundWindow(IntPtr window, System.Drawing.Rectangle bounds, bool refreshFrame = false)
+    {
+        const uint frameChanged = 0x0020, asyncWindowPos = 0x4000;
         // Keep the render surface on the display and below the launcher without taking focus.
         SetWindowPos(window, new IntPtr(1), bounds.X, bounds.Y, bounds.Width, bounds.Height,
-            SwpNoActivate | asyncWindowPos | (style != backgroundStyle ? frameChanged : 0));
+            SwpNoActivate | asyncWindowPos | (refreshFrame ? frameChanged : 0));
     }
 
     public static bool SteamBigPictureOpen() => FindBigPicture() != IntPtr.Zero;

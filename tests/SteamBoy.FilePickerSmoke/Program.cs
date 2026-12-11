@@ -58,8 +58,38 @@ class Check {
   var folders=NewPicker(settings,log,"VideoFolder");folders.Loaded+=async(_,_)=>{try{await Wait(()=>!(bool)Field(folders,"loading"));Require(((ListBox)Field(folders,"Entries")).Items.Count==1,"Folder picker lists folders only");Action(folders,"Play");}catch(Exception e){Console.Error.WriteLine(e);Environment.ExitCode=1;folders.Close();}};Require(folders.ShowDialog()==true&&((ImageFilePicker)folders).ResultPath==posters,"Folder mode accepts current directory with A");
   CheckShortcutFolders(settings,log,root,posters);
   CheckMatchArtwork(root,log);
+  CheckPointerToolTips();
   CheckPosterCrop();
   CheckPlayback(settings,log,posters);app.Shutdown();Console.WriteLine("PASS file picker and wallpaper playback checks");
+ }
+ static void CheckPointerToolTips()
+ {
+  var button=new Button{Content="Tooltip owner"};
+  var window=new Window{Content=button,Width=180,Height=90,ShowInTaskbar=false,ShowActivated=false};
+  var hide=Assembly.GetType("FakeSteam.Presentation.PointerToolTips")!.GetMethod("HidePointer",BindingFlags.Static|BindingFlags.NonPublic)!;
+  hide.Invoke(null,[window]);
+  window.ForceCursor=false;window.Cursor=null;
+  window.Show();
+  try
+  {
+   var tooltip=new ToolTip{Content="Hover help",PlacementTarget=button};
+   tooltip.IsOpen=true;
+   PumpDispatcher(100);
+   Require(tooltip.IsOpen,"A tooltip opens while the pointer is visible");
+   hide.Invoke(null,[window]);
+   Require(!tooltip.IsOpen,"Hiding the pointer immediately closes the current tooltip");
+   var opening=typeof(ToolTipEventArgs).GetConstructor(Hidden,null,[typeof(bool)],null)!;
+   bool WasSuppressed()
+   {
+    var args=(ToolTipEventArgs)opening.Invoke([true]);
+    button.RaiseEvent(args);
+    return args.Handled;
+   }
+   Require(WasSuppressed(),"Pending tooltip openings are suppressed while the pointer is hidden");
+   window.ForceCursor=false;window.Cursor=null;
+   Require(!WasSuppressed(),"Tooltip openings resume when the pointer is visible");
+  }
+  finally{window.Close();}
  }
  static void CheckPosterCrop()
  {
@@ -532,18 +562,35 @@ class Check {
   Invoke(window, "SaveEffectStrength");
   using (var effect = System.Text.Json.JsonDocument.Parse(File.ReadAllText(Path.Combine(settings.BaseDirectory, "effect-strength.json"))))
    Require(effect.RootElement.GetProperty("CartridgeTilt").GetDouble() == 45, "The selected cartridge tilt is saved");
-  Require(((Slider)Field(window,"DiscStrengthSlider")).Value==0&&((Slider)Field(window,"CartridgeStrengthSlider")).Value==50,"Old +100 disc preference migrates to zero without changing cartridge strength");
-  Require(File.ReadAllText(Path.Combine(settings.BaseDirectory,"effect-strength.json")).Contains("DiscBaseline"),"Disc baseline migration is saved once");var playbackType=typeof(LauncherWindow).GetNestedType("WallpaperPlayback",BindingFlags.NonPublic)!;
-  var anchorType=typeof(LauncherWindow).GetNestedType("PosterAnchor",BindingFlags.NonPublic)!;
-  var preferences=Activator.CreateInstance(playbackType,new object?[]{true,true,folder,Enum.Parse(anchorType,"Center")})!;
-  window.GetType().GetField("wallpaperPlayback",Hidden)!.SetValue(window,preferences);
+  Require(((Slider)Field(window,"DiscStrengthSlider")).Value==0&&((Slider)Field(window,"CartridgeStrengthSlider")).Value==-25,"Old disc and cartridge preferences move to the new scales");
+  using (var effect = System.Text.Json.JsonDocument.Parse(File.ReadAllText(Path.Combine(settings.BaseDirectory, "effect-strength.json"))))
+   Require(effect.RootElement.GetProperty("DiscBaseline").GetInt32() == 2 && effect.RootElement.GetProperty("CartridgeBaseline").GetInt32() == 2,"Both migrated baselines are saved");
+  var playbackPath=Path.Combine(settings.BaseDirectory,"wallpaper-playback.json");
+  File.WriteAllText(playbackPath,System.Text.Json.JsonSerializer.Serialize(new{RandomStart=true,Audio=true,VideoFolder=folder,Alignment=2}));
+  var preferences=Invoke(window,"LoadWallpaperPlayback")!;
+  var playbackType=preferences.GetType();
+  Require(playbackType.GetProperty("Alignment")!.GetValue(preferences)?.ToString()=="Center" &&
+      playbackType.GetProperty("Mode")!.GetValue(preferences)?.ToString()=="Anchored","Legacy wallpaper settings keep their center anchor");
+  void Set(string field,object value) => window.GetType().GetField(field,Hidden)!.SetValue(window,value);
+  void SetEnum(string field,string value) => Set(field,Enum.Parse(window.GetType().GetField(field,Hidden)!.FieldType,value));
+  Set("wallpaperPlayback",preferences);
   Invoke(window,"SaveWallpaperPlayback");Require(File.ReadAllText(Path.Combine(settings.BaseDirectory,"wallpaper-playback.json")).Contains("RandomStart"),"Playback preferences saved");
   var chosen=(string)Invoke(window,"FolderWallpaper")!;Require(chosen.EndsWith("sample.mp4")&&(string)Invoke(window,"FolderWallpaper")! ==chosen,"One MP4 is selected and kept through library refreshes");
   var seek=typeof(LauncherWindow).GetMethod("RandomWallpaperPosition",Hidden|BindingFlags.Static)!;var starts=Enumerable.Range(0,30).Select(_=>(TimeSpan)seek.Invoke(null,new object[]{TimeSpan.FromSeconds(60)})!).ToArray();Require(starts.All(t=>t.TotalSeconds>=0&&t.TotalSeconds<60)&&starts.Distinct().Count()>1,"Random starts stay within actual video duration");
   var disc=(Slider)Field(window,"DiscStrengthSlider");var cart=(Slider)Field(window,"CartridgeStrengthSlider");
-  disc.Value=0;cart.Value=0;Require((double)Invoke(window,"EffectStrength",true)! ==2&&(double)Invoke(window,"EffectStrength",false)! ==1,"Disc zero uses old +100 percent strength; cartridge baseline unchanged");
+  disc.Value=0;cart.Value=0;Require((double)Invoke(window,"EffectStrength",true)! ==2&&(double)Invoke(window,"EffectStrength",false)! ==2,"Disc and cartridge zero both use their old +100 percent strength");
+  cart.Value=-100;Require((double)Invoke(window,"EffectStrength",false)! ==0,"Cartridge minimum disables distortion");
+  cart.Value=100;Require((double)Invoke(window,"EffectStrength",false)! ==4,"Cartridge maximum doubles the new baseline");cart.Value=0;
   disc.Value=-100;Require((double)Invoke(window,"EffectStrength",true)! ==0,"Disc minimum disables distortion");disc.Value=100;Require((double)Invoke(window,"EffectStrength",true)! ==4,"Disc maximum doubles the new baseline");disc.Value=0;
   var movie=(MediaElement)Field(window,"WallpaperMovie");movie.Source=new Uri(chosen);Invoke(window,"ApplyWallpaperAudio");Require(!movie.IsMuted&&movie.Volume==1,"Supplied MP4 audio can be enabled");
+  Invoke(window,"FadeWallpaperForGame");
+  PumpDispatcher(250);
+  Require(movie.Volume>0&&movie.Volume<1&&!movie.IsMuted,"Wallpaper audio fades through intermediate volumes");
+  for(var attempt=0;attempt<15&&(!movie.IsMuted||movie.Volume!=0);attempt++)
+   PumpDispatcher(75);
+  Require(movie.IsMuted&&movie.Volume==0,"Wallpaper audio reaches silence at game handoff");
+  Invoke(window,"ResumeWallpaperAfterGame");
+  Require(!movie.IsMuted&&movie.Volume==1,"Wallpaper audio is restored after the game");
   movie.Source=new Uri(Path.Combine(settings.BaseDirectory,"imported-wallpapers","recording.mp4"));Invoke(window,"ApplyWallpaperAudio");Require(movie.IsMuted,"Wallpaper Engine recordings remain silent");
   Invoke(window,"UpdateWallpaperPlaybackControls");Require(((CheckBox)Field(window,"WallpaperRandomStartCheck")).IsChecked==true&&((CheckBox)Field(window,"WallpaperAudioCheck")).IsChecked==true,"Settings expose real checkbox states");
   window.GetType().GetField("ExitResident",Hidden)!.SetValue(window,true);var imagePath=Path.Combine(folder,"Poster.png");
@@ -556,18 +603,145 @@ class Check {
   layer.Measure(new Size(800,450));layer.Arrange(new Rect(0,0,800,450));
   var poster=(Image)Field(window,"WallpaperPoster");
   var live=(Image)Field(window,"WallpaperScene");
-  live.Source=poster.Source;
-  Invoke(window,"FrameWallpaper");
-  var center=Canvas.GetTop(poster);
-  Invoke(window,"ChangeWallpaperAlignment",-1);
-  Require(Canvas.GetTop(poster)==0&&Canvas.GetTop(live)==0,"Top aligns both still and live wallpapers");
-  Invoke(window,"ChangeWallpaperAlignment",-1);
-  Require(Math.Abs(Canvas.GetTop(poster)-2*center)<0.001&&Canvas.GetTop(live)==Canvas.GetTop(poster)&&
-      Equals(((Button)Field(window,"WallpaperAlignmentButton")).Content,"Bottom"),"Bottom aligns both layers and updates the control");
+  var wallpaperPixels=new byte[160*90*4];
+  for(var i=0;i<wallpaperPixels.Length;i+=4)
+  {
+   wallpaperPixels[i/(160*4)<45 ? i+2 : i]=255;
+   wallpaperPixels[i+3]=255;
+  }
+  var wallpaperPattern=BitmapSource.Create(160,90,120,96,PixelFormats.Bgra32,null,wallpaperPixels,160*4);
+  poster.Source=live.Source=wallpaperPattern;
+  var grid=(System.Windows.Controls.Primitives.UniformGrid)Field(window,"WallpaperAnchorGrid");
+  Require(grid.Rows==3&&grid.Columns==3&&grid.Children.Count==9,"Anchor picker offers a square of nine points");
+  bool Available(string row) => (bool)Invoke(window,"SettingsAvailable",
+      Enum.Parse(window.GetType().GetField("settingsRow",Hidden)!.FieldType,row))!;
+  var navigateAnchor=window.GetType().GetMethod("NavigateWallpaperAnchorGrid",Hidden)!;
+  void AnchorAction(string action) => navigateAnchor.Invoke(window,[Enum.Parse(navigateAnchor.GetParameters()[0].ParameterType,action)]);
+  Require(Available("WallpaperMode")&&Available("WallpaperAlignment"),"Standard anchored mode shows the mode and anchor settings");
+  Invoke(window,"OpenWallpaperAnchorGrid");
+  Require(grid.Visibility==Visibility.Visible,"Opening the anchor picker reveals the grid");
+  AnchorAction("Up");
+  AnchorAction("Previous");
+  AnchorAction("Play");
+  Require(Canvas.GetLeft(poster)==0&&Canvas.GetTop(poster)==0&&Canvas.GetLeft(live)==0&&Canvas.GetTop(live)==0,
+      "Top left aligns both still and live wallpapers");
+  Require(grid.Visibility==Visibility.Collapsed,"Confirming an anchor closes the grid");
+  Invoke(window,"SetWallpaperAnchor",8);
+  bool Near(double actual,double expected) => Math.Abs(actual-expected)<.001;
+  Require(Near(Canvas.GetLeft(poster)+poster.Width,800)&&Near(Canvas.GetTop(poster)+poster.Height,450)&&
+      Canvas.GetLeft(live)==Canvas.GetLeft(poster)&&Canvas.GetTop(live)==Canvas.GetTop(poster)&&
+      Equals(((Button)Field(window,"WallpaperAlignmentButton")).Content,"Bottom right"),"Bottom right aligns both layers and updates the control");
   var restored=Invoke(window,"LoadWallpaperPlayback")!;
-  Require(Equals(playbackType.GetProperty("Alignment")!.GetValue(restored),Enum.Parse(anchorType,"Bottom")),
-      "Wallpaper alignment survives reload");
+  Require(playbackType.GetProperty("Alignment")!.GetValue(restored)?.ToString()=="BottomRight","Wallpaper anchor survives reload");
+
+  var mode=(ComboBox)Field(window,"WallpaperModePicker");
+  mode.SelectedIndex=1;
+  Require(Available("WallpaperMode")&&!Available("WallpaperAlignment"),"Standard expansive mode hides the anchor setting");
+  restored=Invoke(window,"LoadWallpaperPlayback")!;
+  Require(playbackType.GetProperty("Mode")!.GetValue(restored)?.ToString()=="Expansive","Standard wallpaper mode survives reload");
+  Set("recent",Enumerable.Range(0,3).Select(i=>new Game(i.ToString(),$"Game {i}",0,0,false)).ToArray());
+  void Frame() => Invoke(window,"FrameWallpaper",false);
+  Point Offset()
+  {
+   var still=(TranslateTransform)poster.RenderTransform;
+   var scene=(TranslateTransform)live.RenderTransform;
+   Require(Near(still.X,scene.X)&&Near(still.Y,scene.Y),"Still and live layers pan together");
+   return new Point(still.X,still.Y);
+  }
+  Frame();
+  var offset=Offset();
+  Require(Near(offset.X,0)&&Near(offset.Y,(450-poster.Height)/2),"Expansive starts at the middle of the left edge");
+  CheckRenderedWallpaperCenter(settings,log,wallpaperPattern);
+  if(SystemParameters.ClientAreaAnimation)
+  {
+   Set("recentIndex",2);
+   Invoke(window,"FrameWallpaper",true);
+   Invoke(window,"StepWallpaperPan",.08);
+   var moving=((TranslateTransform)poster.RenderTransform).X;
+   Require(moving<0&&moving>800-poster.Width,"Wallpaper travels through intermediate positions");
+   Set("recentIndex",0);
+   Invoke(window,"FrameWallpaper",true);
+   Require(Near(((TranslateTransform)poster.RenderTransform).X,moving),"Changing direction keeps the current position");
+   Invoke(window,"StepWallpaperPan",.01);
+   Require(((TranslateTransform)poster.RenderTransform).X<moving,"Changing direction preserves momentum");
+   Invoke(window,"StepWallpaperPan",2d);
+   Require(Near(((TranslateTransform)poster.RenderTransform).X,0),"A pan settles exactly at the edge");
+  }
+  Set("recentIndex",1);
+  Frame();
+  Require(Near(Offset().X,(800-poster.Width)/2),"Expansive pans proportionally across the row");
+  Set("recentIndex",2);
+  Frame();
+  Require(Near(Offset().X+poster.Width,800),"Expansive reaches the right edge at the last game");
+  SetEnum("shelf","Collections");
+  Set("upperCollections",true);
+  Frame();
+  Require(Near(Offset().Y,0),"Collections show the top edge");
+  Set("upperCollections",false);
+  Frame();
+  Require(Near(Offset().Y+poster.Height,450),"Consoles show the bottom edge");
+  if(SystemParameters.ClientAreaAnimation)
+  {
+   SetEnum("shelf","Recent");
+   Invoke(window,"FrameWallpaper",true);
+   Invoke(window,"StepWallpaperPan",.1);
+   var returning=((TranslateTransform)poster.RenderTransform).Y;
+   Require(returning>450-poster.Height&&returning<(450-poster.Height)/2,"Wallpaper eases up from Consoles");
+   Invoke(window,"StepWallpaperPan",2d);
+   Require(Near(Offset().Y,(450-poster.Height)/2),"Returning to Recent settles at the vertical center");
+  }
+  Set("xmbEnabled",true);
+  Frame();
+  Require(Near(Canvas.GetLeft(poster)+poster.Width,800)&&Near(Canvas.GetTop(poster)+poster.Height,450)&&
+      poster.RenderTransform.Value.IsIdentity,"XMB uses the saved anchor when Standard is expansive");
+  Require(!Available("WallpaperMode")&&Available("WallpaperAlignment"),"XMB shows the anchor setting");
+  Set("xmbEnabled",false);
+  Set("bladesEnabled",true);
+  Require(!Available("WallpaperMode")&&Available("WallpaperAlignment"),"Blades shows the anchor setting");
   window.Close();
+ }
+ static void CheckRenderedWallpaperCenter(Settings settings,LauncherLog log,BitmapSource pattern)
+ {
+  var launcher=new LauncherWindow(settings,log);
+  launcher.GetType().GetField("ExitResident",Hidden)!.SetValue(launcher,true);
+  var layer=(Canvas)Field(launcher,"WallpaperLayer");
+  ((Panel)layer.Parent).Children.Remove(layer);
+  layer.Width=800;
+  layer.Height=450;
+  var host=new Window{Content=layer,SizeToContent=SizeToContent.WidthAndHeight,WindowStyle=WindowStyle.None,
+      Left=-10000,Top=-10000,ShowInTaskbar=false,ShowActivated=false};
+  try
+  {
+   host.Show();
+   var poster=(Image)Field(launcher,"WallpaperPoster");
+   poster.Source=pattern;
+   Invoke(launcher,"UpdateWallpaperPlaybackControls");
+   Invoke(launcher,"FrameWallpaper",false);
+   host.UpdateLayout();
+   var centered=new RenderTargetBitmap(800,450,96,96,PixelFormats.Pbgra32);
+   centered.Render(layer);
+   byte Sample(int x,int y,int channel)
+   {
+    var pixel=new byte[4];
+    centered.CopyPixels(new Int32Rect(x,y,1,1),pixel,4,0);
+    return pixel[channel];
+   }
+   Require(Sample(2,221,2)>240&&Sample(2,229,0)>240&&Sample(798,221,2)>240,
+       "The rendered wallpaper midpoint crosses the viewport center and fills both sides");
+  }
+  finally
+  {
+   host.Close();
+   launcher.Close();
+  }
+ }
+ static void PumpDispatcher(int milliseconds)
+ {
+  var frame=new System.Windows.Threading.DispatcherFrame();
+  var timer=new System.Windows.Threading.DispatcherTimer{Interval=TimeSpan.FromMilliseconds(milliseconds)};
+  timer.Tick+=(_,_)=>{timer.Stop();frame.Continue=false;};
+  timer.Start();
+  System.Windows.Threading.Dispatcher.PushFrame(frame);
  }
  static object Field(object o,string name)=>o.GetType().GetField(name,Hidden)!.GetValue(o)!;
  static object? Invoke(object o,string method,params object?[] args)=>o.GetType().GetMethod(method,Hidden|BindingFlags.DeclaredOnly)!.Invoke(o,args);

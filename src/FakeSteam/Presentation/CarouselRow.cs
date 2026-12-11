@@ -59,7 +59,8 @@ internal sealed class CarouselRow : Canvas
     private double CoverAngle(int index) => angled ? Math.Sign(selected - index) * 28 : 0;
     internal Task StopFeaturedMotion()=>featured?.StopMotion?.Invoke()??Task.CompletedTask;
     public bool FillWidth {get;set;}
-    private long presentationUntil;
+    private long presentationUntil, entryUntil;
+    internal bool IsMovingVertically => folding || Environment.TickCount64 < Math.Max(presentationUntil, entryUntil);
     internal bool Progressive {get;set;}
     public double SpacingFactor { get; set; } = 1;
     private bool deferRendering;
@@ -131,6 +132,11 @@ internal sealed class CarouselRow : Canvas
 
     internal FrameworkElement? ArtworkElement(int index) => tiles.TryGetValue(index,out var tile)?tile.Visual.Element:null;
 
+    internal CarouselVisual? VisibleFeatured => tiles.TryGetValue(0, out var tile) &&
+        ReferenceEquals(tile.Visual, featured) ? featured : null;
+
+    internal void RestoreFeaturedPose() => ArrangeTiles(animate: false);
+
     internal void InvalidateCover(int index)
     {
         if ((index == 0 && featured is not null) || !tiles.Remove(index, out var tile)) return;
@@ -161,7 +167,10 @@ internal sealed class CarouselRow : Canvas
             var artHeight = Math.Min(height, width / CartridgeVisual.StageAspect);
             top = Math.Min(top, (height - artHeight) / 2 + ScaledTop(featured.FeaturedTop * artHeight, artHeight));
         }
-        return Math.Max(0, top);
+        var offset = 0d;
+        if (folding || Environment.TickCount64 < entryUntil)
+            foreach (var tile in tiles.Values) offset = Math.Min(offset, tile.Offset.Y);
+        return top + offset;
 
         static double ScaledTop(double y, double height)
         {
@@ -368,8 +377,8 @@ internal sealed class CarouselRow : Canvas
             await System.Windows.Threading.Dispatcher.Yield(System.Windows.Threading.DispatcherPriority.Background);
             if(reveal&&version==itemsVersion){
                 ArrangeTiles(true);var targetY=tile.Offset.Y;
-                tile.Root.Opacity=0;tile.Root.BeginAnimation(OpacityProperty,new DoubleAnimation(0,1,CarouselMotion.Duration){EasingFunction=CarouselMotion.Ease,FillBehavior=FillBehavior.HoldEnd});
-                if(entryY!=0)tile.Offset.BeginAnimation(TranslateTransform.YProperty,new DoubleAnimation(targetY+entryY,targetY,CarouselMotion.Duration){EasingFunction=CarouselMotion.Ease,FillBehavior=FillBehavior.HoldEnd});
+                tile.Root.Opacity=0;tile.Root.BeginAnimation(OpacityProperty,CarouselMotion.AtTargetFrameRate(new DoubleAnimation(0,1,CarouselMotion.Duration){EasingFunction=CarouselMotion.Ease,FillBehavior=FillBehavior.HoldEnd}));
+                if(entryY!=0)tile.Offset.BeginAnimation(TranslateTransform.YProperty,CarouselMotion.AtTargetFrameRate(new DoubleAnimation(targetY+entryY,targetY,CarouselMotion.Duration){EasingFunction=CarouselMotion.Ease,FillBehavior=FillBehavior.HoldEnd}));
             }
         }
     }
@@ -388,7 +397,7 @@ internal sealed class CarouselRow : Canvas
         // Setting the base to zero here exposes the destination for one frame,
         // then jumps back to the old position when the new clock begins.
         if(animate&&CarouselMotion.Enabled)
-            offset.BeginAnimation(TranslateTransform.YProperty,new DoubleAnimation(offset.Y,0,CarouselMotion.Duration){EasingFunction=CarouselMotion.Ease,FillBehavior=FillBehavior.HoldEnd});
+            offset.BeginAnimation(TranslateTransform.YProperty,CarouselMotion.AtTargetFrameRate(new DoubleAnimation(offset.Y,0,CarouselMotion.Duration){EasingFunction=CarouselMotion.Ease,FillBehavior=FillBehavior.HoldEnd}));
         else offset.Y=0;
     }
     internal async Task FoldAsync(double exitY){
@@ -400,10 +409,10 @@ internal sealed class CarouselRow : Canvas
             {
                 var fold = new DoubleAnimation(tile.Offset.X, 16, TimeSpan.FromMilliseconds(280))
                     { EasingFunction = new CubicEase { EasingMode = EasingMode.EaseInOut }, FillBehavior = FillBehavior.HoldEnd };
-                tile.Offset.BeginAnimation(TranslateTransform.XProperty, fold);
+                tile.Offset.BeginAnimation(TranslateTransform.XProperty, CarouselMotion.AtTargetFrameRate(fold));
             }
-            tile.Offset.BeginAnimation(TranslateTransform.YProperty,new DoubleAnimation(tile.Offset.Y,exitY,duration){BeginTime=TimeSpan.FromMilliseconds(80),EasingFunction=new CubicEase{EasingMode=EasingMode.EaseIn},FillBehavior=FillBehavior.HoldEnd});
-            tile.Root.BeginAnimation(OpacityProperty,new DoubleAnimation(tile.Root.Opacity,0,TimeSpan.FromMilliseconds(160)){BeginTime=TimeSpan.FromMilliseconds(260),FillBehavior=FillBehavior.HoldEnd});
+            tile.Offset.BeginAnimation(TranslateTransform.YProperty,CarouselMotion.AtTargetFrameRate(new DoubleAnimation(tile.Offset.Y,exitY,duration){BeginTime=TimeSpan.FromMilliseconds(80),EasingFunction=new CubicEase{EasingMode=EasingMode.EaseIn},FillBehavior=FillBehavior.HoldEnd}));
+            tile.Root.BeginAnimation(OpacityProperty,CarouselMotion.AtTargetFrameRate(new DoubleAnimation(tile.Root.Opacity,0,TimeSpan.FromMilliseconds(160)){BeginTime=TimeSpan.FromMilliseconds(260),FillBehavior=FillBehavior.HoldEnd}));
         }
         await Task.Delay(500);
     }
@@ -414,6 +423,7 @@ internal sealed class CarouselRow : Canvas
 
     private void Unfold(Tile tile, double x, int index,double startY=-90)
     {
+        entryUntil = Environment.TickCount64 + CarouselMotion.DurationMilliseconds;
         var offset = tile.Offset;
         offset.X = x;
         offset.Y = 0;
@@ -425,14 +435,14 @@ internal sealed class CarouselRow : Canvas
             horizontal.KeyFrames.Add(new DiscreteDoubleKeyFrame(16, TimeSpan.Zero));
             horizontal.KeyFrames.Add(new DiscreteDoubleKeyFrame(16, TimeSpan.FromMilliseconds(110 + delay)));
             horizontal.KeyFrames.Add(new EasingDoubleKeyFrame(x, TimeSpan.FromMilliseconds(CarouselMotion.DurationMilliseconds + delay), CarouselMotion.Ease));
-            offset.BeginAnimation(TranslateTransform.XProperty, horizontal);
+            offset.BeginAnimation(TranslateTransform.XProperty, CarouselMotion.AtTargetFrameRate(horizontal));
         }
         else offset.BeginAnimation(TranslateTransform.XProperty, null);
-        offset.BeginAnimation(TranslateTransform.YProperty, new DoubleAnimation(startY, 0, CarouselMotion.Duration) {
+        offset.BeginAnimation(TranslateTransform.YProperty, CarouselMotion.AtTargetFrameRate(new DoubleAnimation(startY, 0, CarouselMotion.Duration) {
             EasingFunction = CarouselMotion.Ease, FillBehavior = FillBehavior.Stop
-        });
-        tile.Root.BeginAnimation(OpacityProperty, new DoubleAnimation(0, 1, CarouselMotion.Duration) {
+        }));
+        tile.Root.BeginAnimation(OpacityProperty, CarouselMotion.AtTargetFrameRate(new DoubleAnimation(0, 1, CarouselMotion.Duration) {
             FillBehavior = FillBehavior.Stop
-        });
+        }));
     }
 }

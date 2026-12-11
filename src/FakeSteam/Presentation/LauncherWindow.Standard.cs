@@ -4,6 +4,7 @@ using FakeSteam.Steam;
 namespace FakeSteam.Presentation;
 public partial class LauncherWindow
 {
+    private const double StandardHomeLift = 20;
     private bool upperCollections;
     private bool standardBoxes = true;
     private bool standardSelector;
@@ -16,6 +17,7 @@ public partial class LauncherWindow
         performance.BeginInteraction();
         if (row == MembersRow && CarouselMotion.Enabled && !collectionOpening) DelayMemberCarouselFit();
         row.Select(index, true, animate: true);
+        if (ExpansiveWallpaper) FrameWallpaper();
         ShowMetadata(game, null);
         PositionHomeTitle();
         UpdateSelectionPreview();
