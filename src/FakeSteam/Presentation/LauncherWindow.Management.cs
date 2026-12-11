@@ -490,7 +490,9 @@ public partial class LauncherWindow
                 await SaveSteamArtwork(game, slot, artwork.Bytes, artwork.Format, closing.Token);
                 log.Write($"Steam artwork saved ({game.Key}, {slot}).");
                 activity.Report($"Updating the {slot.ToString().ToLowerInvariant()} preview.");
-                DetailStatus.Text = "Image saved in Steam.";
+                DetailStatus.Text = slot == SteamArtworkSlot.Icon && !game.IsShortcut
+                    ? "Icon saved to Steam’s grid folder. Steam may still display its default icon."
+                    : "Image saved in Steam.";
                 await RefreshSavedArtwork(game, slot);
                 CloseManagement();
                 return;

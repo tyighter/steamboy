@@ -1,4 +1,4 @@
-﻿using System.Text.Json;
+using System.Text.Json;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Data;
@@ -88,7 +88,7 @@ public partial class LauncherWindow
         if (!desktopMode || theme is not { } artwork) return;
 
         HomeLayout.Visibility = Visibility.Hidden;
-        FooterLayer.Visibility = settingsOpen ? Visibility.Visible : Visibility.Hidden;
+        FooterLayer.Visibility = Visibility.Hidden;
         DesktopLibrary.IsHitTestVisible = !settingsOpen;
         var groups = GroupedCollections();
         if (!ReferenceEquals(desktopLibrarySource, library) || !ReferenceEquals(desktopCollectionGroups, groups) ||
@@ -113,7 +113,7 @@ public partial class LauncherWindow
         if (desktopSelectionQueued || detailsOpen && detailGame == game || !detailsOpen && game is null) return;
 
         desktopSelectionQueued = true;
-        Dispatcher.BeginInvoke(DispatcherPriority.Background, () =>
+        Dispatcher.BeginInvoke(DispatcherPriority.Loaded, () =>
         {
             desktopSelectionQueued = false;
             if (!DesktopInput || closing.IsCancellationRequested || busy || !IsVisible || theme is null) return;
@@ -153,7 +153,8 @@ public partial class LauncherWindow
                 return true;
             case PadAction.Next:
             case PadAction.Play:
-                if (DesktopLibrary.ToggleSelectedSection(action == PadAction.Next ? true : null)) return true;
+                if (action == PadAction.Play ? DesktopLibrary.OpenSelectedSection() : DesktopLibrary.ToggleSelectedSection(true))
+                    return true;
                 if (detailsOpen) DetailsPanel.Focus();
                 return true;
             case PadAction.Details:
@@ -164,6 +165,8 @@ public partial class LauncherWindow
                 return false;
         }
     }
+
+    private void CloseDesktopSettingsClicked(object sender, RoutedEventArgs e) => Execute(PadAction.Settings);
 
     private bool HandleDesktopKeyboard(KeyEventArgs e)
     {
@@ -179,8 +182,11 @@ public partial class LauncherWindow
         {
             if (e.Key is Key.Enter or Key.Space)
             {
-                if (!e.IsRepeat && !DesktopLibrary.ToggleSelectedSection() && e.Key == Key.Enter && detailsOpen)
-                    DetailsPanel.Focus();
+                if (!e.IsRepeat)
+                {
+                    if (e.Key == Key.Space) DesktopLibrary.ToggleSelectedSection();
+                    else if (!DesktopLibrary.OpenSelectedSection() && detailsOpen) DetailsPanel.Focus();
+                }
                 e.Handled = true;
                 return true;
             }

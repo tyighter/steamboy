@@ -1,6 +1,6 @@
+﻿using System.ComponentModel;
 using System.Windows;
 using System.Windows.Controls;
-using System.Windows.Input;
 using System.Windows.Media.Imaging;
 using FakeSteam.Steam;
 
@@ -10,11 +10,28 @@ public partial class DesktopLibraryView : UserControl
 {
     private sealed record Section(string? Id, string Name, Game[] Games, ThemeAssets Artwork);
 
-    private sealed record LibraryRow(Section Section, Game? Game, bool Expanded = false, int Count = 0)
+    private sealed class LibraryRow(Section section, Game? game, bool expanded = false, int count = 0) : INotifyPropertyChanged
     {
+        public Section Section { get; } = section;
+        public Game? Game { get; } = game;
+        public bool Expanded { get; } = expanded;
+        public int Count { get; } = count;
+        public event PropertyChangedEventHandler? PropertyChanged;
+
+        public void RefreshArtwork(SteamArtworkSlot slot)
+        {
+            if (slot is SteamArtworkSlot.Icon or SteamArtworkSlot.Poster)
+                PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(Icon)));
+            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(Poster)));
+        }
+
         public string Name => Game?.Name ?? Section.Name;
         public bool IsHeader => Game is null;
         public string Chevron => Expanded ? "▾" : "▸";
+        public string ExpandLabel => $"{(Expanded ? "Collapse" : "Expand")} {Name}";
+        public BitmapSource? Poster => Game is not { } game ? null :
+            Section.Artwork.BoxImage(Section.Artwork.CoverArt(game), 256) ??
+            Section.Artwork.BoxImage(Section.Artwork.SteamArt(game, SteamArtworkSlot.Wide), 256) ?? Icon;
         public BitmapSource? Icon => Game is not { } game ? null :
             Section.Artwork.BoxImage(Section.Artwork.SteamArt(game, SteamArtworkSlot.Icon), 32) ??
             Section.Artwork.BoxImage(Section.Artwork.CoverArt(game), 32);
@@ -24,6 +41,9 @@ public partial class DesktopLibraryView : UserControl
     private readonly HashSet<string?> collapsedSearchResults = [];
     private Section[] sections = [];
     private Game? selectedGame;
+    private Section? activeCollection;
+    private Game[]? gridGames;
+    private int gridColumns;
     private string query = "";
     private bool updatingRows;
 
@@ -43,18 +63,9 @@ public partial class DesktopLibraryView : UserControl
         GameList.SelectionChanged += (_, _) =>
         {
             if (!updatingRows && GameList.SelectedItem is LibraryRow { Game: { } game })
-                SetGame(game);
+                SelectSidebarGame(game);
         };
-        GameList.PreviewMouseLeftButtonUp += (_, e) =>
-        {
-            if (e.OriginalSource is DependencyObject element &&
-                ItemsControl.ContainerFromElement(GameList, element) is ListBoxItem
-                    { Content: LibraryRow { IsHeader: true } header })
-            {
-                ToggleSection(header);
-                e.Handled = true;
-            }
-        };
+        CollectionGrid.SizeChanged += (_, _) => LayoutCollectionGrid();
         SettingsAction.Click += (_, _) => SettingsRequested?.Invoke();
     }
 
@@ -78,16 +89,23 @@ public partial class DesktopLibraryView : UserControl
         RefreshRows();
     }
 
-    private void RefreshRows(LibraryRow? activeRow = null, string? gameKey = null)
+    private void RefreshRows(LibraryRow? activeRow = null, string? gameKey = null, Section? preferredSection = null)
     {
         var rows = new List<LibraryRow>();
         var matches = new Dictionary<string, Game>(StringComparer.Ordinal);
+        Section? visibleCollection = null;
+        Game[]? visibleCollectionGames = null;
         var hidden = query.Length == 0 ? collapsed : collapsedSearchResults;
         foreach (var section in sections)
         {
-            var games = query.Length == 0 || Matches(section.Name) ? section.Games :
-                section.Games.Where(game => Matches(game.Name)).ToArray();
+            var games = MatchingGames(section);
             if (games.Length == 0) continue;
+
+            if (activeCollection is not null && section.Id == activeCollection.Id && gameKey is null)
+            {
+                visibleCollection = section;
+                visibleCollectionGames = games;
+            }
 
             var expanded = !hidden.Contains(section.Id);
             rows.Add(new LibraryRow(section, null, expanded, games.Length));
@@ -99,9 +117,13 @@ public partial class DesktopLibraryView : UserControl
         }
 
         var key = gameKey ?? selectedGame?.Key;
-        var gameToShow = (key is null ? null : matches.GetValueOrDefault(key)) ??
-            rows.FirstOrDefault(row => row.Game is not null)?.Game;
+        var gameToShow = visibleCollection is not null ? null :
+            (key is null ? null : matches.GetValueOrDefault(key)) ?? rows.FirstOrDefault(row => row.Game is not null)?.Game;
         var selectedRow = activeRow is null ? null : rows.FirstOrDefault(row => row.IsHeader && row.Section.Id == activeRow.Section.Id);
+        if (visibleCollection is not null)
+            selectedRow ??= rows.FirstOrDefault(row => row.IsHeader && row.Section == visibleCollection);
+        if (preferredSection is not null)
+            selectedRow ??= rows.FirstOrDefault(row => row.Section == preferredSection && row.Game?.Key == gameToShow?.Key && !row.IsHeader);
         selectedRow ??= rows.FirstOrDefault(row => row.Game is not null && row.Game.Key == gameToShow?.Key);
 
         updatingRows = true;
@@ -113,17 +135,98 @@ public partial class DesktopLibraryView : UserControl
         GameCount.Text = matches.Count == 1 ? "1 game" : $"{matches.Count:N0} games";
         EmptyMessage.Text = sections.Length == 0 ? "Your library is empty" :
             matches.Count == 0 ? "No matching games" : "Select a game";
+        SetCollection(visibleCollection, visibleCollectionGames);
         SetGame(gameToShow);
     }
+
+    private Game[] MatchingGames(Section section) => query.Length == 0 || Matches(section.Name)
+        ? section.Games : section.Games.Where(game => Matches(game.Name)).ToArray();
 
     private bool Matches(string text) => text.Contains(query, StringComparison.CurrentCultureIgnoreCase);
 
     private void SetGame(Game? game)
     {
-        EmptyMessage.Visibility = game is null ? Visibility.Visible : Visibility.Collapsed;
+        EmptyMessage.Visibility = game is null && activeCollection is null ? Visibility.Visible : Visibility.Collapsed;
         if (selectedGame == game) return;
         selectedGame = game;
         GameChanged?.Invoke();
+    }
+
+    private void SetCollection(Section? section, Game[]? games)
+    {
+        CollectionPane.Visibility = section is null ? Visibility.Collapsed : Visibility.Visible;
+        var changed = activeCollection != section || gridGames is null || games is null || !gridGames.SequenceEqual(games);
+        activeCollection = section;
+        gridGames = games;
+        if (section is null)
+        {
+            CollectionGrid.ItemsSource = null;
+            return;
+        }
+        CollectionTitle.Text = section.Name;
+        if (changed)
+        {
+            gridColumns = 0;
+            LayoutCollectionGrid();
+        }
+    }
+
+    private void LayoutCollectionGrid()
+    {
+        if (activeCollection is not { } section || gridGames is not { } games) return;
+        const double tileWidth = 136;
+        var columns = Math.Max(1, (int)((CollectionGrid.ActualWidth - 22) / tileWidth));
+        if (columns == gridColumns) return;
+        gridColumns = columns;
+        CollectionGrid.ItemsSource = games.Select(game => new LibraryRow(section, game)).Chunk(columns).ToArray();
+    }
+
+    private void SelectSidebarGame(Game game)
+    {
+        SetCollection(null, null);
+        SetGame(game);
+    }
+
+    private void ExpandSectionClicked(object sender, RoutedEventArgs e)
+    {
+        if (sender is FrameworkElement { DataContext: LibraryRow header }) ToggleSection(header);
+    }
+
+    private void OpenSectionClicked(object sender, RoutedEventArgs e)
+    {
+        if (sender is FrameworkElement { DataContext: LibraryRow header }) OpenSection(header);
+    }
+
+    private void OpenSection(LibraryRow header)
+    {
+        GameList.SelectedItem = header;
+        SetCollection(header.Section, MatchingGames(header.Section));
+        SetGame(null);
+    }
+
+    internal bool OpenSelectedSection()
+    {
+        if (GameList.SelectedItem is not LibraryRow { IsHeader: true } header) return false;
+        OpenSection(header);
+        return true;
+    }
+
+    private void GridGameClicked(object sender, RoutedEventArgs e)
+    {
+        if (sender is FrameworkElement { DataContext: LibraryRow { Game: { } game } })
+            SelectGridGame(game);
+    }
+
+    private void SelectGridGame(Game game)
+    {
+        if (activeCollection is not { } section) return;
+        (query.Length == 0 ? collapsed : collapsedSearchResults).Remove(section.Id);
+        RefreshRows(gameKey: game.Key, preferredSection: section);
+        if (GameList.SelectedItem is { } row)
+        {
+            GameList.UpdateLayout();
+            (GameList.ItemContainerGenerator.ContainerFromItem(row) as ListBoxItem)?.Focus();
+        }
     }
 
     private void ToggleSection(LibraryRow header, bool? expanded = null)
@@ -172,6 +275,14 @@ public partial class DesktopLibraryView : UserControl
         var section = sections.FirstOrDefault(group => group.Games.Any(entry => entry.Key == game.Key));
         if (section is not null) collapsed.Remove(section.Id);
         RefreshRows(gameKey: game.Key);
+    }
+
+    internal void RefreshGameArtwork(Game game, SteamArtworkSlot slot)
+    {
+        foreach (var row in GameList.Items.OfType<LibraryRow>())
+            if (row.Game?.Key == game.Key) row.RefreshArtwork(slot);
+        foreach (var row in CollectionGrid.Items.OfType<LibraryRow[]>().SelectMany(row => row))
+            if (row.Game?.Key == game.Key) row.RefreshArtwork(slot);
     }
 
     internal void FocusSearch()

@@ -1,5 +1,6 @@
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Effects;
 namespace FakeSteam.Presentation;
@@ -16,8 +17,9 @@ public partial class LauncherWindow
         yield return parent;foreach(var child in LogicalTreeHelper.GetChildren(parent).OfType<DependencyObject>())foreach(var node in SettingsDescendants(child))yield return node;
     }
     private void ApplySettingsAppearance(){
-        var index=ThemeIndex;
-        if(settingsAppearance!=index){
+        var index = desktopMode ? 0 : ThemeIndex;
+        var appearance = desktopMode ? -2 : index;
+        if(settingsAppearance!=appearance){
             var darkBlades=index==3&&BladesWhiteTextCheck.IsChecked==true;
             var ink=SettingsBrush(index==3?(darkBlades?"#FFFFFF":"#000000"):index==1?"#E5E9F2":"#FFFFFF");
             var muted=SettingsBrush(index==3?(darkBlades?"#FFFFFF":"#000000"):index==1?"#C4D3EA":"#B8CDD8");
@@ -27,7 +29,7 @@ public partial class LauncherWindow
             var line=SettingsBrush(index==3?(darkBlades?"#6594B6":"#527C9B"):index==1?"#8C96AE":"#7095AABD");
             settingsColors=(control,hover,line,accent);
             foreach(var ((node,property),value) in settingsOriginals){if(value==DependencyProperty.UnsetValue)node.ClearValue(property);else node.SetValue(property,value);}
-            settingsAppearance=index;
+            settingsAppearance=appearance;
             Resources[typeof(Button)] = FindResource(index switch { 0 => "LauncherStandardButton", 2 => "LauncherXmbButton", _ => "LauncherLegacyButton" });
             StandardControls.ApplyPalette(Resources, index);
             Resources["SettingsCapsuleRadius"] = index switch { 0 => StandardControls.Radius, 2 => StandardControls.XmbRadius, _ => new CornerRadius(17) };
@@ -90,9 +92,11 @@ public partial class LauncherWindow
                 _=>SettingsBrush("#F2101010")};
             if(index==3){if(!BladesView.GemShading)SettingsPanel.Background=SettingsBrush(darkBlades?"#243E52":"#9EC9E6");SettingsPanel.Background.Opacity=BladesView.PaneOpacity;}
             TextOptions.SetTextRenderingMode(SettingsPanel,index==1?TextRenderingMode.Aliased:TextRenderingMode.Auto);
+            if (desktopMode) ApplyDesktopSettingsAppearance();
         }
         LayoutBladeFooter();
         if (!settingsOpen) return;
+        if (desktopMode) DesktopSettingsCategoryTitle.Text = settingsGroups[settingsCategory].Name;
         for (var i = 0; i < settingsCategoryButtons.Count; i++)
         {
             var tab = settingsCategoryButtons[i];
@@ -105,6 +109,48 @@ public partial class LauncherWindow
             var selected=row.BorderBrush==Brushes.White;SetSettingsValue(row,Border.BackgroundProperty,selected?settingsColors.Hover:Brushes.Transparent);if(selected)row.BorderBrush=settingsColors.Accent;
         }
     }
+    private void ApplyDesktopSettingsAppearance()
+    {
+        var control = SettingsBrush("#344257");
+        var hover = SettingsBrush("#405B73");
+        var line = SettingsBrush("#52647B");
+        var accent = SettingsBrush("#A7CDE7");
+        settingsColors = (SettingsBrush("#263345"), hover, line, accent);
+        SetSettingsValue(SettingsOverlay, MarginProperty, new Thickness(20));
+        SetSettingsValue(SettingsOverlay, MaxWidthProperty, 980d);
+        SetSettingsValue(SettingsPanel, Border.BackgroundProperty, SettingsBrush("#202A38"));
+        SetSettingsValue(SettingsPanel, Border.BorderBrushProperty, line);
+        SetSettingsValue(SettingsPanel, Border.CornerRadiusProperty, new CornerRadius(8));
+        SetSettingsValue(SettingsPanel, Border.PaddingProperty, new Thickness(20));
+        SetSettingsValue(SettingsPanel, System.Windows.Input.KeyboardNavigation.TabNavigationProperty, KeyboardNavigationMode.Cycle);
+        SetSettingsValue(SettingsCategoryLayout.ColumnDefinitions[0], ColumnDefinition.WidthProperty, new GridLength(178));
+        SetSettingsValue(SettingsHeading, TextBlock.FontSizeProperty, 23d);
+        SetSettingsValue(SettingsHeading, TextBlock.FontWeightProperty, FontWeights.SemiBold);
+        SetSettingsValue(DesktopSettingsClose, VisibilityProperty, Visibility.Visible);
+        SetSettingsValue(DesktopSettingsCategoryTitle, VisibilityProperty, Visibility.Visible);
+
+        foreach (var (_, row) in settingsGroups.SelectMany(group => group.Rows))
+            SetSettingsValue(row, Border.PaddingProperty, new Thickness(10, 6, 10, 6));
+
+        var buttonTemplate = SettingsButtonTemplate(-2, hover, accent);
+        foreach (var node in SettingsDescendants(SettingsPanel).ToArray())
+        {
+            if (node is TextBlock text && text != SettingsHeading && text != DesktopSettingsCategoryTitle && text.FontSize >= 18)
+                SetSettingsValue(text, TextBlock.FontSizeProperty, 15d);
+            if (node is CheckBox or ComboBox)
+            {
+                SetSettingsValue(node, Control.FontSizeProperty, 15d);
+                SetSettingsValue(node, MinHeightProperty, 32d);
+            }
+            if (node is not Button button) continue;
+            SetSettingsValue(button, Control.FontSizeProperty, 14d);
+            SetSettingsValue(button, MinHeightProperty, 32d);
+            SetSettingsValue(button, Control.PaddingProperty, new Thickness(10, 5, 10, 5));
+            SetSettingsValue(button, Control.BackgroundProperty, control);
+            SetSettingsValue(button, Control.TemplateProperty, buttonTemplate);
+        }
+    }
+
     private static ControlTemplate SettingsButtonTemplate(int theme,Brush hover,Brush accent){
         if (theme is 0 or 2) return StandardControls.ButtonTemplate;
         var border=new FrameworkElementFactory(typeof(Border));border.Name="Surface";border.SetValue(Border.CornerRadiusProperty,new CornerRadius(theme==1?0:theme==3?12:8));

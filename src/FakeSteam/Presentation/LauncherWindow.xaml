@@ -715,6 +715,8 @@
 
 <DockPanel LastChildFill="True">
 <DockPanel DockPanel.Dock="Top" Margin="0,0,0,16">
+    <Button x:Name="DesktopSettingsClose" DockPanel.Dock="Right" Visibility="Collapsed" Content="Close"
+            Click="CloseDesktopSettingsClicked" Margin="12,0,0,0"/>
     <StackPanel Orientation="Horizontal">
         <TextBlock x:Name="SettingsHeading" Text="Settings" FontSize="30" FontWeight="Light"/>
         <TextBlock x:Name="SettingsVersionText" Foreground="#BBB" FontSize="15" VerticalAlignment="Center" Margin="12,0,0,0"/>
@@ -722,7 +724,10 @@
 </DockPanel>
 <TextBlock x:Name="SettingsError" TextWrapping="Wrap" TextAlignment="Center" DockPanel.Dock="Bottom" Foreground="#BBB" HorizontalAlignment="Center" Margin="0,8,0,0"/>
 <Grid x:Name="SettingsCategoryLayout"><Grid.ColumnDefinitions><ColumnDefinition Width="220"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
-<DockPanel Margin="0,0,16,0">
+<Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
+<TextBlock x:Name="DesktopSettingsCategoryTitle" Grid.Column="1" Visibility="Collapsed" FontSize="18"
+           FontWeight="SemiBold" Margin="14,0,0,12" AutomationProperties.HeadingLevel="Level2"/>
+<DockPanel Grid.RowSpan="2" Margin="0,0,16,0">
     <StackPanel DockPanel.Dock="Bottom" Margin="0,12,0,0">
         <Button x:Name="SettingsUpdateFlag" Click="UpdateRecoveryClicked" Visibility="Collapsed" Margin="0,0,0,6"
                 Background="#343018" BorderBrush="#A58B43" BorderThickness="1" HorizontalContentAlignment="Left">
@@ -734,7 +739,7 @@
     </StackPanel>
     <ScrollViewer VerticalScrollBarVisibility="Auto" Focusable="False"><StackPanel x:Name="SettingsCategoryRail" Margin="0,0,5,0"/></ScrollViewer>
 </DockPanel>
-<ScrollViewer Grid.Column="1" x:Name="SettingsScroll" VerticalScrollBarVisibility="Auto" PanningMode="VerticalOnly" Focusable="False">
+<ScrollViewer Grid.Column="1" Grid.Row="1" x:Name="SettingsScroll" VerticalScrollBarVisibility="Auto" PanningMode="VerticalOnly" Focusable="False">
 <StackPanel VerticalAlignment="Top" Margin="0,0,12,0"><StackPanel Margin="0,0,0,18"><TextBlock Text="Appearance" FontSize="21" FontWeight="SemiBold" Margin="8,6,0,6"/>
                         <Border x:Name="ThemeSettingsRow" BorderThickness="1" Padding="12,8" Margin="0,4,0,0">
 
@@ -1174,11 +1179,11 @@
     <CheckBox x:Name="FullscreenCheck" Content="Fullscreen" IsChecked="True" Click="FullscreenClicked"/>
 </Border>
 <Border x:Name="DiscordPresenceRow" BorderThickness="1" Padding="12,8" Margin="0,4,0,0">
-    <Button x:Name="DiscordPresenceButton" Content="Discord Rich Presence" Click="DiscordPresenceClicked"/>
+    <CheckBox x:Name="DiscordPresenceCheck" Content="Discord Rich Presence" Click="DiscordPresenceClicked"/>
 </Border>
 <Border x:Name="UpdateRecoveryRow" BorderThickness="1" Padding="12,8" Margin="0,4,0,0"><Button x:Name="UpdateRecoveryButton" Content="Open" Click="UpdateRecoveryClicked" HorizontalAlignment="Center"/></Border></StackPanel>
 </StackPanel></ScrollViewer>
-<Border x:Name="RecompGamesRow" Grid.Column="1" BorderThickness="0" Visibility="Collapsed">
+<Border x:Name="RecompGamesRow" Grid.Column="1" Grid.Row="1" BorderThickness="0" Visibility="Collapsed">
     <DockPanel>
         <WrapPanel DockPanel.Dock="Top" Margin="8,3,12,4" Orientation="Horizontal">
             <CheckBox x:Name="RecompReadyFilter" Content="Ready to Play" IsChecked="True" Margin="0,0,16,5"

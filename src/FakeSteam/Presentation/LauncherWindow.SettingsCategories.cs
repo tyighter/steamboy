@@ -191,20 +191,16 @@ public partial class LauncherWindow
         })
         {
             var button = SettingsDescendants(row).OfType<Button>().First();
-            var header = new DockPanel();
-            button.Content = action;
-            button.MinWidth = 134;
-            button.HorizontalAlignment = HorizontalAlignment.Right;
-            DockPanel.SetDock(button, Dock.Right);
             if (button.Parent is Panel parent)
             {
                 parent.Children.Remove(button);
-                parent.Children.Insert(0, header);
+                parent.Children.Insert(0, SettingsActionHeader(button, label, action));
             }
-            else row.Child = header;
-            header.Children.Add(button);
-            header.Children.Add(new TextBlock { Text = label, FontSize = 22, TextWrapping = TextWrapping.Wrap,
-                VerticalAlignment = VerticalAlignment.Center });
+            else
+            {
+                row.Child = null;
+                row.Child = SettingsActionHeader(button, label, action);
+            }
         }
 
         if (RecentSettingsRow.Child is StackPanel recentRow && recentRow.Children.Count == 2)
@@ -235,6 +231,30 @@ public partial class LauncherWindow
         }
         ShortcutFolderPath.TextAlignment = TextAlignment.Left;
         ShortcutScanStatus.TextAlignment = TextAlignment.Left;
+    }
+
+    private static DockPanel SettingsActionHeader(Button button, string label, string action)
+    {
+        const double actionWidth = 134;
+        button.Content = action;
+        button.MinWidth = actionWidth;
+        if (action == "Open") button.Width = actionWidth;
+        button.HorizontalAlignment = HorizontalAlignment.Right;
+        button.HorizontalContentAlignment = HorizontalAlignment.Center;
+        button.Margin = new Thickness(12, 0, 0, 0);
+        DockPanel.SetDock(button, Dock.Right);
+        return new DockPanel
+        {
+            Children =
+            {
+                button,
+                new TextBlock
+                {
+                    Text = label, FontSize = 22, TextWrapping = TextWrapping.Wrap,
+                    VerticalAlignment = VerticalAlignment.Center
+                }
+            }
+        };
     }
 
     private void SelectSettingsCategory(int index, bool enter)

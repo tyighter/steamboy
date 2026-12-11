@@ -1,10 +1,11 @@
 using System.Windows;
-using System.Windows.Automation;
 
 namespace FakeSteam.Presentation;
 
 public partial class LauncherWindow
 {
+    private const string SharedDiscordApplicationId = "1579570578300477442";
+    private const string DiscordPresenceEnabled = "enabled";
     private string? discordApplicationId;
     private string DiscordPresencePath => Path.Combine(settings.BaseDirectory, "discord-presence.txt");
 
@@ -16,21 +17,26 @@ public partial class LauncherWindow
     {
         try
         {
-            if (File.Exists(DiscordPresencePath) && File.ReadAllText(DiscordPresencePath).Trim() is { } id &&
-                ValidDiscordApplicationId(id))
-                discordApplicationId = id;
+            discordApplicationId = File.Exists(DiscordPresencePath)
+                ? File.ReadAllText(DiscordPresencePath).Trim() switch
+                {
+                    DiscordPresenceEnabled => SharedDiscordApplicationId,
+                    { } id when ValidDiscordApplicationId(id) => id,
+                    _ => null
+                }
+                : null;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
             log.Write($"Could not read Discord presence settings: {ex.Message}");
         }
-        UpdateDiscordPresenceLabel();
+        SyncDiscordPresenceSwitch();
     }
 
-    private void UpdateDiscordPresenceLabel() =>
-        DiscordPresenceButton.Content = $"Discord Rich Presence · {(discordApplicationId is null ? "Off" : "On")}";
+    private void SyncDiscordPresenceSwitch() => DiscordPresenceCheck.IsChecked = discordApplicationId is not null;
 
-    private void DiscordPresenceClicked(object sender, RoutedEventArgs e) => EditDiscordPresence();
+    private void DiscordPresenceClicked(object sender, RoutedEventArgs e) =>
+        SetDiscordPresence(DiscordPresenceCheck.IsChecked == true);
 
     private Uri? DiscordArtwork(Game game)
     {
@@ -49,42 +55,29 @@ public partial class LauncherWindow
         return null;
     }
 
-    private void EditDiscordPresence()
+    private void SetDiscordPresence(bool enabled)
     {
-        var sheet = new ControllerSheet(this, "Discord Rich Presence", ThemeIndex, search: true);
-        AutomationProperties.SetName(sheet.Query, "Discord Application ID");
-        sheet.Query.MaxLength = 20;
-        sheet.Query.Text = discordApplicationId ?? "";
-        sheet.SetRows(["Save and enable", "Turn off"]);
-        sheet.Status.Text = "Paste the Application ID from your app’s General Information page in the Discord Developer Portal.";
-        sheet.Chosen += index =>
+        if (enabled == (discordApplicationId is not null)) return;
+        try
         {
-            var id = sheet.Query.Text.Trim();
-            if (index == 0 && !ValidDiscordApplicationId(id))
+            if (enabled)
             {
-                sheet.Status.Text = "Enter a valid Discord Application ID.";
-                return;
+                Directory.CreateDirectory(settings.BaseDirectory);
+                File.WriteAllText(DiscordPresencePath + ".pending", DiscordPresenceEnabled);
+                File.Move(DiscordPresencePath + ".pending", DiscordPresencePath, overwrite: true);
+                discordApplicationId = SharedDiscordApplicationId;
             }
-            try
+            else
             {
-                if (index == 0)
-                {
-                    Directory.CreateDirectory(settings.BaseDirectory);
-                    File.WriteAllText(DiscordPresencePath + ".pending", id);
-                    File.Move(DiscordPresencePath + ".pending", DiscordPresencePath, overwrite: true);
-                }
-                else File.Delete(DiscordPresencePath);
-                discordApplicationId = index == 0 ? id : null;
-                UpdateDiscordPresenceLabel();
-                sheet.Close();
+                File.Delete(DiscordPresencePath);
+                discordApplicationId = null;
             }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-            {
-                log.Write($"Could not save Discord presence settings: {ex.Message}");
-                sheet.Status.Text = "Discord presence settings could not be saved.";
-            }
-        };
-        sheet.ShowDialog();
-        pad.Reset();
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            log.Write($"Could not save Discord presence settings: {ex.Message}");
+            SettingsError.Text = "Discord presence settings could not be saved.";
+        }
+        SyncDiscordPresenceSwitch();
     }
 }

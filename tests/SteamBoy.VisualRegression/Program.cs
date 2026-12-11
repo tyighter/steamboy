@@ -82,6 +82,29 @@ class Check
      Field("theme", theme);
      window.Show();
      Call(window, "LoadWindowMode");
+     var discordSwitch = (CheckBox)window.FindName("DiscordPresenceCheck");
+     var discordPath = Path.Combine(fixture, "discord-presence.txt");
+     var discordId = typeof(LauncherWindow).GetField("discordApplicationId", Flags)!;
+     if (discordId.GetValue(window) is not null || discordSwitch.IsChecked != false)
+       throw new InvalidOperationException("Discord presence should default to off.");
+     discordSwitch.IsChecked = true;
+     discordSwitch.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent, discordSwitch));
+     var sharedId = discordId.GetValue(window) as string;
+     if (sharedId is null || File.ReadAllText(discordPath) != "enabled" ||
+         discordSwitch.IsChecked != true)
+       throw new InvalidOperationException("Discord presence did not enable with the bundled application ID.");
+     Field("discordApplicationId", "");
+     Call(window, "LoadDiscordPresence");
+     if (discordId.GetValue(window) as string != sharedId || discordSwitch.IsChecked != true)
+       throw new InvalidOperationException("Discord presence did not restore the bundled ID.");
+     const string customId = "123456789012345678";
+     File.WriteAllText(discordPath, customId);
+     Call(window, "LoadDiscordPresence");
+     if (discordId.GetValue(window) as string != customId)
+       throw new InvalidOperationException("Discord presence did not preserve an existing custom ID.");
+     Call(window, "SetDiscordPresence", false);
+     if (discordId.GetValue(window) is not null || File.Exists(discordPath) || discordSwitch.IsChecked != false)
+       throw new InvalidOperationException("Discord presence did not turn off.");
      var view = (DesktopLibraryView)window.FindName("DesktopLibrary");
      var details = (Grid)window.FindName("DetailsPanel");
      var themedHost = (Grid)window.FindName("ThemedDetailsHost");
@@ -137,23 +160,103 @@ class Check
      Pump();
      if (RowName(list.Items[3]) != games[0].Name || title.Text != games[1].Name || !details.IsVisible)
        throw new InvalidOperationException("Opening a game from library tools did not expand its collection and show inline details.");
+     IEnumerable<T> VisualChildren<T>(DependencyObject root) where T : DependencyObject
+     {
+       for (var index = 0; index < VisualTreeHelper.GetChildrenCount(root); index++)
+       {
+         var child = VisualTreeHelper.GetChild(root, index);
+         if (child is T matching) yield return matching;
+         foreach (var nested in VisualChildren<T>(child)) yield return nested;
+       }
+     }
+     void Click(Button button) => button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent, button));
+     Button SectionButton(string accessibleName)
+     {
+       list.ScrollIntoView(list.Items[2]);
+       window.UpdateLayout();
+       return VisualChildren<Button>(list).Single(button =>
+         System.Windows.Automation.AutomationProperties.GetName(button) == accessibleName);
+     }
+
+     var pane = (DockPanel)view.FindName("CollectionPane");
+     var grid = (ListBox)view.FindName("CollectionGrid");
+     Click(SectionButton("Collapse GBA"));
+     if (RowName(list.Items[3]) != "Adventure" || pane.IsVisible || title.Text != games[1].Name)
+       throw new InvalidOperationException("The collection arrow changed the right pane.");
+     Click(SectionButton("GBA"));
+     Pump();
+     if (!pane.IsVisible || details.IsVisible || RowName(list.Items[3]) != "Adventure")
+       throw new InvalidOperationException("Clicking the collection name should show its grid while keeping the section collapsed.");
+     var gridImage = new RenderTargetBitmap((int)view.ActualWidth, (int)view.ActualHeight, 96, 96, PixelFormats.Pbgra32);
+     gridImage.Render(view);
+     Save(gridImage, Path.Combine(output, "desktop-collection-grid.png"));
+     Click(VisualChildren<Button>(grid).Single(button =>
+       System.Windows.Automation.AutomationProperties.GetName(button) == games[1].Name));
+     Pump();
+     if (pane.IsVisible || !details.IsVisible || title.Text != games[1].Name || RowName(list.SelectedItem) != games[1].Name)
+       throw new InvalidOperationException("Clicking a grid tile did not select the same game in the sidebar and details pane.");
+
      object RowIcon(object row) => row.GetType().GetProperty("Icon")!.GetValue(row)!;
      if (RowIcon(list.SelectedItem) is not BitmapSource { PixelWidth: 32, PixelHeight: 32 } ||
          RowIcon(list.Items[3]) is not BitmapSource { PixelWidth: 32, PixelHeight: > 32 })
        throw new InvalidOperationException("Game rows did not prefer the game icon and fall back to a cover thumbnail.");
+
+     var selectedRow = (System.ComponentModel.INotifyPropertyChanged)list.SelectedItem;
+     var iconChanged = false;
+     selectedRow.PropertyChanged += (_, change) => iconChanged |= change.PropertyName == "Icon";
+     var oldIcon = RowIcon(selectedRow);
+     var replacement = Path.Combine(fixture, "saved-icon.png");
+     Pattern(replacement, 64, 64, 0, "");
+     Call(theme, "RememberSteamArtwork", games[1], SteamArtworkSlot.Icon, replacement);
+     ((Task)Call(window, "RefreshSavedArtwork", games[1], SteamArtworkSlot.Icon)!).GetAwaiter().GetResult();
+     if (!iconChanged || ReferenceEquals(oldIcon, RowIcon(selectedRow)) || !ReferenceEquals(selectedRow, list.SelectedItem))
+       throw new InvalidOperationException("Saving a game icon did not update the existing sidebar row.");
+
+     var nativeGame = games[1] with { IsShortcut = false };
+     ((Task)Call(window, "SaveNativeSteamIcon", fixture, nativeGame, replacement, CancellationToken.None)!).GetAwaiter().GetResult();
+     var steamIcon = Path.Combine(fixture, "config", "grid", $"{nativeGame.ArtworkId}_icon.png");
+     if (!File.ReadAllBytes(steamIcon).SequenceEqual(File.ReadAllBytes(replacement)))
+       throw new InvalidOperationException("Steam's grid directory did not receive the selected native game icon.");
+
      var image = new RenderTargetBitmap((int)view.ActualWidth, (int)view.ActualHeight, 96, 96, PixelFormats.Pbgra32);
      image.Render(view);
      Save(image, Path.Combine(output, "desktop-library.png"));
+     Field("startupComplete", true);
+     var gear = (Button)view.FindName("SettingsAction");
+     Click(gear);
+     Pump();
+     var settingsPanel = (Border)window.FindName("SettingsPanel");
+     var closeSettings = (Button)window.FindName("DesktopSettingsClose");
+     var categoryTitle = (TextBlock)window.FindName("DesktopSettingsCategoryTitle");
+     if (gear.Content is not TextBlock || !settingsPanel.IsVisible || !closeSettings.IsVisible ||
+         categoryTitle.Text != "Appearance" || ((Grid)window.FindName("FooterLayer")).IsVisible)
+       throw new InvalidOperationException("The gear did not open the desktop settings panel.");
+     Call(window, "SelectSettingsCategory", 7, true);
+     Pump();
+     var openButtons = VisualChildren<Button>(settingsPanel).Where(button => button.IsVisible && Equals(button.Content, "Open")).ToArray();
+     if (openButtons.Length != 3 || openButtons.Select(button => button.ActualWidth).Distinct().Count() != 1 ||
+         openButtons.Select(button => button.TranslatePoint(new Point(button.ActualWidth, 0), settingsPanel).X).Distinct().Count() != 1)
+       throw new InvalidOperationException("Desktop System settings did not align and size its Open buttons consistently.");
+     var settingsImage = new RenderTargetBitmap((int)view.ActualWidth, (int)view.ActualHeight, 96, 96, PixelFormats.Pbgra32);
+     settingsImage.Render((Visual)window.Content);
+     Save(settingsImage, Path.Combine(output, "desktop-settings.png"));
+     Click(closeSettings);
+     Pump();
+     if (settingsPanel.IsVisible || !details.IsVisible)
+       throw new InvalidOperationException("Closing desktop settings did not return to the current game.");
+     var version = typeof(LauncherWindow).Assembly.GetName().Version!.ToString(3);
+     if (version == "0.1.8")
+       File.WriteAllText(Path.Combine(fixture, "release-notes-seen"), "0.1.7");
      Call(window, "ShowReleaseNotesIfNew");
      var notes = (Grid)window.FindName("ReleaseNotesPanel");
      var noteTitle = (TextBlock)window.FindName("ReleaseNotesTitle");
      var notesContent = (StackPanel)window.FindName("ReleaseNotesContent");
-     var version = typeof(LauncherWindow).Assembly.GetName().Version!.ToString(3);
      var displayedNotes = notesContent.Children.OfType<TextBlock>()
        .Select(line => new System.Windows.Documents.TextRange(line.ContentStart, line.ContentEnd).Text).ToArray();
      if (!notes.IsVisible || !noteTitle.Text.EndsWith(version) || displayedNotes.Length == 0 ||
-         version == "0.1.7" && (!displayedNotes.Any(line => line.Contains("Collapse all")) ||
-                               displayedNotes.Any(line => line.Contains("Use live scene"))))
+         version == "0.1.8" && (new[] { "cover tiles", "gear", "Steam grid folder", "application ID", "F5" }
+           .Any(change => !displayedNotes.Any(line => line.Contains(change))) ||
+           displayedNotes.Any(line => line.Contains("Use live scene") || line.Contains("Collapse all"))))
        throw new InvalidOperationException("The first-launch panel did not load the current release notes.");
      window.UpdateLayout();
      var notesImage = new RenderTargetBitmap((int)view.ActualWidth, (int)view.ActualHeight, 96, 96, PixelFormats.Pbgra32);
@@ -167,7 +270,7 @@ class Check
      Call(window, "SetDesktopMode", false);
      if (window.WindowStyle != WindowStyle.None || details.Parent != themedHost || view.IsVisible)
        throw new InvalidOperationException("Disabling desktop mode did not restore the fullscreen preference and themed details host.");
-     Console.WriteLine("PASS desktop game icons, collection order, bulk toggles, search, inline details, fullscreen restoration and release notes");
+     Console.WriteLine("PASS desktop game icons, collection order, grid selection, bulk toggles, search, inline details, fullscreen restoration, desktop settings, release notes and Discord opt-in");
    }
    finally { window.Close(); }
  }

@@ -1,5 +1,25 @@
 # Changelog
 
+## 0.1.8
+
+### Desktop library
+
+- Click the arrow beside a collection to expand or collapse its sidebar list. Click the collection name to browse its games as cover tiles in the right pane. The grid can open while the sidebar section is collapsed.
+- Select a game tile to reveal and select that game in its collection and open the same inline details as a sidebar click.
+- Open desktop settings from the gear in the top-right corner. The compact panel has a category sidebar, smaller controls, and a Close button that returns you to the current library view.
+- Press **F5** to refresh the library while a game's details are open in Desktop mode.
+- Settings uses consistent **Open** button sizing and alignment across all themes.
+
+### Game icons
+
+- Save a **Game icon** through **Set images** to update the desktop sidebar immediately, including every visible collection entry for that game.
+- SteamBoy sets a non-Steam shortcut's icon through Steam. For native Steam games, it also saves a copy to the active account's Steam grid folder. The Steam client may continue to display the publisher's icon for those games.
+
+### Discord Rich Presence
+
+- Use the **Discord Rich Presence** switch under **Settings → System**. It starts off and uses SteamBoy’s built-in application ID when switched on.
+- Existing custom IDs stay active until Rich Presence is turned off. Enabling it again uses SteamBoy's built-in ID.
+
 ## 0.1.7
 
 ### Desktop library

@@ -915,7 +915,7 @@ public partial class LauncherWindow : Window
 
 
         var cleanupControls = settingsOpen && settingsRow is SettingsRow.AdventureHD2D or SettingsRow.ScreenshotCleanup or SettingsRow.HomeTrailers or SettingsRow.TrailerCache or SettingsRow.Theme or SettingsRow.AdventurePixelDetail or SettingsRow.WallpaperRandomStart or SettingsRow.WallpaperAudio or SettingsRow.CoverOverlays
-            or SettingsRow.StandardBoxes or SettingsRow.StandardAngles or SettingsRow.StandardSelector or SettingsRow.DesktopMode;
+            or SettingsRow.StandardBoxes or SettingsRow.StandardAngles or SettingsRow.StandardSelector or SettingsRow.DesktopMode or SettingsRow.DiscordPresence;
 
         PlayButton.Content = settingsOpen && consoleNameEditor is not null ? "Save"
             : settingsOpen && !settingsRailFocused && settingsRow == SettingsRow.ConsoleNames ? "Rename"
@@ -1483,6 +1483,12 @@ public partial class LauncherWindow : Window
 
         }
 
+        if (desktopMode && settingsOpen && SettingsPanel.IsKeyboardFocusWithin &&
+            !ThemePicker.IsDropDownOpen && !WallpaperModePicker.IsDropDownOpen &&
+            WallpaperAnchorGrid.Visibility != Visibility.Visible &&
+            consoleNameEditor is null && key is not (Key.F2 or Key.Escape))
+            return;
+
         PadAction? action = key switch
 
         {
@@ -1506,12 +1512,13 @@ public partial class LauncherWindow : Window
 
             Key.Escape when !desktopMode && xmbEnabled && xmbGridCollection is not null => PadAction.Exit,
             Key.Escape when busy||screenshotReview is not null||managementOpen||matchRequest is not null => PadAction.Exit,
+        Key.Escape when desktopMode && settingsOpen => PadAction.Settings,
         Key.Escape when DesktopInput => PadAction.Exit,
             Key.Escape => !detailsOpen && !settingsOpen && !horizonEnabled && (xmbEnabled || bladesEnabled || shelf == Shelf.Recent) ? PadAction.Settings : PadAction.Exit,
 
             Key.F3 => PadAction.Search,
 
-            Key.F5 when !detailsOpen => PadAction.Refresh,
+            Key.F5 when !detailsOpen || desktopMode => PadAction.Refresh,
 
             Key.X => PadAction.X,
 
@@ -1767,7 +1774,7 @@ public partial class LauncherWindow : Window
             else if (settingsRow == SettingsRow.HomeButtonListener && action == PadAction.Play)
                 SetHomeButtonListener(HomeButtonListenerCheck.IsChecked != true);
             else if (settingsRow == SettingsRow.DiscordPresence && action == PadAction.Play)
-                EditDiscordPresence();
+                SetDiscordPresence(discordApplicationId is null);
             else if(settingsRow==SettingsRow.UpdateRecovery&&action==PadAction.Play)OpenSteamBoyUpdates();
 
 
@@ -1922,6 +1929,7 @@ public partial class LauncherWindow : Window
                 Render(true);
 
                 SettingsScroll.ScrollToTop();
+                if (desktopMode) DesktopSettingsClose.Focus();
 
                 break;
 

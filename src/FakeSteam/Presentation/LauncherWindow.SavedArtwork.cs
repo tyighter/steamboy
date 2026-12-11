@@ -9,6 +9,8 @@ public partial class LauncherWindow
     private async Task RefreshSavedArtwork(Game game, SteamArtworkSlot slot)
     {
         if (theme is not { } assets || closing.IsCancellationRequested) return;
+        DesktopLibrary.RefreshGameArtwork(game, slot);
+        if (slot == SteamArtworkSlot.Icon) return;
         if (slot == SteamArtworkSlot.Wide)
         {
             await RefreshEditedArtwork();

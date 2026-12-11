@@ -224,6 +224,7 @@ public partial class LauncherWindow
             var commandToken = token;
             string? backup = null;
             string command;
+            var nativeIcon = !game.IsShortcut && slot == SteamArtworkSlot.Icon;
             var shortcutIcon = game.IsShortcut && slot == SteamArtworkSlot.Icon;
             if (shortcutIcon)
                 command = SteamShortcutCommands.Icon(account, game.ArtworkId, path);
@@ -232,7 +233,7 @@ public partial class LauncherWindow
                 var artworkBytes = await File.ReadAllBytesAsync(path, token);
                 var data = Convert.ToBase64String(artworkBytes);
                 var format = SteamArtworkFormat(path)!;
-                if (replace is null)
+                if (replace is null || nativeIcon)
                     command = SteamManagementCommands.Artwork(game.ArtworkId, data, format, SteamArtworkType(slot), account);
                 else
                 {
@@ -249,7 +250,15 @@ public partial class LauncherWindow
                 }
             }
             var result = await SteamUiBridge.Evaluate(command, commandToken, 15000);
-            if (!SteamShortcutCommands.Succeeded(result))
+            if (nativeIcon)
+            {
+                if (!SteamShortcutCommands.Succeeded(result) &&
+                    !SteamShortcutCommands.Succeeded(await SteamUiBridge.Evaluate(
+                        SteamManagementCommands.CanWriteArtwork(account), token)))
+                    throw new IOException("Steam’s active artwork account could not be verified.");
+                await SaveNativeSteamIcon(userDirectory!, game, path, token);
+            }
+            else if (!SteamShortcutCommands.Succeeded(result))
             {
                 if (backup is not null) log.Write($"Previous Steam artwork for {game.Key} ({slot}) was backed up at {backup}.");
                 token.ThrowIfCancellationRequested();
@@ -274,12 +283,29 @@ public partial class LauncherWindow
                 if (!closing.IsCancellationRequested && stillCurrent?.Invoke() != false)
                 {
                     theme?.RememberSteamArtwork(game, slot, path);
+                    DesktopLibrary.RefreshGameArtwork(game, slot);
                     QueueMatchedArtworkRefresh();
                 }
             });
             return true;
         }
         finally { steamArtworkWrites.Release(); }
+    }
+
+    private static async Task SaveNativeSteamIcon(string userDirectory, Game game, string path, CancellationToken token)
+    {
+        var grid = Path.Combine(userDirectory, "config", "grid");
+        Directory.CreateDirectory(grid);
+        var destination = Path.Combine(grid, FormattableString.Invariant($"{game.ArtworkId}_icon.png"));
+        var temporary = destination + "." + Guid.NewGuid().ToString("N") + ".pending";
+        try
+        {
+            var bytes = await File.ReadAllBytesAsync(path, token);
+            await File.WriteAllBytesAsync(temporary, bytes, token);
+            token.ThrowIfCancellationRequested();
+            File.Move(temporary, destination, overwrite: true);
+        }
+        finally { File.Delete(temporary); }
     }
 
     private static async Task<bool> WaitForSteamArtwork(string userDirectory, Game game, SteamArtworkSlot slot,

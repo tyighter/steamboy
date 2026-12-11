@@ -8,12 +8,13 @@
             <Setter Property="Foreground" Value="#EDF2F7"/>
             <Setter Property="Padding" Value="16,7"/>
             <Setter Property="MinHeight" Value="34"/>
+            <Setter Property="HorizontalContentAlignment" Value="Center"/>
             <Setter Property="Template">
                 <Setter.Value>
                     <ControlTemplate TargetType="Button">
                         <Border x:Name="Surface" CornerRadius="5" Background="{TemplateBinding Background}"
                                 BorderBrush="Transparent" BorderThickness="1" Padding="{TemplateBinding Padding}">
-                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" RecognizesAccessKey="True"/>
+                            <ContentPresenter HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}" VerticalAlignment="Center" RecognizesAccessKey="True"/>
                         </Border>
                         <ControlTemplate.Triggers>
                             <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Surface" Property="BorderBrush" Value="#A7C3D7"/></Trigger>
@@ -23,6 +24,11 @@
                 </Setter.Value>
             </Setter>
         </Style>
+        <Style x:Key="SectionButton" TargetType="Button" BasedOn="{StaticResource DesktopButton}">
+            <Setter Property="Background" Value="Transparent"/>
+            <Setter Property="MinHeight" Value="26"/>
+            <Setter Property="Padding" Value="5,1"/>
+        </Style>
     </UserControl.Resources>
     <Grid>
         <Grid.RowDefinitions>
@@ -30,8 +36,11 @@
             <RowDefinition Height="*"/>
         </Grid.RowDefinitions>
         <DockPanel Background="#222B39" LastChildFill="True">
-            <Button x:Name="SettingsAction" Style="{StaticResource DesktopButton}" Content="_Settings"
-                    DockPanel.Dock="Right" Margin="0,0,18,0" VerticalAlignment="Center"/>
+            <Button x:Name="SettingsAction" Style="{StaticResource DesktopButton}" Width="38" Padding="0"
+                    DockPanel.Dock="Right" Margin="0,0,18,0" VerticalAlignment="Center"
+                    AutomationProperties.Name="Settings" ToolTip="Settings (F2)">
+                <TextBlock Text="&#xE713;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="18"/>
+            </Button>
             <TextBlock x:Name="LibraryStatus" DockPanel.Dock="Right" Foreground="#B7CADC"
                        VerticalAlignment="Center" Margin="12,0" MaxWidth="280" TextTrimming="CharacterEllipsis"
                        AutomationProperties.LiveSetting="Polite"/>
@@ -70,7 +79,7 @@
                                                    TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
                                     </DockPanel>
                                     <Border x:Name="SectionHeader" Visibility="Collapsed" Background="#2A3748"
-                                            CornerRadius="3" Padding="7,6" Margin="0,2">
+                                            CornerRadius="3" Padding="3,1" Margin="0,2">
                                         <Border.ContextMenu>
                                             <ContextMenu>
                                                 <MenuItem Header="Collapse all" Click="CollapseAllClicked"/>
@@ -78,10 +87,18 @@
                                             </ContextMenu>
                                         </Border.ContextMenu>
                                         <DockPanel LastChildFill="True">
-                                            <TextBlock Text="{Binding Chevron}" Foreground="#B7CADC" Width="16"/>
-                                            <TextBlock Text="{Binding Count}" Foreground="#B7CADC" DockPanel.Dock="Right" Margin="8,0,2,0"/>
-                                            <TextBlock Text="{Binding Name}" ToolTip="{Binding Name}" FontWeight="SemiBold"
-                                                       TextTrimming="CharacterEllipsis"/>
+                                            <Button Style="{StaticResource SectionButton}" Content="{Binding Chevron}"
+                                                    DockPanel.Dock="Left" Width="26" Foreground="#B7CADC" Focusable="False"
+                                                    AutomationProperties.Name="{Binding ExpandLabel}" Click="ExpandSectionClicked"/>
+                                            <Button Style="{StaticResource SectionButton}" Click="OpenSectionClicked" Focusable="False"
+                                                    HorizontalContentAlignment="Stretch"
+                                                    AutomationProperties.Name="{Binding Name}">
+                                                <DockPanel>
+                                                    <TextBlock Text="{Binding Count}" Foreground="#B7CADC" DockPanel.Dock="Right" Margin="8,0,2,0"/>
+                                                    <TextBlock Text="{Binding Name}" ToolTip="{Binding Name}" FontWeight="SemiBold"
+                                                               TextTrimming="CharacterEllipsis"/>
+                                                </DockPanel>
+                                            </Button>
                                         </DockPanel>
                                     </Border>
                                 </Grid>
@@ -97,6 +114,45 @@
                 </DockPanel>
             </Border>
             <Grid Grid.Column="1">
+                <DockPanel x:Name="CollectionPane" Visibility="Collapsed" Margin="20,18,14,12">
+                    <TextBlock x:Name="CollectionTitle" DockPanel.Dock="Top" FontSize="24" FontWeight="SemiBold"
+                               AutomationProperties.HeadingLevel="Level1" Margin="0,0,0,14" TextTrimming="CharacterEllipsis"/>
+                    <ListBox x:Name="CollectionGrid" Background="Transparent" BorderThickness="0" Focusable="False"
+                             ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                             VirtualizingPanel.VirtualizationMode="Recycling" AutomationProperties.Name="Collection games">
+                        <ListBox.ItemContainerStyle>
+                            <Style TargetType="ListBoxItem">
+                                <Setter Property="Focusable" Value="False"/>
+                                <Setter Property="Template">
+                                    <Setter.Value><ControlTemplate TargetType="ListBoxItem"><ContentPresenter/></ControlTemplate></Setter.Value>
+                                </Setter>
+                            </Style>
+                        </ListBox.ItemContainerStyle>
+                        <ListBox.ItemTemplate>
+                            <DataTemplate>
+                                <ItemsControl ItemsSource="{Binding}">
+                                    <ItemsControl.ItemsPanel>
+                                        <ItemsPanelTemplate><StackPanel Orientation="Horizontal"/></ItemsPanelTemplate>
+                                    </ItemsControl.ItemsPanel>
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate>
+                                            <Button Style="{StaticResource DesktopButton}" Width="124" Margin="0,0,12,12"
+                                                    Padding="4" Click="GridGameClicked" ToolTip="{Binding Name}"
+                                                    AutomationProperties.Name="{Binding Name}">
+                                                <StackPanel Width="112">
+                                                    <Border Height="157" Background="#212B38" ClipToBounds="True">
+                                                        <Image Source="{Binding Poster}" Stretch="Uniform"/>
+                                                    </Border>
+                                                    <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis" Margin="3,7,3,5"/>
+                                                </StackPanel>
+                                            </Button>
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+                            </DataTemplate>
+                        </ListBox.ItemTemplate>
+                    </ListBox>
+                </DockPanel>
                 <TextBlock x:Name="EmptyMessage" Text="Your library is empty" FontSize="22"
                            Margin="22" TextWrapping="Wrap" VerticalAlignment="Center" HorizontalAlignment="Center"/>
                 <Grid x:Name="DetailsHost"/>

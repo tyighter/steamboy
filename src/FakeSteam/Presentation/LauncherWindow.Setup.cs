@@ -28,13 +28,13 @@ public partial class LauncherWindow
 
     private static Border SetupAction(string label, string action, Action run)
     {
-        var button = new Button { Content = action, MinWidth = 105 };
+        var button = new Button();
         button.Click += (_, _) => run();
-        var header = new DockPanel();
-        DockPanel.SetDock(button, Dock.Right);
-        header.Children.Add(button);
-        header.Children.Add(new TextBlock { Text = label, FontSize = 18, VerticalAlignment = VerticalAlignment.Center });
-        return new Border { Child = header, BorderThickness = new Thickness(2) };
+        return new Border
+        {
+            Child = SettingsActionHeader(button, label, action),
+            BorderThickness = new Thickness(1)
+        };
     }
 
     private async Task SaveLogoPreference()
