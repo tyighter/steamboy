@@ -56,7 +56,7 @@ internal sealed partial class LaunchBoxMedia(Settings settings, LauncherLog log,
             return new Query(game.Key, ShortcutTitleKey(game.Name), platforms, inferred,
                 chosen == 0 ? edit?.LaunchBoxId ?? id : chosen, spine);
         }).ToArray();
-        var key = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes("15\n" + JsonSerializer.Serialize(queries))));
+        var key = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes("16\n" + JsonSerializer.Serialize(queries))));
         var now = DateTime.UtcNow;
         var stale = File.GetLastWriteTimeUtc(archive) < now.AddDays(-7);
         if (key == previousKey && (!catalog.IsCompleted || !stale || refreshAttempt > now.AddHours(-1)))
@@ -238,6 +238,7 @@ internal sealed partial class LaunchBoxMedia(Settings settings, LauncherLog log,
         if (selected.Count == 0) return [];
         var records = new Dictionary<uint, (GameMetadata Metadata, string? Video, string? Title)>();
         var debutsByTitle = new Dictionary<string, (DateOnly? GameCube, DateOnly? N64, DateOnly? Other)>();
+        var n64EraPorts = new HashSet<string>();
         var artwork = new Dictionary<uint, Dictionary<SteamArtworkSlot, List<Uri>>>();
         var screenshots = new Dictionary<uint, List<MediaItem>>();
         var spines = new Dictionary<uint, List<SpineImage>>();
@@ -254,13 +255,16 @@ internal sealed partial class LaunchBoxMedia(Settings settings, LauncherLog log,
                     var titleKey = ShortcutTitleKey(title);
                     var earliest = ReleaseBound(release, latest: false) ?? DateOnly.MinValue;
                     var debuts = debutsByTitle.GetValueOrDefault(titleKey);
-                    switch (NormalizePlatform(platform))
+                    var platformKey = NormalizePlatform(platform);
+                    switch (platformKey)
                     {
                         case "gamecube": debuts.GameCube = Earlier(debuts.GameCube, earliest); break;
                         case "n64": debuts.N64 = Earlier(debuts.N64, earliest); break;
                         default: debuts.Other = Earlier(debuts.Other, earliest); break;
                     }
                     debutsByTitle[titleKey] = debuts;
+                    if (IsN64EraPort(titleKey, platformKey, earliest))
+                        n64EraPorts.Add(titleKey);
                 }
                 if (!selected.Contains(id)) continue;
                 records[id] = (new GameMetadata(platform, release, Field(item, "Genres"), Field(item, "Developer"),
@@ -320,8 +324,9 @@ internal sealed partial class LaunchBoxMedia(Settings settings, LauncherLog log,
             var platform = NormalizePlatform(metadata.Platform);
             if (record.Title is { } title && platform is "gamecube" or "n64")
             {
-                var releases = debutsByTitle.GetValueOrDefault(ShortcutTitleKey(title));
-                if (platform == "n64" && releases.GameCube is null && releases.Other is null)
+                var titleKey = ShortcutTitleKey(title);
+                var releases = debutsByTitle.GetValueOrDefault(titleKey);
+                if (platform == "n64" && !n64EraPorts.Contains(titleKey))
                     metadata = metadata with { N64Exclusive = true };
                 else if (platform == "gamecube" && ReleaseBound(metadata.ReleaseDate, latest: true) is { } debut &&
                     (releases.Other is null || debut < releases.Other) && (releases.N64 is null || debut < releases.N64))
@@ -335,6 +340,20 @@ internal sealed partial class LaunchBoxMedia(Settings settings, LauncherLog log,
 
         static DateOnly Earlier(DateOnly? existing, DateOnly candidate) =>
             existing is { } previous && previous < candidate ? previous : candidate;
+    }
+
+    private static bool IsN64EraPort(string titleKey, string platform, DateOnly earliest)
+    {
+        // The corner represents exclusivity during the N64's original retail run, which ended in 2002.
+        if (earliest.Year > 2002 || platform is "" or "n64" or "nintendo64dd") return false;
+
+        // Perfect Dark on Game Boy Color was a separate game with the same title.
+        if (titleKey == "perfectdark" && platform == "gbc") return false;
+
+        // Some modern reissues have no release date in LaunchBox.
+        return earliest != DateOnly.MinValue || platform is not (
+            "ds" or "3ds" or "wii" or "wiiu" or "switch" or "switch2" or
+            "xbox360" or "xboxone" or "xboxseries" or "ps3" or "ps4" or "ps5" or "psp" or "psvita");
     }
 
     private static DateOnly? ReleaseBound(string? release, bool latest)

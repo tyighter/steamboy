@@ -11,7 +11,7 @@
     <UseWindowsForms>true</UseWindowsForms>
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <ApplicationIcon>../../assets/SteamBoy.ico</ApplicationIcon>
-    <Version>0.1.8</Version>
+    <Version>0.1.9</Version>
     <SkiaSharpVersion>4.155.2</SkiaSharpVersion>
     <PublishReadyToRun>true</PublishReadyToRun>
     <PublishSingleFile>false</PublishSingleFile>

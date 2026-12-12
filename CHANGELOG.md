@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.1.9
+
+### Startup
+
+- The startup animation fits inside the launcher’s window on the same display, including when SteamBoy reopens from the tray. The logo scales down to fit smaller windows.
+
+### XMB
+
+- Choose **Expansive** from **Settings → Wallpaper & trailers → Wallpaper mode** to pan the wallpaper horizontally as you switch columns. The wallpaper stays vertically centered while you browse.
+- The **Recents**, **Collections**, and **Settings** columns use transparent white outline icons and the same selection glow as console icons.
+
+### Cover overlays
+
+- The N64 **Only For** badge uses releases from the original Nintendo 64 era. Modern re-releases no longer remove the badge, and titles with contemporary ports still skip it.
+
 ## 0.1.8
 
 ### Desktop library

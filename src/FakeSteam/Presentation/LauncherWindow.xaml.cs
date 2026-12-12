@@ -75,7 +75,7 @@ public partial class LauncherWindow : Window
         SettingsRow.HomeTrailers or SettingsRow.TrailerDelay=>ThemeIndex==0,
         SettingsRow.StandardAngles => ThemeIndex == 0 || xmbEnabled,
         SettingsRow.StandardBoxes or SettingsRow.StandardSelector or SettingsRow.CoverSpacing => ThemeIndex == 0,
-        SettingsRow.WallpaperMode => ThemeIndex == 0,
+        SettingsRow.WallpaperMode => SupportsExpansiveWallpaper,
         SettingsRow.Fullscreen => !desktopMode,
         SettingsRow.WallpaperAlignment => !adventureEnabled && !ExpansiveWallpaper,
         SettingsRow.StaticWallpaper or SettingsRow.Wallpaper or SettingsRow.WallpaperRandomStart or SettingsRow.WallpaperAudio=>!adventureEnabled,
@@ -246,9 +246,10 @@ public partial class LauncherWindow : Window
 
         {
 
-            var source = (HwndSource)PresentationSource.FromVisual(this);
+            var handle = new WindowInteropHelper(this).Handle;
+            HwndSource.FromHwnd(handle)?.AddHook(DisplayMessage);
 
-            source.AddHook(DisplayMessage);
+            LoadWindowMode();
 
         };
 
@@ -259,8 +260,6 @@ public partial class LauncherWindow : Window
             if (initialized) return;
 
             initialized = true;
-
-            LoadWindowMode();
 
             await Refresh();
 

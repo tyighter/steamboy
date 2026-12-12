@@ -691,10 +691,35 @@ class Check {
    Require(Near(Offset().Y,(450-poster.Height)/2),"Returning to Recent settles at the vertical center");
   }
   Set("xmbEnabled",true);
+  Require(Available("WallpaperMode")&&!Available("WallpaperAlignment"),"XMB exposes the shared expansive wallpaper mode");
+  Set("wallpaperPanPosition",new Point(0,1));
+  Set("wallpaperPanVelocity",new Vector(0,-1));
+  Invoke(window,"FrameWallpaper",true);
+  Require(Near(Offset().Y,(450-poster.Height)/2),"Entering XMB immediately centers the wallpaper vertically");
+  Set("xmbColumn",1);
+  Invoke(window,"FrameWallpaper",true);
+  if(SystemParameters.ClientAreaAnimation)
+  {
+   Invoke(window,"StepWallpaperPan",.08);
+   var moving=Offset();
+   Require(moving.X<0&&moving.X>(800-poster.Width)/2&&Near(moving.Y,(450-poster.Height)/2),
+     "Changing XMB columns animates horizontally without vertical drift");
+  }
+  Frame();
+  Require(Near(Offset().X,(800-poster.Width)/2),"The middle XMB column centers the wallpaper horizontally");
+  Set("xmbGameIndex",2);
+  Frame();
+  Require(Near(Offset().X,(800-poster.Width)/2)&&Near(Offset().Y,(450-poster.Height)/2),
+      "Moving down inside an XMB column leaves the wallpaper in place");
+  Set("xmbColumn",2);
+  Frame();
+  Require(Near(Offset().X+poster.Width,800)&&Near(Offset().Y,(450-poster.Height)/2),
+      "The last XMB column reaches the right edge while staying vertically centered");
+  mode.SelectedIndex=0;
   Frame();
   Require(Near(Canvas.GetLeft(poster)+poster.Width,800)&&Near(Canvas.GetTop(poster)+poster.Height,450)&&
-      poster.RenderTransform.Value.IsIdentity,"XMB uses the saved anchor when Standard is expansive");
-  Require(!Available("WallpaperMode")&&Available("WallpaperAlignment"),"XMB shows the anchor setting");
+      poster.RenderTransform.Value.IsIdentity,"XMB anchored mode restores the saved anchor");
+  Require(Available("WallpaperMode")&&Available("WallpaperAlignment"),"XMB anchored mode exposes the anchor setting");
   Set("xmbEnabled",false);
   Set("bladesEnabled",true);
   Require(!Available("WallpaperMode")&&Available("WallpaperAlignment"),"Blades shows the anchor setting");

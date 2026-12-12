@@ -47,7 +47,7 @@ public partial class LauncherWindow
             if (mediaWidth <= 0 || mediaHeight <= 0) return;
 
             const double bleed = 1.32;
-            // Expansive needs room to pan on both axes, including when the media matches the screen.
+            // Overscan leaves room to pan even when the media matches the screen.
             var scale = Math.Max(width * (expansive ? bleed : 1) / mediaWidth,
                 height * (horizonHome ? 1 : bleed) / mediaHeight);
             element.Width = mediaWidth * scale;
@@ -81,6 +81,11 @@ public partial class LauncherWindow
     {
         var previous = wallpaperPanTarget;
         wallpaperPanTarget = target;
+        if (xmbEnabled)
+        {
+            wallpaperPanPosition.Y = target.Y;
+            wallpaperPanVelocity.Y = 0;
+        }
         if (previous is null || !animate || !CarouselMotion.Enabled)
         {
             StopWallpaperPan();
@@ -135,6 +140,9 @@ public partial class LauncherWindow
 
     private Point ExpansiveWallpaperPosition()
     {
+        if (xmbEnabled)
+            return new Point(Math.Clamp(xmbColumn / (double)XmbSettingsColumn, 0, 1), .5);
+
         var (index, count) = shelf switch
         {
             Shelf.Collections => (StandardCollectionPosition, StandardCollectionIndices.Length),

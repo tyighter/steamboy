@@ -214,9 +214,9 @@ public sealed class XmbMenu : Grid
         }
     }
 
-    private static readonly DropShadowEffect ConsoleSelectionGlow = CreateConsoleSelectionGlow();
+    private static readonly DropShadowEffect ColumnSelectionGlow = CreateColumnSelectionGlow();
 
-    private static DropShadowEffect CreateConsoleSelectionGlow()
+    private static DropShadowEffect CreateColumnSelectionGlow()
     {
         var glow = new DropShadowEffect
         {
@@ -240,19 +240,16 @@ public sealed class XmbMenu : Grid
             }
             else
             {
-                var icon = new Border
+                var icon = new Path
                 {
-                    Width = 117, Height = 117, CornerRadius = StandardControls.XmbRadius,
-                    Background = StandardControls.XmbSecondary, BorderThickness = new Thickness(2),
-                    Child = new Path
-                    {
-                        Data = Geometry.Parse(i == 0 ? "M 12,5 A 15,15 0 1 1 3,18 M 3,7 L 3,18 14,18 M 18,10 L 18,20 25,24"
-                            : i <= collections.Count + 1 ? "M 3,9 H 13 L 17,13 H 33 V 29 H 3 Z M 3,13 H 17"
-                            : "M 5,8 L 31,8 M 5,18 L 31,18 M 5,28 L 31,28 M 12,3 L 12,13 M 25,13 L 25,23 M 15,23 L 15,33"),
-                        Stroke = Brushes.White, StrokeThickness = 2, Stretch = Stretch.Uniform, Margin = new Thickness(25.5)
-                    }
+                    Width = 72, Height = 72,
+                    Data = Geometry.Parse(i == 0 ? "M 12,5 A 15,15 0 1 1 3,18 M 3,7 L 3,18 14,18 M 18,10 L 18,20 25,24"
+                        : i <= collections.Count + 1 ? "M 3,9 H 13 L 17,13 H 33 V 29 H 3 Z M 3,13 H 17"
+                        : "M 5,8 L 31,8 M 5,18 L 31,18 M 5,28 L 31,28 M 12,3 L 12,13 M 25,13 L 25,23 M 15,23 L 15,33"),
+                    Stroke = Brushes.White, StrokeThickness = 3, Stretch = Stretch.Uniform,
+                    StrokeStartLineCap = PenLineCap.Round, StrokeEndLineCap = PenLineCap.Round, StrokeLineJoin = PenLineJoin.Round
                 };
-                At(icon, 12.5, 0);
+                At(icon, 35, 22.5);
                 tile.Children.Add(icon);
             }
             var label=Text(17);label.Text=i==0 ? "Recents" : i==collections.Count+2 ? "Settings" : i==collections.Count+1 ? "Collections" : collections[i-1].Name;
@@ -274,13 +271,7 @@ public sealed class XmbMenu : Grid
             var active = index == selected;
             var label = tile.Children[1];
             var wasActive = label.Visibility == Visibility.Visible;
-            if (tile.Children[0] is Image cover)
-                cover.Effect = active ? ConsoleSelectionGlow : null;
-            else if (tile.Children[0] is Border icon)
-            {
-                icon.Background = active ? StandardControls.XmbPrimary : StandardControls.XmbSecondary;
-                icon.BorderBrush = active ? Brushes.White : Brushes.Transparent;
-            }
+            tile.Children[0].Effect = active ? ColumnSelectionGlow : null;
             if (active != wasActive || !animate)
             {
                 Animate(tile, OpacityProperty, active ? 1 : .42, animate);

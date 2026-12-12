@@ -34,10 +34,15 @@ class Check {
     Invoke(window,"ApplyTheme",0);await window.Dispatcher.InvokeAsync(()=>{},DispatcherPriority.ContextIdle);
     Require(((Panel)Field(window,"Cases")).Children.Count>0,"Switching to Standard builds its shelves");
     Invoke(window,"ApplyTheme",2);var reveal=Stopwatch.StartNew();Invoke(window,"ResetToHome");await window.Dispatcher.InvokeAsync(()=>{},DispatcherPriority.ContextIdle);Console.WriteLine("Resident home reset "+reveal.ElapsedMilliseconds+" ms");
-    var task=(Task)typeof(App).GetMethod("StartBoot",BindingFlags.NonPublic|BindingFlags.Static)!.Invoke(null,new object[]{false})!;await task;
+    var clientBounds=typeof(App).Assembly.GetType("FakeSteam.Windows.Desktop")!
+        .GetMethod("ClientWindowBounds",BindingFlags.NonPublic|BindingFlags.Static)!;
+    var bounds=(System.Drawing.Rectangle)clientBounds.Invoke(null,[window])!;
+    var task=(Task)typeof(App).GetMethod("StartBoot",BindingFlags.NonPublic|BindingFlags.Static)!.Invoke(null,[true,bounds])!;await task;
     var boot=(Window)task.GetType().GetProperty("Result")!.GetValue(task)!;
     try{
      Require(boot.Dispatcher.Thread.ManagedThreadId!=Thread.CurrentThread.ManagedThreadId,"Startup animation owns an independent UI thread");
+     var bootBounds=await boot.Dispatcher.InvokeAsync(()=>(System.Drawing.Rectangle)clientBounds.Invoke(null,[boot])!);
+     Require(!bounds.IsEmpty&&bootBounds==bounds,"Startup animation covers the launcher client area on the same display");
      int ticks=0;DispatcherTimer? timer=null;await boot.Dispatcher.InvokeAsync(()=>{timer=new DispatcherTimer{Interval=TimeSpan.FromMilliseconds(20)};timer.Tick+=(_,_)=>Interlocked.Increment(ref ticks);timer.Start();});
      Thread.Sleep(300);Require(Volatile.Read(ref ticks)>=5,"Animation dispatcher keeps running while home UI is busy");
      await boot.Dispatcher.InvokeAsync(()=>timer!.Stop());

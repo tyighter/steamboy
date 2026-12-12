@@ -5,6 +5,7 @@ using System.Windows.Media;
 using System.Windows.Media.Animation;
 using System.Windows.Shapes;
 using System.Windows.Threading;
+using FakeSteam.Windows;
 
 
 namespace FakeSteam.Presentation;
@@ -22,7 +23,7 @@ internal sealed class BootWindow : Window
     [return: MarshalAs(UnmanagedType.Bool)]
     private static extern bool PlaySound(string? sound, IntPtr module, uint flags);
 
-    public BootWindow()
+    public BootWindow(System.Drawing.Rectangle bounds)
     {
         Title = "SteamBoy";
         Cursor = System.Windows.Input.Cursors.None;
@@ -30,7 +31,8 @@ internal sealed class BootWindow : Window
         Icon = System.Windows.Media.Imaging.BitmapFrame.Create(new Uri("pack://application:,,,/SteamBoy;component/Branding/SteamBoy.ico"));
         WindowStyle = WindowStyle.None;
         ResizeMode = ResizeMode.NoResize;
-        WindowState = WindowState.Maximized;
+        if (bounds.IsEmpty) WindowState = WindowState.Maximized;
+        else SourceInitialized += (_, _) => Desktop.PlaceWindow(this, bounds);
         Background = new SolidColorBrush(Color.FromRgb(54, 62, 142));
         Topmost = true;
         ShowInTaskbar = false;
@@ -65,7 +67,12 @@ internal sealed class BootWindow : Window
         var logo = new Grid { HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
         logo.Children.Add(letters);
         logo.Children.Add(CreateShine(letters));
-        screen.Children.Add(logo);
+        screen.Children.Add(new Viewbox
+        {
+            StretchDirection = StretchDirection.DownOnly,
+            Margin = new Thickness(24),
+            Child = new Border { Padding = new Thickness(0, 75, 0, 75), Child = logo }
+        });
         Content = screen;
         var i = 0;
         foreach (var letter in "SteamBoy")

@@ -1030,9 +1030,10 @@ class Check
      var unmatched = game with { Key = "fixture:3", Name = "Fixture Unmatched" };
      var n64Exclusive = game with { Key = "fixture:4", Name = "Fixture N64 Exclusive" };
      var n64Port = game with { Key = "fixture:5", Name = "Army Men: Sarge's Heroes" };
+     var perfectDark = game with { Key = "fixture:6", Name = "Perfect Dark" };
      Game[] gameCubeGames = [launchExclusive, dayOnePort, unmatched];
      var gameCubeLibrary = library with { Collections = [new SteamCollection("gamecube", "GameCube", gameCubeGames),
-         new SteamCollection("n64", "Nintendo 64", [n64Exclusive, n64Port])] };
+         new SteamCollection("n64", "Nintendo 64", [n64Exclusive, n64Port, perfectDark])] };
      var log = new LauncherLog(Path.Combine(root, "gamecube.log"));
      var gameCubeTheme = new ThemeAssets(settings, gameCubeLibrary, log);
      using (var zip = ZipFile.Open(Path.Combine(settings.BaseDirectory, "launchbox-catalog.zip"), ZipArchiveMode.Create))
@@ -1044,15 +1045,19 @@ class Check
                <Game><DatabaseID>3</DatabaseID><Name>Fixture Day One Port</Name><Platform>Nintendo GameCube</Platform><ReleaseDate>2003-09-16</ReleaseDate></Game>
                <Game><DatabaseID>4</DatabaseID><Name>Fixture Day One Port</Name><Platform>Microsoft Xbox</Platform><ReleaseDate>2003-09-16</ReleaseDate></Game>
                <Game><DatabaseID>5</DatabaseID><Name>Fixture N64 Exclusive</Name><Platform>Nintendo 64</Platform><ReleaseDate>1997-08-25</ReleaseDate></Game>
+               <Game><DatabaseID>6</DatabaseID><Name>Fixture N64 Exclusive</Name><Platform>Nintendo Switch</Platform></Game>
                <Game><DatabaseID>7</DatabaseID><Name>Army Men: Sarge's Heroes</Name><Platform>Nintendo 64</Platform><ReleaseDate>1999-09-29</ReleaseDate></Game>
                <Game><DatabaseID>8</DatabaseID><Name>Army Men: Sarge's Heroes</Name><Platform>Sony Playstation</Platform><ReleaseDate>2000-01-31</ReleaseDate></Game>
+               <Game><DatabaseID>9</DatabaseID><Name>Perfect Dark</Name><Platform>Nintendo 64</Platform><ReleaseDate>2000-05-22</ReleaseDate></Game>
+               <Game><DatabaseID>10</DatabaseID><Name>Perfect Dark</Name><Platform>Nintendo Game Boy Color</Platform><ReleaseDate>2000-08-28</ReleaseDate></Game>
+               <Game><DatabaseID>11</DatabaseID><Name>Perfect Dark</Name><Platform>Microsoft Xbox 360</Platform><ReleaseDate>2010-03-17</ReleaseDate></Game>
              </LaunchBox>
              """);
      var catalogType = T("Presentation.LaunchBoxMedia");
      object LoadCatalog()
      {
          var catalog = Activator.CreateInstance(catalogType, settings, log, CancellationToken.None)!;
-         ((Task)Call(catalogType, "Prepare", catalog, new Game[] { launchExclusive, dayOnePort, unmatched, n64Exclusive, n64Port },
+         ((Task)Call(catalogType, "Prepare", catalog, new Game[] { launchExclusive, dayOnePort, unmatched, n64Exclusive, n64Port, perfectDark },
              gameCubeTheme)!).GetAwaiter().GetResult();
          return catalog;
      }
@@ -1078,9 +1083,10 @@ class Check
      var n64ExclusiveCover = gameCubeTheme.Get(n64Exclusive).Cover!;
      var n64PortCover = gameCubeTheme.Get(n64Port).Cover!;
      Require(Pixel(n64ExclusiveCover, 595, 5) == Pixel(n64Corner, 595, 5) &&
+         Pixel(gameCubeTheme.Get(perfectDark).Cover!, 595, 5) == Pixel(n64Corner, 595, 5) &&
          Pixel(n64PortCover, 595, 5) != Pixel(n64Corner, 595, 5) &&
          Pixel(n64ExclusiveCover, 300, 825) == Pixel(n64PortCover, 300, 825),
-         "The N64 Only For corner excludes Army Men with its later PlayStation port and preserves the badge bar");
+         "The N64 Only For corner survives modern reissues and separate games while excluding original-era ports");
      var matched = Call(catalogType, "Get", reloadedCatalog, n64Exclusive)!;
      var n64Metadata = (GameMetadata)matched.GetType().GetProperty("Metadata")!.GetValue(matched)!;
      var bakedWithCorner = (string)Call(rendererType, "ApplyN64", renderer, n64PortCover, n64Metadata, Array.Empty<string>(), true)!;

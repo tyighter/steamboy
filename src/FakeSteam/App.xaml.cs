@@ -1,5 +1,8 @@
 ﻿using System.Windows;
 
+using System.Windows.Interop;
+using FakeSteam.Windows;
+
 namespace FakeSteam;
 
 public partial class App : Application
@@ -36,7 +39,7 @@ public partial class App : Application
         var offerSetup = e.Args.Length == 0 && !File.Exists(setupMarker) &&
             !File.Exists(config) && !File.Exists(Path.Combine(runtime, "theme.json"));
         PortableStorage.Configure(Path.GetDirectoryName(config)!);
-        var boot = await StartBoot(!resident);
+        Presentation.BootWindow? boot = null;
         var log = new LauncherLog(Path.Combine(Path.GetDirectoryName(Path.GetFullPath(config))!, "launcher.log"));
         DispatcherUnhandledException += (_, args) => log.Write($"Unhandled launcher UI exception: {args.Exception}");
         try
@@ -57,6 +60,11 @@ public partial class App : Application
             launcher.Topmost = false;
             launcher.ShowActivated = false;
             if (resident) { launcher.Opacity = 0; launcher.ShowInTaskbar = false; }
+            else
+            {
+                new WindowInteropHelper(launcher).EnsureHandle();
+                boot = await StartBoot(true, Desktop.ClientWindowBounds(launcher));
+            }
             var loaded = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
             launcher.StartupReady += async (_, _) =>
             {
@@ -65,11 +73,10 @@ public partial class App : Application
                 {
                     launcher.HideResident();
                     launcher.Opacity = 1;
-                    await boot.Dispatcher.InvokeAsync(boot.Close);
                     loaded.TrySetResult();
                     return;
                 }
-                await boot.AnimationCompleted;
+                await boot!.AnimationCompleted;
                 await launcher.Dispatcher.InvokeAsync(()=>{},System.Windows.Threading.DispatcherPriority.ContextIdle);
                 await launcher.TakeForeground();
                 await boot.Dispatcher.InvokeAsync(boot.Close);
@@ -97,7 +104,7 @@ public partial class App : Application
                 {
                     // Use an independent UI thread on resident launches too, so rebuilding
                     // the home screen cannot stop the letters halfway through their motion.
-                    animation = await StartBoot(true);
+                    animation = await StartBoot(true, Desktop.ClientWindowBounds(launcher));
                     launcher.ResetToHome();
                     launcher.ShowInTaskbar = true;
                     launcher.ShowActivated = false;
@@ -121,19 +128,19 @@ public partial class App : Application
         }
         catch (Exception ex)
         {
-            await boot.Dispatcher.InvokeAsync(boot.Close);
+            if (boot is not null) await boot.Dispatcher.InvokeAsync(boot.Close);
             log.Write(ex.ToString());
             MessageBox.Show(ex.Message, "Launcher could not start", MessageBoxButton.OK, MessageBoxImage.Error);
             Shutdown(1);
         }
     }
 
-    private static Task<Presentation.BootWindow> StartBoot(bool visible)
+    private static Task<Presentation.BootWindow> StartBoot(bool visible, System.Drawing.Rectangle bounds)
     {
         var ready=new TaskCompletionSource<Presentation.BootWindow>(TaskCreationOptions.RunContinuationsAsynchronously);
         var thread=new Thread(()=>{
             try{
-                var window=new Presentation.BootWindow();
+                var window=new Presentation.BootWindow(bounds);
                 window.Closed+=(_,_)=>window.Dispatcher.BeginInvokeShutdown(System.Windows.Threading.DispatcherPriority.Background);
                 window.ContentRendered+=(_,_)=>ready.TrySetResult(window);
                 if(visible)window.Show();else ready.TrySetResult(window);

@@ -28,7 +28,8 @@ public partial class LauncherWindow
     private sealed record WallpaperPlayback(bool RandomStart=false,bool Audio=false,string? VideoFolder=null,
         WallpaperAnchor Alignment=WallpaperAnchor.Center, WallpaperMode Mode=WallpaperMode.Anchored);
     private WallpaperPlayback wallpaperPlayback=new();
-    private bool ExpansiveWallpaper => ThemeIndex == 0 && wallpaperPlayback.Mode == WallpaperMode.Expansive;
+    private bool SupportsExpansiveWallpaper => ThemeIndex is 0 or 2;
+    private bool ExpansiveWallpaper => SupportsExpansiveWallpaper && wallpaperPlayback.Mode == WallpaperMode.Expansive;
     private int WallpaperAnchorIndex => Math.Max(0, Array.FindIndex(wallpaperAnchors, point => point.Anchor == wallpaperPlayback.Alignment));
     private int wallpaperAnchorCursor;
     private bool cancelWallpaperMode;
