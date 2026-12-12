@@ -141,6 +141,7 @@ public sealed partial class ThemeAssets
 
         var projectAssets = Path.Combine(ImageFilePicker.FindProjectDirectory(settings), "assets");
         var packagedAssets = Path.Combine(AppContext.BaseDirectory, "assets");
+        IndexXmbConsoleIcons(projectAssets, packagedAssets, log);
         var coverFolder = new[] { Path.Combine(projectAssets, "Collection Covers"),
             Path.Combine(packagedAssets, "Collection Covers"), Path.Combine(root, "Collection Covers") }
             .FirstOrDefault(Directory.Exists) ?? Path.Combine(projectAssets, "Collection Covers");

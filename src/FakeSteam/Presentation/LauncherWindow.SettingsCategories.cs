@@ -92,6 +92,7 @@ public partial class LauncherWindow
         ResizeMode = fullscreen ? ResizeMode.NoResize : ResizeMode.CanResize;
         Topmost = fullscreen && startupComplete;
         Desktop.Fit(this, settings.Monitor, fullscreen);
+        Desktop.StyleCaption(this, desktopMode);
     }
 
     private void SetupSettingsCategories()
@@ -118,7 +119,7 @@ public partial class LauncherWindow
             new("Sound", [(SettingsRow.ThemeSounds, ThemeSoundsRow), (SettingsRow.AdventureAmbience, AdventureAmbienceRow)]),
             new("Screenshots", [(SettingsRow.ScreenshotInterval, ScreenshotIntervalRow), (SettingsRow.ScreenshotCleanup, ScreenshotCleanupRow)]),
             new("Library", [(SettingsRow.RecentCount, RecentSettingsRow), (SettingsRow.ScanSpines, ScanSpinesRow), (SettingsRow.LibraryTools, LibraryToolsRow),
-                (SettingsRow.SyncLibraryArtwork, SyncLibraryArtworkRow),
+                (SettingsRow.HiddenGames, HiddenGamesRow), (SettingsRow.SyncLibraryArtwork, SyncLibraryArtworkRow),
                 (SettingsRow.ShortcutFolder, ShortcutFolderRow), (SettingsRow.ScanShortcuts, ScanShortcutsRow), (SettingsRow.AddShortcut, AddShortcutRow),
                 (SettingsRow.EpicGames, EpicGamesRow)]),
             new("Recomp Launcher", [(SettingsRow.RecompGames, RecompGamesRow)]),
@@ -181,6 +182,7 @@ public partial class LauncherWindow
             (StaticWallpaperRow, "Static image wallpaper", "Choose image"),
             (ControllerSetupRow, "Controller mapping and input test", "Open"),
             (LibraryToolsRow, "Library tools and search", "Open"),
+            (HiddenGamesRow, "Hidden games", "Open"),
             (SyncLibraryArtworkRow, "Sync artwork to Steam", "Sync"),
             (ScanSpinesRow, "Scan for missing left spines", "Scan and review"),
             (ShortcutFolderRow, "Shortcut import folder", "Browse"),

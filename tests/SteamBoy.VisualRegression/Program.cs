@@ -254,9 +254,9 @@ class Check
      var displayedNotes = notesContent.Children.OfType<TextBlock>()
        .Select(line => new System.Windows.Documents.TextRange(line.ContentStart, line.ContentEnd).Text).ToArray();
      if (!notes.IsVisible || !noteTitle.Text.EndsWith(version) || displayedNotes.Length == 0 ||
-         version == "0.1.8" && (new[] { "cover tiles", "gear", "Steam grid folder", "application ID", "F5" }
+         version == "0.1.8" && (new[] { "cover tiles", "gear", "Steam grid folder", "application ID", "F5", "Collapse all", "Hidden games", "wireframe PNGs" }
            .Any(change => !displayedNotes.Any(line => line.Contains(change))) ||
-           displayedNotes.Any(line => line.Contains("Use live scene") || line.Contains("Collapse all"))))
+           displayedNotes.Any(line => line.Contains("Use live scene"))))
        throw new InvalidOperationException("The first-launch panel did not load the current release notes.");
      window.UpdateLayout();
      var notesImage = new RenderTargetBitmap((int)view.ActualWidth, (int)view.ActualHeight, 96, 96, PixelFormats.Pbgra32);

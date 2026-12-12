@@ -3,6 +3,7 @@ using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Animation;
+using System.Windows.Media.Effects;
 using System.Windows.Threading;
 using FakeSteam.Steam;
 using Path=System.Windows.Shapes.Path;
@@ -213,23 +214,47 @@ public sealed class XmbMenu : Grid
         }
     }
 
+    private static readonly DropShadowEffect ConsoleSelectionGlow = CreateConsoleSelectionGlow();
+
+    private static DropShadowEffect CreateConsoleSelectionGlow()
+    {
+        var glow = new DropShadowEffect
+        {
+            Color = Color.FromRgb(160, 222, 255), BlurRadius = 18, ShadowDepth = 0, Opacity = .7
+        };
+        glow.Freeze();
+        return glow;
+    }
+
     private void BuildColumns(ThemeAssets theme,IReadOnlyList<SteamCollection> collections,int selected,bool animate)
     {
         columns.Children.Clear();
         for(var i=0;i<collections.Count+3;i++){
-            var column=i;var tile=new Canvas{Width=142,Height=160,Cursor=Cursors.Hand};
-            var icon = new Border
+            var column = i;
+            var tile = new Canvas { Width = 142, Height = 160, Cursor = Cursors.Hand, Background = Brushes.Transparent };
+            if (i > 0 && i <= collections.Count && theme.XmbConsoleImage(collections[i - 1]) is { } image)
             {
-                Width = 117, Height = 117, CornerRadius = StandardControls.XmbRadius,
-                Background = StandardControls.XmbSecondary, BorderThickness = new Thickness(2)
-            };
-            if(i>0&&i<=collections.Count && theme.BoxImage(theme.CollectionCover(collections[i-1]),288) is { } image)
-                icon.Child=new Image{Source=image,Stretch=Stretch.Uniform,Margin=new Thickness(6)};
-            else{
-                var symbol=new Path{Data=Geometry.Parse(i==0 ? "M 12,5 A 15,15 0 1 1 3,18 M 3,7 L 3,18 14,18 M 18,10 L 18,20 25,24" : i==collections.Count+1 ? "M 3,9 H 13 L 17,13 H 33 V 29 H 3 Z M 3,13 H 17" : "M 5,8 L 31,8 M 5,18 L 31,18 M 5,28 L 31,28 M 12,3 L 12,13 M 25,13 L 25,23 M 15,23 L 15,33"),Stroke=Brushes.White,StrokeThickness=2,Stretch=Stretch.Uniform,Margin=new Thickness(25.5)};
-                icon.Child=symbol;
+                var icon = new Image { Source = image, Width = 105, Height = 105, Stretch = Stretch.Uniform };
+                At(icon, 18.5, 6);
+                tile.Children.Add(icon);
             }
-            At(icon,12.5,0);tile.Children.Add(icon);
+            else
+            {
+                var icon = new Border
+                {
+                    Width = 117, Height = 117, CornerRadius = StandardControls.XmbRadius,
+                    Background = StandardControls.XmbSecondary, BorderThickness = new Thickness(2),
+                    Child = new Path
+                    {
+                        Data = Geometry.Parse(i == 0 ? "M 12,5 A 15,15 0 1 1 3,18 M 3,7 L 3,18 14,18 M 18,10 L 18,20 25,24"
+                            : i <= collections.Count + 1 ? "M 3,9 H 13 L 17,13 H 33 V 29 H 3 Z M 3,13 H 17"
+                            : "M 5,8 L 31,8 M 5,18 L 31,18 M 5,28 L 31,28 M 12,3 L 12,13 M 25,13 L 25,23 M 15,23 L 15,33"),
+                        Stroke = Brushes.White, StrokeThickness = 2, Stretch = Stretch.Uniform, Margin = new Thickness(25.5)
+                    }
+                };
+                At(icon, 12.5, 0);
+                tile.Children.Add(icon);
+            }
             var label=Text(17);label.Text=i==0 ? "Recents" : i==collections.Count+2 ? "Settings" : i==collections.Count+1 ? "Collections" : collections[i-1].Name;
             label.Width=226;label.FontSize=24;label.TextAlignment=TextAlignment.Center;label.TextWrapping=TextWrapping.Wrap;
             At(label,-42,125);tile.Children.Add(label);
@@ -249,9 +274,13 @@ public sealed class XmbMenu : Grid
             var active = index == selected;
             var label = tile.Children[1];
             var wasActive = label.Visibility == Visibility.Visible;
-            var icon = (Border)tile.Children[0];
-            icon.Background = active ? StandardControls.XmbPrimary : StandardControls.XmbSecondary;
-            icon.BorderBrush = active ? Brushes.White : Brushes.Transparent;
+            if (tile.Children[0] is Image cover)
+                cover.Effect = active ? ConsoleSelectionGlow : null;
+            else if (tile.Children[0] is Border icon)
+            {
+                icon.Background = active ? StandardControls.XmbPrimary : StandardControls.XmbSecondary;
+                icon.BorderBrush = active ? Brushes.White : Brushes.Transparent;
+            }
             if (active != wasActive || !animate)
             {
                 Animate(tile, OpacityProperty, active ? 1 : .42, animate);

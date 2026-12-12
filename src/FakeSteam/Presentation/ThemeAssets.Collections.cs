@@ -8,7 +8,34 @@ namespace FakeSteam.Presentation;
 
 public sealed partial class ThemeAssets
 {
+    private readonly Dictionary<string, string> xmbConsoleIcons = new(StringComparer.Ordinal);
     private readonly object collectionCoverIndexLock = new();
+
+    private void IndexXmbConsoleIcons(string projectAssets, string packagedAssets, LauncherLog log)
+    {
+        foreach (var root in new[] { PackagedArtwork.Overrides, projectAssets, packagedAssets }.Distinct(StringComparer.OrdinalIgnoreCase))
+        {
+            var folder = Path.Combine(root, "consoles_wf");
+            if (!Directory.Exists(folder)) continue;
+            try
+            {
+                foreach (var file in Directory.EnumerateFiles(folder, "*.png").Order(StringComparer.OrdinalIgnoreCase))
+                    xmbConsoleIcons.TryAdd(ConsoleCollections.Key(Path.GetFileNameWithoutExtension(file)), file);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                log.Write($"Could not read XMB console icons: {ex.Message}");
+            }
+        }
+    }
+
+    internal BitmapSource? XmbConsoleImage(SteamCollection collection)
+    {
+        var platform = Roles.Platform(collection) ?? ConsoleCollections.Key(collection.SteamName ?? collection.Name);
+        return BoxImage(xmbConsoleIcons.GetValueOrDefault(platform), 288) ??
+            BoxImage(CollectionCover(collection), 288);
+    }
+
     private (DateTime Default, DateTime Overrides)? collectionCoverIndexStamp;
     private IReadOnlyDictionary<string, string> collectionCoverIndex = new Dictionary<string, string>();
 

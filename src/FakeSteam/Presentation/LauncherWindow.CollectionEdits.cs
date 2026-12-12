@@ -125,6 +125,7 @@ public partial class LauncherWindow
                 options.Clear();
                 actions.Clear();
                 if (canRename) Add("Rename collection", "\uE8AC", Rename);
+                if (CanDeleteCollection(collection)) Add("Delete collection", "\uE74D", Delete);
                 Add("Change image", "\uEB9F", ChooseImage);
                 if (edit.Image is not null) Add("Reset image", "\uE72C", () => Save(edit with { Image = null }));
                 options.Add(overlayToggle);
@@ -149,6 +150,15 @@ public partial class LauncherWindow
             }
             sheet.Status.Text = canRename ? ""
                 : "Console names are managed in Settings → Console collections.";
+        }
+
+        async Task Delete()
+        {
+            if (await DeleteUserCollection(sheet, collection))
+            {
+                sheet.Working = false;
+                sheet.Close();
+            }
         }
 
         async Task Rename()

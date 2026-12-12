@@ -21,7 +21,7 @@ public partial class LauncherWindow
             ("launchbox", _) => "M3,6 L12,2 L21,6 V18 L12,22 L3,18 Z M3,6 L12,10 L21,6 M12,10 V22",
             ("logo-color", _) => "M3,20 L10,4 H14 L21,20 M6,14 H18",
             ("solid-color", _) => "M4,4 H20 V20 H4 Z M7,17 L17,7",
-            ("add", _) => "M2,7 V19 H22 V7 H12 L10,4 H2 Z M9.5,12.5 H14.5 M12,10 V15",
+            ("add" or "new-collection", _) => "M2,7 V19 H22 V7 H12 L10,4 H2 Z M9.5,12.5 H14.5 M12,10 V15",
             ("remove", _) => "M2,7 V19 H22 V7 H12 L10,4 H2 Z M9.5,12.5 H14.5",
             ("images", _) or ("image", nameof(SteamArtworkSlot.Hero)) =>
                 "M2,4 H22 V20 H2 Z M2,16 L8,10 L13,15 L16,12 L22,18 M17,8 H17.1",
@@ -31,6 +31,7 @@ public partial class LauncherWindow
             ("cartridge", _) => "M4,4 H20 L22,7 V19 H2 V7 Z M6,8 H18 V14 H6 Z M6,19 V21 M18,19 V21",
             ("n64-badges", _) => "M4,5 H14 L21,12 L13,20 L4,11 Z M8,9 H8.1 M9,10 L12,14 M12,14 L16,10",
             ("launch-arguments", _) => "M3,4 H21 V20 H3 Z M6,8 L10,12 L6,16 M12,16 H18",
+            ("hide", _) => "M2,12 Q12,0 22,12 Q12,24 2,12 Z M9,12 A3,3 0 1 0 15,12 A3,3 0 1 0 9,12 M3,3 L21,21",
             ("uninstall", _) => "M3,6 H21 M9,6 V3 H15 V6 M5,6 L6,21 H18 L19,6 M10,10 V17 M14,10 V17",
             ("minimize", _) => "M3,4 H21 V20 H3 Z M8,15 H16",
             ("close-launcher", _) => "M3,4 H21 V20 H3 Z M8,8 L16,16 M16,8 L8,16",
@@ -51,10 +52,19 @@ public partial class LauncherWindow
     private string managementPage="root";
     private Game? managementGame;
     private readonly Dictionary<(string Collection,string Game),(Game Entry,bool Add)> pendingCollectionEdits=[];
+    private readonly Dictionary<string, SteamCollection?> pendingCollectionChanges = [];
     private SteamLibrary ApplyCollectionEdits(SteamLibrary snapshot)
     {
         lock(pendingCollectionEdits){
-            var collections=snapshot.Collections.ToArray();
+            var visible = snapshot.Collections.ToList();
+            foreach (var (id, change) in pendingCollectionChanges.ToArray())
+            {
+                var exists = visible.Any(collection => collection.Id == id);
+                if (exists == (change is not null)) { pendingCollectionChanges.Remove(id); continue; }
+                if (change is not null) visible.Add(change);
+                else visible.RemoveAll(collection => collection.Id == id);
+            }
+            var collections = visible.ToArray();
             foreach(var (key,edit) in pendingCollectionEdits.ToArray()){
                 var index=Array.FindIndex(collections,c=>c.Id==key.Collection);if(index<0)continue;
                 var collection=collections[index];
@@ -123,14 +133,24 @@ public partial class LauncherWindow
         ManagementItems.Focus();
     }
 
-    private int ChooseWorkbenchImageSource(Window owner, string title, params ManagementItem[] items)
+    private int ChooseWorkbenchImageSource(Window owner, string title, params ManagementItem[] items) =>
+        ChooseManagementTile(owner, title, items);
+
+    private int ChooseManagementTile(Window owner, string title, ManagementItem[] items, string? status = null)
     {
         var sheet = new ControllerSheet(owner, title, ThemeIndex);
-        sheet.Height = Math.Min(sheet.Height, items.Length > 2 ? 390 : 285);
+        sheet.Height = Math.Min(sheet.Height, (items.Length > 2 ? 390 : 285) + (status is null ? 0 : 36));
+        if (status is not null)
+        {
+            sheet.Width = Math.Min(sheet.Width, 620);
+            sheet.Heading.TextTrimming = TextTrimming.CharacterEllipsis;
+            sheet.Status.Text = status;
+            sheet.Status.Foreground = sheet.Palette.Muted;
+        }
         sheet.Rows.Margin = new Thickness(0, 12, 0, 0);
         sheet.Rows.ItemsPanel = (ItemsPanelTemplate)ManagementItems.Resources["TwoColumnTiles"];
         sheet.Rows.ItemTemplate = (DataTemplate)ManagementItems.Resources["ManagementTile"];
-        if (sheet.ThemedButtons)
+        if (sheet.ThemedButtons || status is not null)
         {
             ApplyManagementTilePalette(sheet.Resources, sheet.Palette);
             sheet.Rows.ItemContainerStyle = ManagementItems.ItemContainerStyle;
@@ -161,6 +181,26 @@ public partial class LauncherWindow
         return choice;
     }
 
+    private List<ManagementItem> GameManagementItems(Game game)
+    {
+        var items = new List<ManagementItem>();
+        items.Add(new("Add to collection","add"));items.Add(new("Remove from collection","remove"));items.Add(new("Set images","images"));items.Add(new("Asset workbench","workbench"));
+        items.Add(new("Set cartridge / disc", "cartridge"));
+        items.Add(new("Choose trailer", "choose-trailer"));
+        items.Add(new("Fix match", "match"));
+        items.Add(new("Hide from SteamBoy", "hide"));
+        if (theme?.HasN64Cover(game) == true) items.Add(new("Set N64 cover badges", "n64-badges"));
+        if (game.IsShortcut)
+        {
+            items.Add(new("Launch arguments", "launch-arguments"));
+            items.Add(new(detailGame?.Key != game.Key || detailLauncher?.RecompProject is null ? "Link to Recomp Project" : "Change Recomp Link", "recomp-link"));
+            if (detailGame?.Key == game.Key && detailLauncher?.CanRepair == true)
+                items.Add(new("Repair Recomp Shortcut", "recomp-repair"));
+        }
+        if(!game.IsShortcut&&!(Selected?.Key == game.Key && GameActionLabel == "Resume")&&SteamInstallation.Read(game,library.Libraries) is { } state&&(state.Installed||state.Installing))items.Add(new("Uninstall from Steam","uninstall"));
+        return items;
+    }
+
     private void OpenManagement(string page="root")
     {
         if(busy||Selected is not { } game)return;
@@ -172,21 +212,10 @@ public partial class LauncherWindow
         var items=new List<ManagementItem>();
         if(page=="root"){
             ManagementTitle.Text="Manage game";
-            items.Add(new("Add to collection","add"));items.Add(new("Remove from collection","remove"));items.Add(new("Set images","images"));items.Add(new("Asset workbench","workbench"));
-            items.Add(new("Set cartridge / disc", "cartridge"));
-            items.Add(new("Choose trailer", "choose-trailer"));
-            items.Add(new("Fix match", "match"));
-            if (theme?.HasN64Cover(game) == true) items.Add(new("Set N64 cover badges", "n64-badges"));
-            if (game.IsShortcut)
-            {
-                items.Add(new("Launch arguments", "launch-arguments"));
-                items.Add(new(detailLauncher?.RecompProject is null ? "Link to Recomp Project" : "Change Recomp Link", "recomp-link"));
-                if (detailLauncher?.CanRepair == true)
-                    items.Add(new("Repair Recomp Shortcut", "recomp-repair"));
-            }
-            if(!game.IsShortcut&&GameActionLabel!="Resume"&&SteamInstallation.Read(game,library.Libraries) is { } state&&(state.Installed||state.Installing))items.Add(new("Uninstall from Steam","uninstall"));
+            items.AddRange(GameManagementItems(game));
         }else if(page is "add" or "remove"){
             ManagementTitle.Text=page=="add"?"Add to collection":"Remove from collection";
+            if (page == "add") items.Add(new("New collection…", "new-collection"));
             items.AddRange(library.Collections.Where(c=>!c.IsInstalledSteam && c.Games.Any(g=>g.Key==game.Key)==(page=="remove")).Select(c=>new ManagementItem(c.Name,page+"-collection",c.Id, theme?.BoxImage(theme.CollectionCover(c), 240))));
             if(items.Count==0)ManagementStatus.Text=page=="add"?"This game is already in every available collection.":"This game is not in any collection.";
         }else{
@@ -419,9 +448,12 @@ public partial class LauncherWindow
         _ => key.ToUpperInvariant()
     };
 
-    private async Task ChooseManagement()
+    private Task ChooseManagement() => ManagementItems.SelectedItem is ManagementItem item
+        ? RunManagementItem(item) : Task.CompletedTask;
+
+    private async Task RunManagementItem(ManagementItem item)
     {
-        if (managementWorking || ManagementItems.SelectedItem is not ManagementItem item) return;
+        if (managementWorking) return;
         if (managementPage == "quit")
         {
             CloseManagement();
@@ -434,6 +466,7 @@ public partial class LauncherWindow
             return;
         }
         if (managementGame is not { } game) return;
+        if (item.Action == "new-collection") { await CreateCollection(game); return; }
         if(item.Action is "add" or "remove" or "images"){OpenManagement(item.Action);return;}
         if(item.Action=="workbench"){CloseManagement();await OpenAssetWorkbench(this,game);return;}
         if (item.Action == "match") { CloseManagement(); await OpenMatchPicker(); return; }
@@ -447,6 +480,7 @@ public partial class LauncherWindow
             else await ChooseRecompReplacement(game);
             return;
         }
+        if (item.Action == "hide") { CloseManagement(); await ManageGameVisibility(game); return; }
         if(item.Action=="uninstall"){CloseManagement();await UninstallFromSteam(game);return;}
         if (item.Action == "image")
         {

@@ -39,6 +39,7 @@ public partial class LauncherWindow : Window
     private bool initialized;
 
     private readonly Settings settings;
+    private readonly LibraryVisibility libraryVisibility;
 
     private readonly LauncherLog log;
 
@@ -66,7 +67,7 @@ public partial class LauncherWindow : Window
 
     private enum Shelf { Recent, Collections, Members }
 
-    private enum SettingsRow { Theme, DesktopMode, StandardBoxes, StandardAngles, StandardSelector, CoverSpacing, XmbBoxes, XmbSpacing, BladesGem, BladesOpacity, BladesOpaqueSides, BladesWhiteText, AdventureHD2D, AdventurePixelDetail, RecentCount, CoverOverlays, CartridgeMedia, PcCoverOverlays, MergePcCollections, SpineWidth, StaticWallpaper, Wallpaper, WallpaperMode, WallpaperAlignment, WallpaperRandomStart, WallpaperAudio, HomeTrailers, TrailerCache, TrailerDelay, DiscStrength, CartridgeStrength, CartridgeTilt, ThemeSounds, AdventureAmbience, ScreenshotInterval, ScreenshotCleanup, ControllerSetup, LibraryTools, SyncLibraryArtwork, ScanSpines, ShortcutFolder, ScanShortcuts, AddShortcut, RecompGames, EpicGames, NoSteamLogos, ConsoleNames, FirstRunSetup, HomeButtonListener, Fullscreen, UpdateRecovery, DiscordPresence }
+    private enum SettingsRow { Theme, DesktopMode, StandardBoxes, StandardAngles, StandardSelector, CoverSpacing, XmbBoxes, XmbSpacing, BladesGem, BladesOpacity, BladesOpaqueSides, BladesWhiteText, AdventureHD2D, AdventurePixelDetail, RecentCount, CoverOverlays, CartridgeMedia, PcCoverOverlays, MergePcCollections, SpineWidth, StaticWallpaper, Wallpaper, WallpaperMode, WallpaperAlignment, WallpaperRandomStart, WallpaperAudio, HomeTrailers, TrailerCache, TrailerDelay, DiscStrength, CartridgeStrength, CartridgeTilt, ThemeSounds, AdventureAmbience, ScreenshotInterval, ScreenshotCleanup, ControllerSetup, LibraryTools, HiddenGames, SyncLibraryArtwork, ScanSpines, ShortcutFolder, ScanShortcuts, AddShortcut, RecompGames, EpicGames, NoSteamLogos, ConsoleNames, FirstRunSetup, HomeButtonListener, Fullscreen, UpdateRecovery, DiscordPresence }
     private bool SettingsAvailable(SettingsRow row)=>row switch{
         SettingsRow.AdventureHD2D or SettingsRow.AdventurePixelDetail or SettingsRow.AdventureAmbience=>adventureEnabled,
         SettingsRow.BladesGem or SettingsRow.BladesOpacity or SettingsRow.BladesOpaqueSides or SettingsRow.BladesWhiteText=>bladesEnabled,
@@ -134,6 +135,7 @@ public partial class LauncherWindow : Window
         ControllerProfiles.Configure(settings.BaseDirectory);
 
         this.settings = settings;
+        libraryVisibility = new(settings, log);
 
         this.log = log;
 
@@ -536,7 +538,7 @@ public partial class LauncherWindow : Window
             {
 
                 var raw = ApplyCollectionEdits(ShortcutImport.Apply(steam.Scan()));
-                var snapshot = ProjectCollectionLabels(raw, new CollectionRoles(settings));
+                var snapshot = ProjectCollectionLabels(libraryVisibility.Apply(raw), new CollectionRoles(settings));
                 return (Snapshot: snapshot, Assets: new ThemeAssets(settings, snapshot, log),
                     Labels: raw.Collections.DistinctBy(collection => collection.Id).ToDictionary(collection => collection.Id));
 
@@ -1758,6 +1760,7 @@ public partial class LauncherWindow : Window
             else if(settingsRow==SettingsRow.AdventureAmbience&&action==PadAction.Play){adventureAmbience=!adventureAmbience;SaveAudioOptions();Render();}
             else if(settingsRow==SettingsRow.ControllerSetup&&action==PadAction.Play)OpenControllerSetup();
             else if (settingsRow == SettingsRow.LibraryTools && action == PadAction.Play) OpenLibraryTools();
+            else if (settingsRow == SettingsRow.HiddenGames && action == PadAction.Play) OpenHiddenGames();
             else if (settingsRow == SettingsRow.SyncLibraryArtwork && action == PadAction.Play) OpenLibraryArtworkSync();
             else if (settingsRow == SettingsRow.ShortcutFolder && action == PadAction.Play) ChooseShortcutFolder();
             else if (settingsRow == SettingsRow.ScanSpines && action == PadAction.Play) OpenSpineScan();

@@ -10,7 +10,7 @@ public partial class LauncherWindow
 {
     private ShortcutFolders ShortcutFolderStore => shortcutFolderStore ??= new(settings, log);
     private ShortcutFolders? shortcutFolderStore;
-    private ShortcutImporter ShortcutImport => shortcutImporter ??= new(steam, settings, log, gameMedia.LaunchBox, ApplyMatchToSteam);
+    private ShortcutImporter ShortcutImport => shortcutImporter ??= new(steam, settings, log, gameMedia.LaunchBox, ApplyMatchToSteam, libraryVisibility);
     private ShortcutImporter? shortcutImporter;
     private bool shortcutWork;
     private bool shortcutFolderLoaded;

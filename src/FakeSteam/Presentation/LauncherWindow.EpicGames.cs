@@ -28,7 +28,7 @@ public partial class LauncherWindow
             var roles = theme?.Roles ?? new CollectionRoles(settings);
             var members = library.Collections.Where(collection => preferences.Platform(collection, roles) == EpicLibrary.Key)
                 .SelectMany(collection => collection.Games).Select(game => game.Key).ToHashSet();
-            visible = installed.Where(game => LibrarySearch.Matches(game.Name, sheet.Query.Text)).Select(game =>
+            visible = installed.Where(game => !libraryVisibility.IsHidden(game) && LibrarySearch.Matches(game.Name, sheet.Query.Text)).Select(game =>
             {
                 var matches = games.Where(game.Matches).ToArray();
                 return (game, matches.Any(match => members.Contains(match.Key)), matches.Length > 0);

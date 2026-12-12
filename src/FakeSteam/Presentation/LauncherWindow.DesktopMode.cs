@@ -34,10 +34,28 @@ public partial class LauncherWindow
 
         DesktopLibrary.GameChanged += QueueDesktopSelection;
         DesktopLibrary.SettingsRequested += () => Execute(PadAction.Settings);
+        DesktopLibrary.GameMenuItems = game => GameManagementItems(game)
+            .Select(item => (item.Label, (Action)(() => OpenDesktopGameAction(game, item))));
+        DesktopLibrary.CollectionEditRequested += id => Dispatcher.BeginInvoke(DispatcherPriority.ContextIdle, () =>
+        {
+            // Let the context menu finish closing before the editor takes modal focus.
+            if (DesktopInput && BrowseCollections.FirstOrDefault(collection => collection.Id == id) is { } collection)
+                EditCollection(this, collection);
+        });
         DesktopLibrary.SetBinding(IsEnabledProperty, new Binding(nameof(IsEnabled)) { Source = HomeLayout });
         DesktopLibrary.LibraryStatus.SetBinding(TextBlock.TextProperty, new Binding(nameof(TextBlock.Text)) { Source = Status });
         NameScope.SetNameScope(DetailsPanel, NameScope.GetNameScope(this));
         PlaceGameDetails();
+    }
+
+    private void OpenDesktopGameAction(Game game, ManagementItem item)
+    {
+        Dispatcher.BeginInvoke(DispatcherPriority.ContextIdle, async () =>
+        {
+            if (!DesktopInput || busy || detailGame?.Key != game.Key) return;
+            OpenManagement();
+            await RunManagementItem(item);
+        });
     }
 
     private void PlaceGameDetails()
@@ -74,6 +92,7 @@ public partial class LauncherWindow
         desktopMode = enabled;
         PlaceGameDetails();
         if (wasFullscreen != fullscreen) ApplyWindowMode();
+        else Desktop.StyleCaption(this, desktopMode);
         if (library.Games.Count > 0 && Status.Text is "" or LibraryBrowseHint)
             Status.Text = enabled ? "" : LibraryBrowseHint;
         HidePointer();

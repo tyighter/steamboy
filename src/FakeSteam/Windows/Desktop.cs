@@ -14,6 +14,26 @@ internal static class Desktop
     public const int DpiChange = 0x02E0;
     internal const int AppActivation = 0x001C;
 
+    internal static void StyleCaption(Window window, bool desktopMode)
+    {
+        var handle = new WindowInteropHelper(window).Handle;
+        if (handle == IntPtr.Zero) return;
+
+        // COLORREF stores colors as 0x00BBGGRR. Windows 10 can use the dark
+        // caption attribute even when it lacks explicit caption colors.
+        Set(20, desktopMode ? 1 : 0);
+        if (OperatingSystem.IsWindowsVersionAtLeast(10, 0, 22000))
+        {
+            Set(35, desktopMode ? 0x392B22 : -1);
+            Set(36, desktopMode ? 0xF7F2ED : -1);
+        }
+
+        void Set(int attribute, int value) => DwmSetWindowAttribute(handle, attribute, ref value, sizeof(int));
+    }
+
+    [DllImport("dwmapi.dll")]
+    private static extern int DwmSetWindowAttribute(IntPtr window, int attribute, ref int value, int size);
+
     public static void Fit(Window window, string? display, bool fullscreen = true)
     {
         var handle = new WindowInteropHelper(window).Handle;

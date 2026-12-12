@@ -29,6 +29,41 @@
             <Setter Property="MinHeight" Value="26"/>
             <Setter Property="Padding" Value="5,1"/>
         </Style>
+        <Style x:Key="LibraryMenuItem" TargetType="MenuItem">
+            <Setter Property="Foreground" Value="#F1F5FA"/>
+            <Setter Property="FontSize" Value="14"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="MenuItem">
+                        <Border x:Name="Highlight" CornerRadius="4" Background="Transparent" Padding="12,6">
+                            <ContentPresenter ContentSource="Header" RecognizesAccessKey="True"/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsHighlighted" Value="True">
+                                <Setter TargetName="Highlight" Property="Background" Value="#3A526C"/>
+                            </Trigger>
+                            <Trigger Property="IsEnabled" Value="False">
+                                <Setter Property="Foreground" Value="#A4B2C2"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+        <ContextMenu x:Key="LibraryContextMenu" Opened="LibraryContextMenuOpened"
+                     ItemContainerStyle="{StaticResource LibraryMenuItem}" MinWidth="170" MaxHeight="520"
+                     Background="#222B39" BorderBrush="#52647B" Foreground="#F1F5FA">
+            <ContextMenu.Template>
+                <ControlTemplate TargetType="ContextMenu">
+                    <Border Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}"
+                            BorderThickness="1" CornerRadius="6" Padding="4">
+                        <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                            <ItemsPresenter KeyboardNavigation.DirectionalNavigation="Cycle"/>
+                        </ScrollViewer>
+                    </Border>
+                </ControlTemplate>
+            </ContextMenu.Template>
+        </ContextMenu>
     </UserControl.Resources>
     <Grid>
         <Grid.RowDefinitions>
@@ -65,6 +100,7 @@
                             <Style TargetType="ListBoxItem">
                                 <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
                                 <Setter Property="AutomationProperties.Name" Value="{Binding Name}"/>
+                                <Setter Property="ContextMenu" Value="{StaticResource LibraryContextMenu}"/>
                             </Style>
                         </ListBox.ItemContainerStyle>
                         <ListBox.ItemTemplate>
@@ -80,12 +116,6 @@
                                     </DockPanel>
                                     <Border x:Name="SectionHeader" Visibility="Collapsed" Background="#2A3748"
                                             CornerRadius="3" Padding="3,1" Margin="0,2">
-                                        <Border.ContextMenu>
-                                            <ContextMenu>
-                                                <MenuItem Header="Collapse all" Click="CollapseAllClicked"/>
-                                                <MenuItem Header="Expand all" Click="ExpandAllClicked"/>
-                                            </ContextMenu>
-                                        </Border.ContextMenu>
                                         <DockPanel LastChildFill="True">
                                             <Button Style="{StaticResource SectionButton}" Content="{Binding Chevron}"
                                                     DockPanel.Dock="Left" Width="26" Foreground="#B7CADC" Focusable="False"

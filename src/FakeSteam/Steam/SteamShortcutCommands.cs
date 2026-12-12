@@ -94,6 +94,15 @@ internal static class SteamShortcutCommands
         })()
         """;
 
+    internal static string Remove(uint account, uint id) =>
+        $$"""
+        (async()=>{
+            if(!{{Account(account)}}||!appStore.GetAppOverviewByAppID({{id}})?.BIsShortcut()) return {ok:false};
+            await SteamClient.Apps.RemoveShortcut({{id}});
+            return {ok:true};
+        })()
+        """;
+
     internal static string Rename(uint account, uint id, string name) =>
         $$"""
         (async()=>{

@@ -10,7 +10,7 @@ internal sealed record ShortcutImportResult(int Added, int Filed, int Failed, st
     internal string Message => Error ?? $"Added {Added} to Steam. Renamed {Renamed} from shortcut filenames. Synced {Synced} Windows shortcuts from Steam. Updated {Filed} collection memberships. {Failed} could not be imported or filed.";
 }
 
-internal sealed class ShortcutImporter(SteamClient steam, Settings settings, LauncherLog log, LaunchBoxMedia launchBox, Func<Game, LaunchBoxMedia.Entry?, CancellationToken, Task> applyMatch)
+internal sealed class ShortcutImporter(SteamClient steam, Settings settings, LauncherLog log, LaunchBoxMedia launchBox, Func<Game, LaunchBoxMedia.Entry?, CancellationToken, Task> applyMatch, LibraryVisibility? visibility = null)
 {
     private readonly SemaphoreSlim gate = new(1);
     private readonly object pendingLock = new();
@@ -102,6 +102,8 @@ internal sealed class ShortcutImporter(SteamClient steam, Settings settings, Lau
                     var source = await Task.Run(() => ShortcutSource.Read(file), token);
                     if (recompTitle is not null) source = source with { Name = recompTitle };
                     if (variantArguments is not null) source = source with { Arguments = variantArguments };
+                    if (visibility?.IsHidden(new Game("", source.Name, 0, 0, true,
+                            Executable: string.Concat('"', source.Target, '"'), StartDirectory: source.WorkingDirectory, LaunchOptions: source.Arguments)) == true) continue;
                     if (recompVariant && games.FirstOrDefault(game => source.MatchesExecutable(game) && source.MatchesArguments(game)) is { } duplicate &&
                         !incomplete.Values.Any(game => game.ArtworkId == duplicate.ArtworkId))
                         throw new IOException($"These launch arguments are already used by {duplicate.Name}. Choose a distinct shortcut or game selector.");
@@ -143,6 +145,7 @@ internal sealed class ShortcutImporter(SteamClient steam, Settings settings, Lau
                             .Take(2).ToArray();
                         if (inCollection.Length == 1) game = inCollection[0];
                     }
+                    if (game is not null && visibility?.IsHidden(game) == true) continue;
                     LaunchBoxMedia.MatchCandidate? catalogMatch = null;
                     if (game is null)
                     {

@@ -50,6 +50,9 @@ public partial class DesktopLibraryView : UserControl
     internal Game? SelectedGame => selectedGame;
     internal event Action? GameChanged;
     internal event Action? SettingsRequested;
+    internal event Action<string>? CollectionEditRequested;
+    internal Func<Game, IEnumerable<(string Label, Action Run)>>? GameMenuItems { get; set; }
+
 
     public DesktopLibraryView()
     {
@@ -245,9 +248,36 @@ public partial class DesktopLibraryView : UserControl
         }
     }
 
-    private void CollapseAllClicked(object sender, RoutedEventArgs e) => SetAllSectionsExpanded(false);
+    private void LibraryContextMenuOpened(object sender, RoutedEventArgs e)
+    {
+        if (sender is not ContextMenu menu || menu.PlacementTarget is not ListBoxItem { Content: LibraryRow row }) return;
+        menu.Items.Clear();
+        void Add(string name, Action action)
+        {
+            var item = new MenuItem { Header = name };
+            item.Click += (_, _) => action();
+            menu.Items.Add(item);
+        }
 
-    private void ExpandAllClicked(object sender, RoutedEventArgs e) => SetAllSectionsExpanded(true);
+        if (row.Game is { } game)
+        {
+            if (GameMenuItems is not { } actions) return;
+            foreach (var (label, run) in actions(game))
+                Add(label, () =>
+                {
+                    GameList.SelectedItem = row;
+                    SelectSidebarGame(game);
+                    run();
+                });
+        }
+        else
+        {
+            if (row.Section.Id is { } id)
+                Add("Edit collection", () => CollectionEditRequested?.Invoke(id));
+            Add("Collapse all", () => SetAllSectionsExpanded(false));
+            Add("Expand all", () => SetAllSectionsExpanded(true));
+        }
+    }
 
     private void SetAllSectionsExpanded(bool expanded)
     {

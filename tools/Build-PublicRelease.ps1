@@ -52,7 +52,7 @@ License notices: https://github.com/yt-dlp/yt-dlp/blob/2026.10.26/THIRD_PARTY_LI
 
 $nativeSymbols = Join-Path $stage 'libSkiaSharp.pdb'
 if (Test-Path -LiteralPath $nativeSymbols -PathType Leaf) { Remove-Item -LiteralPath $nativeSymbols }
-$allowlist = '^(SteamBoy\.(exe|dll|deps\.json|runtimeconfig\.json|Update\.ps1)|Microsoft\.Web\.WebView2\.(Core|WinForms|Wpf)\.(dll|xml)|ScreenRecorderLib\.(dll|xml|pdb)|(lib)?SkiaSharp\.dll|Microsoft\.Windows\.SDK\.NET\.dll|WinRT\.Runtime\.dll|WebView2Loader\.dll|startup\.wav|library-data\\runtime\\tools\\yt-dlp-2026\.10\.26\.exe|START-HERE\.md|licenses\\[^\\]+\.txt|assets\\(Collection Covers|no steam logos|Workbench)\\[^\\]+\.png|assets\\(overlays|Adventure)\\.+\.png|assets\\Cartridges\\([^\\]+\.png|layout\.json)|runtimes\\win-x64\\native\\WebView2Loader\.dll)$'
+$allowlist = '^(SteamBoy\.(exe|dll|deps\.json|runtimeconfig\.json|Update\.ps1)|Microsoft\.Web\.WebView2\.(Core|WinForms|Wpf)\.(dll|xml)|ScreenRecorderLib\.(dll|xml|pdb)|(lib)?SkiaSharp\.dll|Microsoft\.Windows\.SDK\.NET\.dll|WinRT\.Runtime\.dll|WebView2Loader\.dll|startup\.wav|library-data\\runtime\\tools\\yt-dlp-2026\.10\.26\.exe|START-HERE\.md|licenses\\[^\\]+\.txt|assets\\(Collection Covers|consoles_wf|no steam logos|Workbench)\\[^\\]+\.png|assets\\(overlays|Adventure)\\.+\.png|assets\\Cartridges\\([^\\]+\.png|layout\.json)|runtimes\\win-x64\\native\\WebView2Loader\.dll)$'
 foreach ($file in Get-ChildItem -LiteralPath $stage -Recurse -File) {
     $relative = $file.FullName.Substring($stage.Length + 1)
     if ($relative -notmatch $allowlist) { throw "Unexpected public package file: $relative" }

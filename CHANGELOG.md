@@ -9,6 +9,20 @@
 - Open desktop settings from the gear in the top-right corner. The compact panel has a category sidebar, smaller controls, and a Close button that returns you to the current library view.
 - Press **F5** to refresh the library while a game's details are open in Desktop mode.
 - Settings uses consistent **Open** button sizing and alignment across all themes.
+- The Desktop mode title bar uses SteamBoy’s dark palette and keeps the Windows minimize, maximize, and close controls.
+- Right-click a game to open its **Manage game** actions. Right-click a collection to **Edit collection**, **Collapse all**, or **Expand all**. Context menus use theme colors with readable text.
+- The collection editor opens after its context menu closes, so the popup releases focus before the editor takes over.
+
+### Collection and library management
+
+- Choose **New collection** when adding a game, or **Delete collection** in the collection editor for Steam user collections.
+- Use **Hide from SteamBoy** in **Manage game** or the Desktop sidebar context menu. The dialog uses the same icon grid as **Manage game**.
+- Hidden games stay out of SteamBoy’s library, recents, and collections even if Steam still lists them or a shortcut is recreated. When available, the Hide dialog can also delete the Steam shortcut, request a Steam uninstall, or open the Epic Games Launcher for uninstalling.
+- Go to **Settings → Library → Hidden games** to restore an individual game or every hidden game.
+
+### XMB
+
+- Console columns use transparent wireframe PNGs where available, with a glow on the selected console. Consoles without a matching PNG still show their usual covers.
 
 ### Game icons
 

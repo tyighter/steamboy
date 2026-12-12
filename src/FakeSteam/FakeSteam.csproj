@@ -73,6 +73,8 @@
     <Content Include="../../assets/Collection Covers/ps3.png;../../assets/Collection Covers/ps4.png;../../assets/Collection Covers/PSP.png;../../assets/Collection Covers/vita.png;../../assets/Collection Covers/gameboy.png;../../assets/Collection Covers/NES.png;../../assets/Collection Covers/wii.png;../../assets/Collection Covers/wiiu.png"
              Link="assets/Collection Covers/%(Filename)%(Extension)"
              CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <Content Include="../../assets/consoles_wf/*.png" Link="assets/consoles_wf/%(Filename)%(Extension)"
+             CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <Content Include="../../assets/no steam logos/*.png"
              Link="assets/no steam logos/%(Filename)%(Extension)"
              CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
