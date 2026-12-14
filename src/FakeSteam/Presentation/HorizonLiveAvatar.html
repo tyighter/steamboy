@@ -1,0 +1,152 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline' https://360sona.com; style-src 'unsafe-inline'; frame-src https://360sona.com; img-src data:">
+<title>Horizon avatar</title>
+<style>
+  html, body, #figure, #player { width: 100%; height: 100%; margin: 0; overflow: hidden; color-scheme: light }
+  #figure.live { position: relative }
+  #figure.live #player { position: absolute; top: 0; left: 0; width: 1040px; height: 720px; transform-origin: top left }
+  #player iframe { color-scheme: light }
+</style>
+<script defer src="https://360sona.com/sona-runtime.js"></script>
+</head>
+<body>
+<div id="figure"><div id="player"></div></div>
+<script>
+  const bridge = window.chrome.webview;
+
+  function avatarBounds(canvas, draw) {
+    const { width, height } = canvas;
+    const pixels = draw.getImageData(0, 0, width, height).data;
+    let left = width, right = 0, top = height, bottom = 0;
+    for (let y = 0; y < height; y++) {
+      for (let x = 0; x < width; x++) {
+        if (pixels[(y * width + x) * 4 + 3] < 20) continue;
+        left = Math.min(left, x);
+        right = Math.max(right, x + 1);
+        top = Math.min(top, y);
+        bottom = Math.max(bottom, y + 1);
+      }
+    }
+    if (right <= left || bottom <= top) throw new Error('360sona returned an empty frame.');
+    return { left, right, top, bottom };
+  }
+
+  async function showLive(renderer, data, idle, gesture) {
+    const figure = document.getElementById('figure');
+    const player = document.getElementById('player');
+    const still = new Image();
+    still.src = await renderer.snapshot();
+    await still.decode();
+    const measure = document.createElement('canvas');
+    measure.width = 240;
+    measure.height = Math.round(still.height * measure.width / still.width);
+    const draw = measure.getContext('2d');
+    draw.drawImage(still, 0, 0, measure.width, measure.height);
+    const bounds = avatarBounds(measure, draw);
+    const scale = data.standingHeight / (bounds.bottom - bounds.top);
+    player.style.transform = 'translate(' + (figure.clientWidth / 2 - (bounds.left + bounds.right) * scale / 2) +
+      'px,' + (data.footY - bounds.bottom * scale) + 'px) scale(' +
+      scale * measure.width / player.offsetWidth + ',' + scale * measure.height / player.offsetHeight + ')';
+    let timer, revision = 0;
+    async function setPlayback(playing) {
+      const current = ++revision;
+      clearTimeout(timer);
+      await renderer.play(playing ? idle : 'still');
+      if (playing && current === revision) timer = setTimeout(async () => {
+        try {
+          await renderer.play(gesture);
+          if (current === revision) timer = setTimeout(() => setPlayback(true).catch(report), 7560);
+        } catch (error) { report(error); }
+      }, 24192);
+    }
+    bridge.addEventListener('message', ({ data }) => setPlayback(Boolean(data.playing)).catch(report));
+    await setPlayback(data.playing);
+    bridge.postMessage('live');
+  }
+
+  function report(error) {
+    bridge.postMessage('error:' + (error.message || '360sona could not render the avatar.'));
+  }
+
+  bridge.addEventListener('message', async ({ data }) => {
+    const images = [];
+    try {
+      if (data.live) document.getElementById('figure').classList.add('live');
+      const renderer = new SonaRuntime(document.getElementById('player'));
+      await renderer.ready;
+      await renderer.avatar(data.manifest);
+      await renderer.shot('full');
+      const [clips, outfit] = await Promise.all([renderer.clips(), renderer.worn().catch(() => null)]);
+      const equipped = outfit?.worn ?? outfit;
+      const hasProp = Array.isArray(equipped)
+        ? equipped.some(item => item.slot === 'carryable' || item.slots?.includes('carryable'))
+        : Boolean(equipped?.carryable);
+      const gesture = hasProp ? clips.find(clip => clip.prop)?.key ?? 'GenericWave' : 'GenericWave';
+      const idle = clips.find(clip => !clip.prop && /^(generic)?idle$/i.test(clip.key));
+      await renderer.play(idle?.key ?? 'idle');
+      if (data.live) { await showLive(renderer, data, idle?.key ?? 'idle', gesture); return; }
+
+      const capture = document.createElement('canvas');
+      const draw = capture.getContext('2d', { willReadFrequently: true });
+      let standing, bounds;
+      for (let index = 0; index < data.idleCount + data.gestureCount; index++) {
+        if (index === data.idleCount) await renderer.play(gesture);
+        const start = performance.now();
+        const still = new Image();
+        still.src = await renderer.snapshot();
+        await still.decode();
+        if (!standing) {
+          capture.height = Math.min(600, still.height);
+          capture.width = Math.round(still.width * capture.height / still.height);
+        }
+        draw.clearRect(0, 0, capture.width, capture.height);
+        draw.drawImage(still, 0, 0, capture.width, capture.height);
+        const pose = avatarBounds(capture, draw);
+        if (!standing) {
+          standing = pose;
+          bounds = { ...pose };
+        } else {
+          bounds.left = Math.min(bounds.left, pose.left);
+          bounds.right = Math.max(bounds.right, pose.right);
+          bounds.top = Math.min(bounds.top, pose.top);
+          bounds.bottom = Math.max(bounds.bottom, pose.bottom);
+        }
+        const x = Math.max(0, pose.left - 4);
+        const y = Math.max(0, pose.top - 4);
+        const width = Math.min(capture.width, pose.right + 4) - x;
+        const height = Math.min(capture.height, pose.bottom + 4) - y;
+        images.push({ bitmap:await createImageBitmap(capture, x, y, width, height), x, y });
+        const remaining = data.frameTime - (performance.now() - start);
+        if (remaining > 0) await new Promise(resolve => setTimeout(resolve, remaining));
+      }
+
+      const padding = 12;
+      const left = bounds.left - padding;
+      const top = bounds.top - padding;
+      const output = document.createElement('canvas');
+      output.width = bounds.right - bounds.left + padding * 2;
+      output.height = bounds.bottom - bounds.top + padding * 2;
+      const frame = output.getContext('2d');
+      bridge.postMessage('bounds:' + JSON.stringify([
+        (standing.left + standing.right) / 2 - left,
+        standing.bottom - top, standing.bottom - standing.top
+      ]));
+      for (const { bitmap, x, y } of images) {
+        frame.clearRect(0, 0, output.width, output.height);
+        frame.drawImage(bitmap, x - left, y - top);
+        bridge.postMessage(output.toDataURL('image/png').split(',')[1]);
+        bitmap.close();
+      }
+    } catch (error) {
+      report(error);
+    } finally {
+      for (const { bitmap } of images) bitmap.close();
+    }
+  }, { once: true });
+  window.addEventListener('load', () => bridge.postMessage('ready'));
+</script>
+</body>
+</html>

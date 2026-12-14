@@ -81,9 +81,8 @@ internal sealed class ShortcutImporter(SteamClient steam, Settings settings, Lau
             var filed = 0;
             var renamed = 0;
             var synced = 0;
-            var failed = 0;
+            var failures = new List<string>();
             Game? recompShortcut = null;
-            string? lastError = null;
             var catalog = new Lazy<Task<LaunchBoxMedia.MatchCandidate[]>>(ReadMatchCatalog);
             async Task<LaunchBoxMedia.MatchCandidate[]> ReadMatchCatalog()
             {
@@ -169,8 +168,7 @@ internal sealed class ShortcutImporter(SteamClient steam, Settings settings, Lau
                         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or COMException or ArgumentException)
                         {
                             log.Write($"Could not update Windows shortcut ({file}): {ex.Message}");
-                            failed++;
-                            lastError = ex.Message;
+                            failures.Add($"{Path.GetFileName(file)}: {ex.Message}");
                         }
                     }
                     var options = source.Arguments;
@@ -267,13 +265,12 @@ internal sealed class ShortcutImporter(SteamClient steam, Settings settings, Lau
                 catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or COMException or ArgumentException or InvalidOperationException or System.ComponentModel.Win32Exception or Microsoft.CSharp.RuntimeBinder.RuntimeBinderException)
                 {
                     log.Write($"Shortcut import ({file}): {ex.Message}");
-                    failed++;
-                    lastError = ex.Message;
+                    failures.Add($"{Path.GetFileName(file)}: {ex.Message}");
                 }
             }
             if (historyChanged) SaveImported(imported);
-            var resultSummary = new ShortcutImportResult(added, filed, failed, Renamed: renamed, Synced: synced, RecompShortcut: recompShortcut);
-            return resultSummary with { Error = failed == 0 ? null : resultSummary.Message + " " + lastError };
+            var resultSummary = new ShortcutImportResult(added, filed, failures.Count, Renamed: renamed, Synced: synced, RecompShortcut: recompShortcut);
+            return resultSummary with { Error = failures.Count == 0 ? null : resultSummary.Message + "\n" + string.Join("\n", failures) };
         }
         catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException or ArgumentException or System.ComponentModel.Win32Exception)
         {
@@ -448,3 +445,4 @@ internal sealed class ShortcutImporter(SteamClient steam, Settings settings, Lau
         }
     }
 }
+

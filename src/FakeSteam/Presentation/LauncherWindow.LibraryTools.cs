@@ -18,20 +18,23 @@ public partial class LauncherWindow
 
 {
 
-    private bool NavigateActiveTheme(PadAction action){if(detailsOpen)return NavigateDetails(action);if(adventureEnabled){adventure?.Navigate(action);return true;}if(xmbEnabled)return NavigateXmb(action);if(bladesEnabled)return NavigateBlades(action);if(horizonEnabled)return NavigateHorizon(action);return false;}
+    private bool NavigateActiveTheme(PadAction action){if(detailsOpen)return NavigateDetails(action);if(adventureEnabled){adventure?.Navigate(action);return true;}if(xmbEnabled)return NavigateXmb(action);if(bladesEnabled)return NavigateBlades(action);if(horizonEnabled)return NavigateHorizon(action);if(switchEnabled)return NavigateSwitch(action);return false;}
 
     private Game? toolGame;private ControllerSheet? libraryTools;
 
     private readonly PerformanceJournal performance=new();private readonly Stopwatch startupWatch=Stopwatch.StartNew();
 
-    private static readonly string[] ThemeNames = ["Standard", "Adventure", "XMB", "Blades", "Horizon"];
+    private static readonly string[] ThemeNames = ["Standard", "Adventure", "XMB", "Blades", "Horizon", "Switch"];
     private string ThemeName => ThemeNames[ThemeIndex];
 
     private void MonitorPerformance(object? sender, EventArgs e)
     {
         if (e is RenderingEventArgs frame)
+        {
             performance.Frame(IsActive && IsVisible && WindowState == WindowState.Normal && !busy,
                 frame.RenderingTime, ThemeName, adventureEnabled ? null : CarouselMotion.TargetFramesPerSecond);
+            RenderViewportScroll(frame.RenderingTime);
+        }
         UpdateHomeTitleDuringMotion();
     }
 
@@ -145,7 +148,7 @@ public partial class LauncherWindow
         Paint();try{sheet.ShowDialog();}finally{progressTimer.Stop();libraryTools=null;pad.Reset();}
 
         if (chosen is not null && desktopMode) { settingsOpen = false; DesktopLibrary.SelectGame(chosen); Render(); }
-        else if(chosen is not null){CloseDetails();settingsOpen=false;toolGame=chosen;OpenGameDetails();}else if(chosenCollection is not null){CloseDetails();settingsOpen=false;if(adventureEnabled)adventure?.VisitCollection(chosenCollection.Id);else if(bladesEnabled){bladesCollection=BrowseCollections.ToList().FindIndex(c=>c.Id==chosenCollection.Id);bladesPage=0;bladesInCollection=true;bladesFocus=0;Render();}else if(xmbEnabled)OpenXmbCollection(chosenCollection);else if(horizonEnabled)OpenHorizonCollectionFromSearch(chosenCollection);else OpenCollection(BrowseCollections.ToList().FindIndex(c=>c.Id==chosenCollection.Id));}else if(detailsOpen)ResumeDetailTrailer();else UpdateSelectionPreview();
+        else if(chosen is not null){CloseDetails();settingsOpen=false;toolGame=chosen;OpenGameDetails();}else if(chosenCollection is not null){CloseDetails();settingsOpen=false;if(adventureEnabled)adventure?.VisitCollection(chosenCollection.Id);else if(bladesEnabled){bladesCollection=BrowseCollections.ToList().FindIndex(c=>c.Id==chosenCollection.Id);bladesPage=0;bladesInCollection=true;bladesFocus=0;Render();}else if(xmbEnabled)OpenXmbCollection(chosenCollection);else if(horizonEnabled)OpenHorizonCollectionFromSearch(chosenCollection);else if(switchEnabled)OpenSwitchCollection(chosenCollection);else OpenCollection(BrowseCollections.ToList().FindIndex(c=>c.Id==chosenCollection.Id));}else if(detailsOpen)ResumeDetailTrailer();else UpdateSelectionPreview();
 
     }
 

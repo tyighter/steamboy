@@ -6,7 +6,7 @@ using FakeSteam.Steam;
 
 namespace FakeSteam.Presentation;
 
-public enum SteamArtworkSlot { Poster, Wide, Hero, Logo, Icon }
+public enum SteamArtworkSlot { Poster, Wide, Hero, Logo, Icon, Square }
 
 internal sealed class SteamPosters
 {

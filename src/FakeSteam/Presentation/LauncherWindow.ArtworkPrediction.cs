@@ -10,7 +10,7 @@ public partial class LauncherWindow
     private Game[] predictedGames=[];private SteamCollection[] predictedCollections=[];
     private void SetupArtworkPrediction(){artworkIdle.Tick+=(_,_)=>{artworkIdle.Stop();_=WarmPredictedArtwork();};Closed+=(_,_)=>{artworkIdle.Stop();artworkPrediction?.Cancel();};}
     private void QueueArtworkPrediction(){
-        if(theme is null||!startupComplete||busy||artworkActivities.Count>0||collectionOpening||settingsOpen||!IsActive||adventureEnabled||horizonEnabled)return;
+        if(theme is null||!startupComplete||busy||artworkActivities.Count>0||collectionOpening||settingsOpen||!IsActive||adventureEnabled||horizonEnabled||switchEnabled)return;
         IReadOnlyList<Game> row=detailsOpen&&Selected is {} detail?[detail]:xmbEnabled?XmbGames:bladesEnabled?BladesGames:shelf==Shelf.Members?openCollection?.Games??[]:recent;
         var index=Selected is {} game?row.ToList().FindIndex(g=>g.Key==game.Key):0;
         var collections=Array.Empty<SteamCollection>();

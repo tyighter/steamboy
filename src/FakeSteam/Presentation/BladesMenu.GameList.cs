@@ -76,7 +76,7 @@ public sealed partial class BladesMenu
             var divider=new System.Windows.Shapes.Rectangle{Width=visibleWidth-4,Height=1,Fill=new SolidColorBrush(Color.FromArgb(105,17,43,11))};
             Place(divider,1,93);canvas.Children.Add(divider);
         }
-        var picture=Picture(TileArtwork(tile),54,80);picture.BorderBrush=new SolidColorBrush(Color.FromArgb(150,23,47,13));picture.BorderThickness=new Thickness(1);if(selected){picture.Background=new SolidColorBrush(Color.FromArgb(15,230,255,207));picture.BorderBrush=new SolidColorBrush(Color.FromArgb(85,52,79,29));}Place(picture,7,8);canvas.Children.Add(picture);
+        var picture=Picture(TileArtwork(tile),80,80,Stretch.UniformToFill);picture.BorderBrush=new SolidColorBrush(Color.FromArgb(150,23,47,13));picture.BorderThickness=new Thickness(1);if(selected){picture.Background=new SolidColorBrush(Color.FromArgb(15,230,255,207));picture.BorderBrush=new SolidColorBrush(Color.FromArgb(85,52,79,29));}Place(picture,7,8);canvas.Children.Add(picture);
         var title=Text(tile.Title,23,Brushes.Black);title.Width=Math.Max(50,width-108);title.TextTrimming=TextTrimming.CharacterEllipsis;Place(title,100,16);canvas.Children.Add(title);
         var studio=Text(tile.Subtitle??"",18,Brushes.Black);studio.Width=title.Width;studio.TextTrimming=TextTrimming.CharacterEllipsis;studio.Opacity=.88;Place(studio,100,48);canvas.Children.Add(studio);
         row.Cursor=Cursors.Hand;return row;

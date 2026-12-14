@@ -25,6 +25,8 @@ public partial class LauncherWindow
             ("remove", _) => "M2,7 V19 H22 V7 H12 L10,4 H2 Z M9.5,12.5 H14.5",
             ("images", _) or ("image", nameof(SteamArtworkSlot.Hero)) =>
                 "M2,4 H22 V20 H2 Z M2,16 L8,10 L13,15 L16,12 L22,18 M17,8 H17.1",
+            ("avatar-edit", _) => "M16,7 A4,4 0 1 1 8,7 A4,4 0 1 1 16,7 M4,21 V19 A8,6 0 0 1 20,19 V21 Z",
+            ("avatar-account", _) => "M13,5 H21 V19 H13 M2,12 H16 M11,7 L16,12 L11,17",
             ("choose-trailer", _) => "M2,4 H22 V20 H2 Z M10,8 L16,12 L10,16 Z",
             ("workbench", _) => "M3,6 H21 M3,12 H21 M3,18 H21 M7,3 V9 M16,9 V15 M10,15 V21",
             ("match", _) => "M16,10 A6,6 0 1 1 4,10 A6,6 0 1 1 16,10 M14.5,14.5 L21,21",
@@ -38,6 +40,7 @@ public partial class LauncherWindow
             ("quit", _) => "M12,2 V11 M7,5 A8.5,8.5 0 1 0 17,5",
             ("cancel-quit", _) => "M9,5 L3,11 L9,17 M3,11 H17 A4,4 0 0 1 17,19 H14",
             ("image", nameof(SteamArtworkSlot.Poster)) => "M5,2 H19 V22 H5 Z M8,15 L11,11 L16,17 M15,7 H15.1",
+            ("image", nameof(SteamArtworkSlot.Square)) => "M3,3 H21 V21 H3 Z M6,16 L10,11 L17,17 M16,8 H16.1",
             ("image", nameof(SteamArtworkSlot.Wide)) => "M2,6 H22 V18 H2 Z M2,14 L8,9 L13,14 L16,11 L22,16",
             ("image", nameof(SteamArtworkSlot.Logo)) => "M4,19 L9,5 H12 L17,19 M6,14 H15 M17,5 H21 M19,3 V7",
             ("image", nameof(SteamArtworkSlot.Icon)) => "M4,4 H20 V20 H4 Z M8,17 L12,7 L16,17 M10,13 H14",
@@ -147,10 +150,20 @@ public partial class LauncherWindow
             sheet.Status.Text = status;
             sheet.Status.Foreground = sheet.Palette.Muted;
         }
+        ConfigureManagementTiles(sheet, items, status is not null);
+        var choice = -1;
+        sheet.Chosen += index => { choice = index; sheet.Close(); };
+        sheet.ShowDialog();
+        pad.Reset();
+        return choice;
+    }
+
+    private void ConfigureManagementTiles(ControllerSheet sheet, ManagementItem[] items, bool useTilePalette)
+    {
         sheet.Rows.Margin = new Thickness(0, 12, 0, 0);
         sheet.Rows.ItemsPanel = (ItemsPanelTemplate)ManagementItems.Resources["TwoColumnTiles"];
         sheet.Rows.ItemTemplate = (DataTemplate)ManagementItems.Resources["ManagementTile"];
-        if (sheet.ThemedButtons || status is not null)
+        if (sheet.ThemedButtons || useTilePalette)
         {
             ApplyManagementTilePalette(sheet.Resources, sheet.Palette);
             sheet.Rows.ItemContainerStyle = ManagementItems.ItemContainerStyle;
@@ -163,22 +176,17 @@ public partial class LauncherWindow
             if (action is not (PadAction.Previous or PadAction.Next or PadAction.Up or PadAction.Down)) return false;
             var index = sheet.Rows.SelectedIndex;
             sheet.Rows.SelectedIndex = MoveTileSelection(action, index, items.Length, 2);
-            sheet.Rows.ScrollIntoView(sheet.Rows.SelectedItem);
+            if (sheet.Rows.SelectedItem is { } item) sheet.Rows.ScrollIntoView(item);
             return true;
         };
-        var choice = -1;
-        sheet.Chosen += index => { choice = index; sheet.Close(); };
+        sheet.ChooseOnDoubleClick = false;
         sheet.Rows.PreviewMouseLeftButtonUp += (_, args) =>
         {
             if (args.OriginalSource is not DependencyObject hit ||
                 ItemsControl.ContainerFromElement(sheet.Rows, hit) is not ListBoxItem tile) return;
-            choice = sheet.Rows.ItemContainerGenerator.IndexFromContainer(tile);
             args.Handled = true;
-            sheet.Close();
+            if (args.ClickCount == 1) sheet.ChooseRow(sheet.Rows.ItemContainerGenerator.IndexFromContainer(tile));
         };
-        sheet.ShowDialog();
-        pad.Reset();
-        return choice;
     }
 
     private List<ManagementItem> GameManagementItems(Game game)
@@ -219,11 +227,11 @@ public partial class LauncherWindow
             items.AddRange(library.Collections.Where(c=>!c.IsInstalledSteam && c.Games.Any(g=>g.Key==game.Key)==(page=="remove")).Select(c=>new ManagementItem(c.Name,page+"-collection",c.Id, theme?.BoxImage(theme.CollectionCover(c), 240))));
             if(items.Count==0)ManagementStatus.Text=page=="add"?"This game is already in every available collection.":"This game is not in any collection.";
         }else{
-            ManagementTitle.Text="Set Steam images";
+            ManagementTitle.Text="Set images";
             items.Add(new("Poster · vertical cover","image",nameof(SteamArtworkSlot.Poster)));items.Add(new("Horizontal cover · cartridge / disc","image",nameof(SteamArtworkSlot.Wide)));
             items.Add(new("Hero background","image",nameof(SteamArtworkSlot.Hero)));items.Add(new("Game logo","image",nameof(SteamArtworkSlot.Logo)));
             items.Add(new("Game icon", "image", nameof(SteamArtworkSlot.Icon)));
-            ManagementStatus.Text="Choose an image to save as this game's custom artwork in Steam.";
+            items.Add(new("Square cover", "image", nameof(SteamArtworkSlot.Square)));
         }
         var collectionsPage = page is "add" or "remove";
         ManagementItems.ItemsSource = null;
@@ -285,6 +293,7 @@ public partial class LauncherWindow
     {
         var accepted = false;
         var workbenchArtwork = mediaArtwork || caseArtwork is not null;
+        var localArtwork = slot == SteamArtworkSlot.Square;
         var label = caseArtwork ?? (mediaArtwork ? "disc or cartridge artwork" : slot.ToString());
         var sheet = new ControllerSheet(owner, $"Preview {label} / {game.Name}", ThemeIndex);
         SteamGridDbPicker.WidenLandscapeViewer(sheet, owner, slot);
@@ -293,9 +302,10 @@ public partial class LauncherWindow
         AnimatedArtwork.Watch(sheet.Preview);
         sheet.Preview.Source = replacement;
         sheet.PromptButtons["LB"].Visibility = sheet.PromptButtons["RB"].Visibility = Visibility.Collapsed;
-        sheet.SetRows([workbenchArtwork ? "Use this image" : "Use this image in Steam", "Show current image", "Show replacement image", "Cancel"]);
+        sheet.SetRows([workbenchArtwork ? "Use this image" : localArtwork ? "Save this image in SteamBoy" : "Use this image in Steam",
+            "Show current image", "Show replacement image", "Cancel"]);
         sheet.Status.Text = workbenchArtwork ? "Use this image to adjust the crop in Asset Workbench. B cancels."
-            : "Review before replacing Steam artwork. B cancels.";
+            : localArtwork ? "Review the square cover. B cancels." : "Review before replacing Steam artwork. B cancels.";
         sheet.Chosen += i =>
         {
             if (i == 0 || i == 3)
@@ -360,8 +370,9 @@ public partial class LauncherWindow
                     if (resumeFocusTimer && !closing.IsCancellationRequested) focusReturnTimer.Start();
                     pad.Reset();
                 }
-                return artwork is null ? null : cropPoster && artwork.Format != "webp"
-                    ? croppedPoster : (artwork.Bytes, artwork.Format);
+                if (artwork is null) return null;
+                if (slot == SteamArtworkSlot.Square) return (EncodeArtwork(artwork.Preview), "png");
+                return cropPoster && artwork.Format != "webp" ? croppedPoster : (artwork.Bytes, artwork.Format);
         }
 
         var picker = new ImageFilePicker(settings, log, pad, $"Choose {label} for {game.Name}") { Owner = owner, Topmost = true };
@@ -375,6 +386,13 @@ public partial class LauncherWindow
         }
         var bitmap = await Task.Run(() => ThemeAssets.Image(imagePath, 1000), closing.Token)
             ?? throw new IOException("That image could not be opened.");
+        if (slot == SteamArtworkSlot.Square)
+        {
+            var size = Math.Min(bitmap.PixelWidth, bitmap.PixelHeight);
+            var square = new CroppedBitmap(bitmap, new Int32Rect((bitmap.PixelWidth - size) / 2,
+                (bitmap.PixelHeight - size) / 2, size, size));
+            return ConfirmArtwork(owner, game, slot, square) ? (EncodeArtwork(square), "png") : null;
+        }
         if (slot == SteamArtworkSlot.Wide && !caseArtwork && bitmap.PixelWidth <= bitmap.PixelHeight)
         {
             var horizontal = CropHorizontal(bitmap);
@@ -518,6 +536,14 @@ public partial class LauncherWindow
                     if (managementOpen && IsActive) ManagementItems.Focus();
                 }
                 if (chosen is not { } artwork) return;
+                if (slot == SteamArtworkSlot.Square)
+                {
+                    ManagementStatus.Text = "Saving square cover in SteamBoy.";
+                    await SaveSquareArtwork(game, artwork.Bytes, closing.Token);
+                    DetailStatus.Text = "Square cover saved in SteamBoy.";
+                    CloseManagement();
+                    return;
+                }
                 using var activity = BeginArtworkActivity($"Saving {slot.ToString().ToLowerInvariant()} artwork to Steam for {game.Key}.");
                 ManagementStatus.Text = "Saving image in Steam.";
                 await System.Windows.Threading.Dispatcher.Yield(System.Windows.Threading.DispatcherPriority.Background);

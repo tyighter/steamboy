@@ -23,17 +23,13 @@ internal sealed class ControllerSheet:Window
 
     internal readonly TextBlock Heading=new(){FontSize=30},Status=new(){FontSize=16,TextWrapping=TextWrapping.Wrap,Margin=new Thickness(0,12,0,0)};
 
-    private readonly System.Windows.Controls.Primitives.UniformGrid keys = new() { Columns = OnScreenKeys.Columns, Visibility = Visibility.Collapsed };
-    private readonly List<Button?> keyButtons = [];
-    private readonly string[] keyNames;
+    private readonly OnScreenKeyboard keys = new() { Visibility = Visibility.Collapsed };
     private readonly DispatcherTimer timer = new(DispatcherPriority.Input) { Interval = TimeSpan.FromMilliseconds(16) };
     private readonly Gamepad pad = new();
     private Action? flushQuery;
 
     private readonly bool argumentKeyboard;
-    private bool upperCase;
     private string? argumentKeyboardStatus;
-    private int keyIndex = OnScreenKeys.Columns;
     private bool keyboard;
     private long lastMouse;
     private bool controllerArmed;private long inputReadyAt;
@@ -148,24 +144,13 @@ internal sealed class ControllerSheet:Window
 
         }
 
-        var symbols = argumentKeyboard ? "-_/\\\"'=.:,;!?@#$%^&*()+[]{}<>|~`" : "";
-        keyNames = [.. OnScreenKeys.Qwerty, .. symbols.Select(key => key.ToString()), "Shift", "Space", "Erase", "Clear", "Done"];
-        foreach (var key in keyNames)
+        keys.MaxHeight = Math.Clamp(owner.ActualHeight * .5, 140, 285);
+        keys.Attach(Query);
+        keys.Accepted += () =>
         {
-            if (key.Length == 0)
-            {
-                keyButtons.Add(null);
-                keys.Children.Add(new Border());
-                continue;
-            }
-            var index = keyButtons.Count;
-            var button = new Button { Content = key, FontSize = 18, Height = 36, Margin = new Thickness(2),
-                Foreground = ink, Background = ThemedButtons ? ActionFill : Brushes.Transparent, BorderBrush = line, Focusable = false };
-            if (ThemedButtons) button.Padding = new Thickness(4);
-            button.Click += (_, _) => { FocusKey(index); PressKey(); };
-            keyButtons.Add(button);
-            keys.Children.Add(button);
-        }
+            CloseKeyboard();
+            KeyboardAccepted?.Invoke();
+        };
 
         PromptInput.Configure(this, button => (string?)button.Tag switch
         {
@@ -228,6 +213,13 @@ internal sealed class ControllerSheet:Window
         if (Rows.SelectedIndex >= 0) Chosen?.Invoke(Rows.SelectedIndex);
     }
 
+    internal void ChooseRow(int index)
+    {
+        if (Working || index < 0 || index >= Rows.Items.Count) return;
+        Rows.SelectedIndex = index;
+        Choose();
+    }
+
     private void Navigate(PadAction action){
 
         if(action==PadAction.Exit){if(keyboard){CloseKeyboard();}else if(HandleNavigation?.Invoke(action)!=true)Close();return;}
@@ -236,11 +228,13 @@ internal sealed class ControllerSheet:Window
 
         if (keyboard)
         {
-            if (action == PadAction.Play) PressKey();
-            else if (action == PadAction.X) CloseKeyboard();
+            if (action == PadAction.X)
+            {
+                CloseKeyboard();
+            }
             else if (argumentKeyboard && action is PadAction.AddTrailer or PadAction.Details)
                 Query.CaretIndex = Math.Clamp(Query.CaretIndex + (action == PadAction.AddTrailer ? -1 : 1), 0, Query.Text.Length);
-            else FocusKey(OnScreenKeys.Move(keyNames, keyIndex, action));
+            else keys.Navigate(action);
             return;
         }
 
@@ -271,7 +265,6 @@ internal sealed class ControllerSheet:Window
             argumentKeyboardStatus = Status.Text;
             Status.Text = "A Type   LB/RB Move cursor   B Finish typing";
         }
-        FocusKey(keyIndex);
     }
 
     private void CloseKeyboard()
@@ -282,47 +275,6 @@ internal sealed class ControllerSheet:Window
         if (argumentKeyboard) Status.Text = argumentKeyboardStatus ?? "";
     }
 
-    private void FocusKey(int index)
-    {
-        if (index != keyIndex) keyButtons[keyIndex]!.Background = ThemedButtons ? ActionFill : Brushes.Transparent;
-        keyIndex = index;
-        keyButtons[keyIndex]!.Background = PrimaryActionFill;
-    }
-
-    private void PressKey()
-    {
-        var value = keyNames[keyIndex];
-        switch (value)
-        {
-            case "Done":
-                CloseKeyboard();
-                KeyboardAccepted?.Invoke();
-                return;
-            case "Shift":
-                upperCase = !upperCase;
-                for (var index = OnScreenKeys.Columns; index < OnScreenKeys.Qwerty.Length; index++)
-                    if (keyButtons[index] is { } button)
-                        button.Content = upperCase ? keyNames[index].ToUpperInvariant() : keyNames[index];
-                break;
-            case "Erase":
-                if (Query.SelectionLength == 0 && Query.CaretIndex > 0) Query.Select(Query.CaretIndex - 1, 1);
-                ReplaceSelection("");
-                break;
-            case "Clear":
-                Query.Clear();
-                break;
-            default:
-                ReplaceSelection(value == "Space" ? " " : upperCase ? value.ToUpperInvariant() : value);
-                break;
-        }
-    }
-
     internal event Action? KeyboardAccepted;
 
-    private void ReplaceSelection(string replacement)
-    {
-        var start = Query.SelectionStart;
-        Query.SelectedText = replacement;
-        Query.CaretIndex = start + replacement.Length;
-    }
 }

@@ -1627,6 +1627,9 @@ class Check
          Route(true, SteamArtworkSlot.Hero).Contains("types=static,animated&mimes=image/png,image/jpeg,image/webp&") &&
          Route(false, SteamArtworkSlot.Poster).Contains("types=static,animated") &&
          Route(false, SteamArtworkSlot.Wide).Contains("types=static,animated") &&
+         Route(true, SteamArtworkSlot.Square).StartsWith("grids/steam/123?dimensions=512x512,1024x1024&types=static&") &&
+         (bool)Call(api, "IsCoverAspect", null, SteamArtworkSlot.Square, 512, 512)! &&
+         !(bool)Call(api, "IsCoverAspect", null, SteamArtworkSlot.Square, 600, 900)! &&
          Route(true, SteamArtworkSlot.Icon).StartsWith("icons/steam/123?") &&
          Route(true, SteamArtworkSlot.Icon).Contains("image/vnd.microsoft.icon"),
          "SteamGridDB routes heroes, covers, logos and icons to their respective endpoints");

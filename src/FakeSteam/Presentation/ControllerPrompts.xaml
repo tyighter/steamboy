@@ -4,6 +4,7 @@
     <ResourceDictionary.MergedDictionaries><ResourceDictionary Source="Scrollbars.xaml"/><ResourceDictionary Source="ToggleSwitches.xaml"/></ResourceDictionary.MergedDictionaries>
     <SolidColorBrush x:Key="PromptHoverBrush" Color="#30FFFFFF"/>
     <CornerRadius x:Key="PromptCornerRadius">4</CornerRadius>
+    <local:SolidPromptGlyph x:Key="SolidPromptGlyph"/>
     <Style x:Key="XboxPrompt" TargetType="Button">
         <Setter Property="Foreground" Value="White"/>
         <Setter Property="FontSize" Value="14"/>
@@ -24,6 +25,9 @@
                                 <Path x:Name="ViewGlyph" Visibility="Collapsed" Stroke="White" StrokeThickness="1.25"
                                       Data="M 7,3 V 0 H 0 V 6 H 3 M 3,3 H 10 V 9 H 3 Z"
                                       HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                <Path x:Name="SolidGlyph" Visibility="Collapsed" HorizontalAlignment="Center" VerticalAlignment="Center"
+                                      Fill="{TemplateBinding Foreground}"
+                                      Data="{Binding Tag, RelativeSource={RelativeSource TemplatedParent}, Converter={StaticResource SolidPromptGlyph}}"/>
                             </Grid>
                             <Border x:Name="Keycap" Visibility="Collapsed" VerticalAlignment="Center" MinWidth="24" Padding="5,2"
                                     CornerRadius="4" Background="#D91B1B1B" BorderBrush="#D9FFFFFF" BorderThickness="1">
@@ -54,6 +58,12 @@
                         <Trigger Property="Tag" Value="View">
                             <Setter TargetName="GlyphLabel" Property="Visibility" Value="Collapsed"/>
                             <Setter TargetName="ViewGlyph" Property="Visibility" Value="Visible"/>
+                        </Trigger>
+                        <Trigger Property="local:PromptInput.SolidGlyphs" Value="True">
+                            <Setter TargetName="Glyph" Property="Visibility" Value="Collapsed"/>
+                            <Setter TargetName="MenuGlyph" Property="Visibility" Value="Collapsed"/>
+                            <Setter TargetName="ViewGlyph" Property="Visibility" Value="Collapsed"/>
+                            <Setter TargetName="SolidGlyph" Property="Visibility" Value="Visible"/>
                         </Trigger>
                         <Trigger Property="IsMouseOver" Value="True">
                             <Setter TargetName="Prompt" Property="Background" Value="{DynamicResource PromptHoverBrush}"/>

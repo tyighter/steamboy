@@ -134,17 +134,26 @@ internal static class Desktop
         var style = GetWindowLong(window, extendedStyle);
         var backgroundStyle = (style | toolWindow | noActivate) & ~appWindow;
         if (style != backgroundStyle) SetWindowLong(window, extendedStyle, backgroundStyle);
-
-        MoveBackgroundWindow(window, bounds, style != backgroundStyle);
-    }
-
-    internal static void MoveBackgroundWindow(IntPtr window, System.Drawing.Rectangle bounds, bool refreshFrame = false)
-    {
+        BlockWallpaperInput(window);
         const uint frameChanged = 0x0020, asyncWindowPos = 0x4000;
-        // Keep the render surface on the display and below the launcher without taking focus.
-        SetWindowPos(window, new IntPtr(1), bounds.X, bounds.Y, bounds.Width, bounds.Height,
-            SwpNoActivate | asyncWindowPos | (refreshFrame ? frameChanged : 0));
+        if (!SetWindowPos(window, new IntPtr(1), bounds.X, bounds.Y, bounds.Width, bounds.Height,
+            SwpNoActivate | asyncWindowPos | frameChanged))
+            throw new IOException("Could not move the Wallpaper Engine window off the display.");
     }
+
+    internal static void BlockWallpaperInput(IntPtr window)
+    {
+        EnableWindow(window, false);
+        if (IsWindowEnabled(window)) throw new IOException("Could not disable input to the Wallpaper Engine window.");
+    }
+
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool EnableWindow(IntPtr window, [MarshalAs(UnmanagedType.Bool)] bool enabled);
+
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool IsWindowEnabled(IntPtr window);
 
     public static bool SteamBigPictureOpen() => FindBigPicture() != IntPtr.Zero;
     internal static bool SteamBigPictureVisible() => IsReadyWindow(FindBigPicture(),true);

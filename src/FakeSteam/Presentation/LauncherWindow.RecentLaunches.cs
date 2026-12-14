@@ -109,7 +109,7 @@ public partial class LauncherWindow
         if (!keepFeatured) ResetRecent(game.Key);
         recentIndex=0;shelf=Shelf.Recent;openCollection=null;ResetMembers(false);
         xmbColumn=0;xmbGameIndex=0;xmbGridCollection=null;bladesPage=1;bladesFocus=0;bladesInCollection=false;toolGame=null;
-        StopViewportScroll();scrollTarget=RecentPage.TranslatePoint(new System.Windows.Point(),HomeRows).Y;HomeScroll.ScrollToVerticalOffset(scrollTarget);homeLaunchPromoted=true;
+        JumpViewportTo(RecentPage);homeLaunchPromoted=true;
         Render(false);if(reanchor)ReanchorRunningMedia(game);
         log.Write("Promoted running game to the first recent slot: "+game.Key);
     }

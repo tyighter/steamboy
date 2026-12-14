@@ -48,6 +48,7 @@ internal sealed class SteamGridDb(string key, HttpClient? transport = null)
         {
             SteamArtworkSlot.Poster => ("grids", "dimensions=600x900,342x482,660x930&"),
             SteamArtworkSlot.Wide => ("grids", "dimensions=920x430,460x215&"),
+            SteamArtworkSlot.Square => ("grids", "dimensions=512x512,1024x1024&"),
             SteamArtworkSlot.Hero => ("heroes", ""),
             SteamArtworkSlot.Logo => ("logos", ""),
             SteamArtworkSlot.Icon => ("icons", ""),
@@ -151,6 +152,7 @@ internal sealed class SteamGridDb(string key, HttpClient? transport = null)
     {
         SteamArtworkSlot.Poster => height > width,
         SteamArtworkSlot.Wide or SteamArtworkSlot.Hero => width > height,
+        SteamArtworkSlot.Square => width > 0 && width == height,
         _ => width > 0 && height > 0
     };
 
@@ -246,6 +248,8 @@ internal sealed class SteamGridDb(string key, HttpClient? transport = null)
         }
         finally { CryptographicOperations.ZeroMemory(bytes); }
     }
+
+    internal static bool HasKey(Settings settings) => File.Exists(KeyPath(settings));
 
     private static string KeyPath(Settings settings) => Path.Combine(settings.BaseDirectory, "steamgriddb-key.bin");
 }

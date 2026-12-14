@@ -29,12 +29,14 @@ public sealed partial class ThemeAssets
         }
     }
 
-    internal BitmapSource? XmbConsoleImage(SteamCollection collection)
+    internal BitmapSource? XmbWireframe(SteamCollection collection)
     {
         var platform = Roles.Platform(collection) ?? ConsoleCollections.Key(collection.SteamName ?? collection.Name);
-        return BoxImage(xmbConsoleIcons.GetValueOrDefault(platform), 288) ??
-            BoxImage(CollectionCover(collection), 288);
+        return BoxImage(xmbConsoleIcons.GetValueOrDefault(platform), 288);
     }
+
+    internal BitmapSource? XmbConsoleImage(SteamCollection collection) =>
+        XmbWireframe(collection) ?? BoxImage(CollectionCover(collection), 288);
 
     private (DateTime Default, DateTime Overrides)? collectionCoverIndexStamp;
     private IReadOnlyDictionary<string, string> collectionCoverIndex = new Dictionary<string, string>();

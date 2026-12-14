@@ -253,6 +253,56 @@ public partial class LauncherWindow
         SetWallpaperPoster(ThemeAssets.Image(theme?.Poster, 1920));
     }
 
+    private async Task LoadStartupWallpaper(ThemeAssets assets)
+    {
+        var scene = liveWallpaper;
+        var folder = wallpaperPlayback.VideoFolder;
+        var saved = wallpaperOverride;
+        var animate = settings.AnimateWallpaper || saved is not null || folder is not null;
+        var token = closing.Token;
+        try
+        {
+            var wallpaper = await Task.Run(() =>
+            {
+                CrashDiagnostics.Note("Resolving the saved wallpaper and decoding its poster on a background thread.");
+                string? folderVideo = null;
+                string? status = null;
+                if (folder is not null)
+                {
+                    try
+                    {
+                        var videos = Directory.EnumerateFiles(folder).Where(IsWallpaperVideo).ToArray();
+                        folderVideo = videos.Length > 0 ? videos[Random.Shared.Next(videos.Length)] : null;
+                        if (folderVideo is null) status = "The selected folder has no MP4 files.";
+                    }
+                    catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                    {
+                        log.Write($"Startup wallpaper folder: {ex.Message}");
+                        status = "The video folder is unavailable.";
+                    }
+                }
+                token.ThrowIfCancellationRequested();
+                var path = folderVideo ?? saved ?? assets.Wallpaper;
+                var live = scene is not null && folder is null;
+                var video = !live && animate && path is not null && IsWallpaperVideo(path) && File.Exists(path) ? path : null;
+                var poster = ReadWallpaperImage(live ? scene?.Thumbnail : path is not null && !IsWallpaperVideo(path) ? path : null)
+                    ?? ThemeAssets.Image(assets.Poster, 1920);
+                return (Poster: poster, Video: video, FolderVideo: folderVideo, Status: status, Live: live);
+            }, token);
+            if (token.IsCancellationRequested || !ReferenceEquals(theme, assets) || pendingScene is not null ||
+                pendingVideoWallpaper is not null || !ReferenceEquals(liveWallpaper, scene) ||
+                wallpaperOverride != saved || wallpaperPlayback.VideoFolder != folder) return;
+            sessionFolderVideo = wallpaper.FolderVideo;
+            SetWallpaperPoster(wallpaper.Poster);
+            if (wallpaper.Status is not null) WallpaperStatus.Text = wallpaper.Status;
+            if (wallpaper.Live) UpdateLiveWallpaper();
+            else if (wallpaper.Video is { } video) StartWallpaperVideo(video);
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested) { }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
+        { log.Write($"Startup wallpaper could not be loaded: {ex}"); }
+    }
+
     private static BitmapSource? ReadWallpaperImage(string? path)
     {
         try { return ThemeAssets.Image(path, 1920); }

@@ -60,7 +60,8 @@ public sealed partial class BladesMenu : Grid
     private bool resizing;
     private double BodyWidth=>stage.Width-356;
     private const double RecentColumnPitch = 185;
-    private const double RecentRowPitch = 268;
+    private const double RecentTileSize = 166;
+    private const double RecentRowPitch = 198;
     private const double CenterPaneBrightness = .875;
     internal int GridColumns=>homeGrid.Columns;
     internal int CollectionColumns=>Math.Max(1,(int)Math.Floor((BodyWidth-212)/185));
@@ -344,7 +345,8 @@ public sealed partial class BladesMenu : Grid
         var shelfTop = Math.Max(377, 152 + Math.Max(profile.DesiredSize.Height, featuredCard.DesiredSize.Height));
         content.Children.Add(At(Text("Recently played",24,Brushes.Black),110,shelfTop));
         var key=WhiteText+"/home/"+CoverKey+"/"+string.Join('|',homeItems.Select(i=>i.Title+i.Artwork+i.Game?.Key));
-        homeGrid.Configure(key,homeItems,focus>=2&&focus-2<homeItems.Count?focus-2:-1,RecentRowPitch,249,false,(tile,on)=>Poster(tile,166,249,on),animate);
+        homeGrid.Configure(key,homeItems,focus>=2&&focus-2<homeItems.Count?focus-2:-1,RecentRowPitch,RecentTileSize,false,
+            (tile,on)=>Poster(tile,RecentTileSize,RecentTileSize,on,Stretch.UniformToFill),animate);
         Place(homeGrid,(BodyWidth-homeGrid.Width+24)/2,shelfTop+43);content.Children.Add(homeGrid);
         homeCaption=Text("",17,Brushes.Black);homeCaption.Width=BodyWidth-188;homeCaption.TextTrimming=TextTrimming.CharacterEllipsis;
         Place(homeCaption,100,stage.Height-105);content.Children.Add(homeCaption);
@@ -427,10 +429,16 @@ public sealed partial class BladesMenu : Grid
             }
         };
     }
-    private Border Picture(string? art,double w,double h){var bitmap=string.IsNullOrEmpty(art)?null:assets?.BoxImage(art,(int)Math.Ceiling(w*2));return new Border{Width=w,Height=h,Background=new SolidColorBrush(Color.FromArgb(70,22,27,30)),Child=bitmap is null?null:AnimatedArtwork.View(bitmap,Stretch.Uniform)};}
+    private Border Picture(string? art,double w,double h,Stretch stretch=Stretch.Uniform){var bitmap=string.IsNullOrEmpty(art)?null:assets?.BoxImage(art,(int)Math.Ceiling(w*2));return new Border{Width=w,Height=h,ClipToBounds=stretch==Stretch.UniformToFill,Background=new SolidColorBrush(Color.FromArgb(70,22,27,30)),Child=bitmap is null?null:AnimatedArtwork.View(bitmap,stretch)};}
     private string CoverKey => $"{System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode(assets!)}/{assets?.CoverRevision}";
-    private string? TileArtwork(BladeTile tile) => tile.Game is { } game ? assets?.CoverArt(game) : tile.Artwork;
-    private Border Poster(BladeTile tile,double w,double h,bool selected){var art=TileArtwork(tile);var image=Picture(art,w,h);if(art is null){var label=Text(tile.Title,26,Brushes.Black);label.TextAlignment=TextAlignment.Center;label.TextWrapping=TextWrapping.Wrap;label.VerticalAlignment=VerticalAlignment.Center;image.Child=label;}return new Border{Width=w+14,Height=h+14,Padding=new Thickness(3),CornerRadius=new CornerRadius(4),BorderBrush=selected?Brushes.White:new SolidColorBrush(Color.FromArgb(100,70,50,20)),BorderThickness=new Thickness(selected?4:1),Background=selected?new SolidColorBrush(Color.FromRgb(104,148,29)):Brushes.Transparent,Child=image,ToolTip=tile.Title,Cursor=Cursors.Hand};}
+    private string? TileArtwork(BladeTile tile) => tile.Game is { } game
+        ? assets?.SteamArt(game, SteamArtworkSlot.Square) ?? assets?.CoverArt(game) : tile.Artwork;
+    internal void RefreshSquareArtwork(Game game)
+    {
+        homeGrid.RefreshSquareArtwork(game);
+        collectionGrid.RefreshSquareArtwork(game);
+    }
+    private Border Poster(BladeTile tile,double w,double h,bool selected,Stretch stretch=Stretch.Uniform){var art=TileArtwork(tile);var image=Picture(art,w,h,stretch);if(art is null){var label=Text(tile.Title,26,Brushes.Black);label.TextAlignment=TextAlignment.Center;label.TextWrapping=TextWrapping.Wrap;label.VerticalAlignment=VerticalAlignment.Center;image.Child=label;}return new Border{Width=w+14,Height=h+14,Padding=new Thickness(3),CornerRadius=new CornerRadius(4),BorderBrush=selected?Brushes.White:new SolidColorBrush(Color.FromArgb(100,70,50,20)),BorderThickness=new Thickness(selected?4:1),Background=selected?new SolidColorBrush(Color.FromRgb(104,148,29)):Brushes.Transparent,Child=image,ToolTip=tile.Title,Cursor=Cursors.Hand};}
     private Button Button(string caption, Action click, double width)
     {
         var button = new Button

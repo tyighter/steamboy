@@ -13,6 +13,7 @@ public partial class App : Application
     private System.Windows.Forms.NotifyIcon? tray;
     private System.Drawing.Icon? trayIcon;
     private bool revealing;
+    private CrashDiagnostics? diagnostics;
 
     protected override async void OnStartup(StartupEventArgs e)
     {
@@ -33,28 +34,38 @@ public partial class App : Application
         }
         var resident = e.Args is ["--resident"];
         ShutdownMode = ShutdownMode.OnExplicitShutdown;
-        var config = e.Args is ["--config", var supplied] ? Path.GetFullPath(supplied) : DefaultConfig(Environment.ProcessPath!);
-        var runtime = Path.GetDirectoryName(config)!;
-        var setupMarker = Path.Combine(runtime, "setup-completed");
-        var offerSetup = e.Args.Length == 0 && !File.Exists(setupMarker) &&
-            !File.Exists(config) && !File.Exists(Path.Combine(runtime, "theme.json"));
-        PortableStorage.Configure(Path.GetDirectoryName(config)!);
+        diagnostics = new CrashDiagnostics(AppContext.BaseDirectory, Dispatcher);
+        DispatcherUnhandledException += (_, args) => diagnostics.RecordFailure("Unhandled launcher UI exception", args.Exception);
         Presentation.BootWindow? boot = null;
-        var log = new LauncherLog(Path.Combine(Path.GetDirectoryName(Path.GetFullPath(config))!, "launcher.log"));
-        DispatcherUnhandledException += (_, args) => log.Write($"Unhandled launcher UI exception: {args.Exception}");
+        LauncherLog? startupLog = null;
         try
         {
             if (e.Args.Length > 0 && e.Args is not ["--config", _] && !resident)
                 throw new ArgumentException("Usage: SteamBoy.exe [--config path]");
-            if(FakeSteam.Windows.UpdateRecovery.RecoverInterrupted(Environment.ProcessPath!,config)){Shutdown();return;}
-            var settings = Settings.Load(config);
+            CrashDiagnostics.Stage("Resolving settings and update recovery");
+            var config = e.Args is ["--config", var supplied] ? Path.GetFullPath(supplied) : DefaultConfig(Environment.ProcessPath!);
+            var runtime = Path.GetDirectoryName(config)!;
+            var setupMarker = Path.Combine(runtime, "setup-completed");
+            var log = startupLog = new LauncherLog(Path.Combine(runtime, "launcher.log"));
+            diagnostics.UseLauncherLog(log.Path);
+            var preparation = await Task.Run(() =>
+            {
+                var offerSetup = e.Args.Length == 0 && !File.Exists(setupMarker) &&
+                    !File.Exists(config) && !File.Exists(Path.Combine(runtime, "theme.json"));
+                PortableStorage.Configure(runtime);
+                var recovering = UpdateRecovery.RecoverInterrupted(Environment.ProcessPath!, config);
+                return (OfferSetup: offerSetup, Settings: recovering ? null : Settings.Load(config));
+            });
+            if (preparation.Settings is not { } settings) { Shutdown(); return; }
             if (e.Args.Length == 0 || resident)
             {
-                try { FakeSteam.Windows.GuideLauncher.ApplyPreference(); }
+                CrashDiagnostics.Stage("Applying Home-button listener preference");
+                try { await Task.Run(GuideLauncher.ApplyPreference); }
                 catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.ComponentModel.Win32Exception or System.Security.SecurityException)
                 { log.Write($"Could not apply Home-button listener preference: {ex.Message}"); }
             }
             log.Write($"SteamBoy {typeof(App).Assembly.GetName().Version} started. Settings: {config}. WPF rendering tier {System.Windows.Media.RenderCapability.Tier >> 16}.");
+            CrashDiagnostics.Stage("Constructing launcher window and reading preferences");
             MainWindow = new Presentation.LauncherWindow(settings, log);
             var launcher = (Presentation.LauncherWindow)MainWindow;
             launcher.Topmost = false;
@@ -63,7 +74,8 @@ public partial class App : Application
             else
             {
                 new WindowInteropHelper(launcher).EnsureHandle();
-                boot = await StartBoot(true, Desktop.ClientWindowBounds(launcher));
+                CrashDiagnostics.Stage("Opening the startup splash");
+                boot = await TryStartBoot(Desktop.ClientWindowBounds(launcher), log);
             }
             var loaded = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
             launcher.StartupReady += async (_, _) =>
@@ -73,18 +85,18 @@ public partial class App : Application
                 {
                     launcher.HideResident();
                     launcher.Opacity = 1;
+                    CrashDiagnostics.Stage("Ready in the background");
                     loaded.TrySetResult();
                     return;
                 }
-                await boot!.AnimationCompleted;
-                await launcher.Dispatcher.InvokeAsync(()=>{},System.Windows.Threading.DispatcherPriority.ContextIdle);
-                await launcher.TakeForeground();
-                await boot.Dispatcher.InvokeAsync(boot.Close);
+                await WaitForBoot(boot, log);
+                try { await launcher.TakeForeground(); }
+                finally { await CloseBoot(boot, log); }
                 loaded.TrySetResult();
-                if (offerSetup && launcher.IsVisible)
+                if (preparation.OfferSetup && launcher.IsVisible)
                 {
                     launcher.OpenFirstRunSetup();
-                    try { File.WriteAllText(setupMarker, ""); }
+                    try { await Task.Run(() => File.WriteAllText(setupMarker, "")); }
                     catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
                     { log.Write($"Could not remember that setup was shown: {ex.Message}"); }
                 }
@@ -104,16 +116,15 @@ public partial class App : Application
                 {
                     // Use an independent UI thread on resident launches too, so rebuilding
                     // the home screen cannot stop the letters halfway through their motion.
-                    animation = await StartBoot(true, Desktop.ClientWindowBounds(launcher));
+                    animation = await TryStartBoot(Desktop.ClientWindowBounds(launcher), log);
                     launcher.ResetToHome();
                     launcher.ShowInTaskbar = true;
                     launcher.ShowActivated = false;
                     launcher.Show();
-                    await launcher.Dispatcher.InvokeAsync(()=>{},System.Windows.Threading.DispatcherPriority.ContextIdle);
-                    await animation.AnimationCompleted;
+                    await WaitForBoot(animation, log);
                     await launcher.TakeForeground();
                 }
-                finally { if(animation is not null)await animation.Dispatcher.InvokeAsync(animation.Close);revealing = false; }
+                finally { await CloseBoot(animation, log); revealing = false; }
             }));
             var menu = new System.Windows.Forms.ContextMenuStrip();
             menu.Items.Add("Open SteamBoy", null, (_, _) => FakeSteam.Windows.GuideLauncher.RequestShow());
@@ -124,15 +135,50 @@ public partial class App : Application
                 Text = "SteamBoy", Icon = trayIcon, ContextMenuStrip = menu, Visible = true
             };
             tray.DoubleClick += (_, _) => FakeSteam.Windows.GuideLauncher.RequestShow();
+            CrashDiagnostics.Stage("Showing launcher window");
             MainWindow.Show();
         }
         catch (Exception ex)
         {
-            if (boot is not null) await boot.Dispatcher.InvokeAsync(boot.Close);
-            log.Write(ex.ToString());
+            diagnostics.RecordFailure("Launcher startup failed", ex);
+            if (startupLog is not null) await CloseBoot(boot, startupLog);
+            startupLog?.Write(ex.ToString());
             MessageBox.Show(ex.Message, "Launcher could not start", MessageBoxButton.OK, MessageBoxImage.Error);
             Shutdown(1);
         }
+    }
+
+    private static async Task<Presentation.BootWindow?> TryStartBoot(System.Drawing.Rectangle bounds, LauncherLog log)
+    {
+        var opening = StartBoot(true, bounds);
+        try { return await opening.WaitAsync(TimeSpan.FromSeconds(5)); }
+        catch (Exception ex)
+        {
+            log.Write($"Startup splash unavailable: {ex.Message}");
+            _ = CloseLateSplash();
+            return null;
+        }
+
+        async Task CloseLateSplash()
+        {
+            try { await CloseBoot(await opening.ConfigureAwait(false), log).ConfigureAwait(false); }
+            catch (Exception failure) { log.Write($"Startup splash failed: {failure.Message}"); }
+        }
+    }
+
+    private static async Task WaitForBoot(Presentation.BootWindow? boot, LauncherLog log)
+    {
+        if (boot is null) return;
+        try { await boot.AnimationCompleted.WaitAsync(TimeSpan.FromSeconds(6)); }
+        catch (TimeoutException) { log.Write("Startup splash animation exceeded six seconds."); }
+    }
+
+    private static async Task CloseBoot(Presentation.BootWindow? boot, LauncherLog log)
+    {
+        if (boot is null || boot.Dispatcher.HasShutdownStarted) return;
+        try { await boot.Dispatcher.InvokeAsync(boot.Close).Task.WaitAsync(TimeSpan.FromSeconds(2)); }
+        catch (Exception ex) when (ex is TimeoutException or OperationCanceledException)
+        { log.Write($"Startup splash close: {ex.Message}"); }
     }
 
     private static Task<Presentation.BootWindow> StartBoot(bool visible, System.Drawing.Rectangle bounds)
@@ -160,6 +206,7 @@ public partial class App : Application
 
     protected override void OnExit(ExitEventArgs e)
     {
+        diagnostics?.Dispose();
         showListener?.Unregister(null);
         tray?.Dispose();
         trayIcon?.Dispose();

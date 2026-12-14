@@ -11,7 +11,7 @@
     <UseWindowsForms>true</UseWindowsForms>
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <ApplicationIcon>../../assets/SteamBoy.ico</ApplicationIcon>
-    <Version>0.1.9</Version>
+    <Version>0.1.10</Version>
     <SkiaSharpVersion>4.155.2</SkiaSharpVersion>
     <PublishReadyToRun>true</PublishReadyToRun>
     <PublishSingleFile>false</PublishSingleFile>
@@ -27,6 +27,8 @@
     <Content Include="../../assets/Adventure/OpenRPG/*.png" Link="assets/Adventure/OpenRPG/%(Filename)%(Extension)" CopyToPublishDirectory="PreserveNewest" />
     <Resource Include="../../assets/SteamBoy.ico" Link="Branding/SteamBoy.ico" />
     <EmbeddedResource Include="../../CHANGELOG.md" LogicalName="SteamBoy.Changelog.md" />
+    <EmbeddedResource Include="Presentation/HorizonAvatarEditor.html" LogicalName="SteamBoy.HorizonAvatarEditor.html" />
+    <EmbeddedResource Include="Presentation/HorizonLiveAvatar.html" LogicalName="SteamBoy.HorizonLiveAvatar.html" />
     <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.3912.50"/>
     <PackageReference Include="ScreenRecorderLib" Version="7.0.1" GeneratePathProperty="true" ExcludeAssets="build"/>
     <PackageReference Include="SkiaSharp" Version="$(SkiaSharpVersion)" GeneratePathProperty="true" />

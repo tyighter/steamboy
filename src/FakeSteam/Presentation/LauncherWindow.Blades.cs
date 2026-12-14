@@ -81,6 +81,8 @@ public partial class LauncherWindow
         }
         BladesView.Update(theme,bladesPage,bladesFocus,bladesPage==1?"home":bladesPage==2?"settings":bladesInCollection?BrowseCollections.ElementAtOrDefault(bladesCollection)?.Name??"games":"games",entries,
             featuredTile,bladesAccount,bladesAvatar,action,animate,collectionList);
+        QueueSquareArtwork((bladesPage == 1 ? entries.Take(BladesRecentLimit) :
+            entries.Skip(Math.Max(0, bladesFocus - 4)).Take(9)).Select(tile => tile.Game).OfType<Game>().ToArray());
         if(settingsOpen){
             PlayButton.Content=settingsRailFocused?"Open":"Select";PlayButton.IsEnabled=!busy;
             BackButton.Content=settingsRailFocused?"Home":"Categories";

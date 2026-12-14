@@ -27,6 +27,7 @@ internal static class PointerToolTips
         window.ForceCursor = true;
         if (OpenToolTips.TryGetValue(window, out var tip))
             tip.SetCurrentValue(ToolTip.IsOpenProperty, false);
+        if (window.IsMouseOver) Mouse.UpdateCursor();
     }
 
     private static bool IsPointerHidden(Window window) => window.ForceCursor && window.Cursor == Cursors.None;

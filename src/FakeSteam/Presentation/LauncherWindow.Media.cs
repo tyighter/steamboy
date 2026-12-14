@@ -138,6 +138,12 @@ public partial class LauncherWindow
             hoverPlayback?.TrySetResult();
         };
         pointerTimer.Tick += (_, _) => HidePointer();
+        AddHandler(Mouse.QueryCursorEvent, new QueryCursorEventHandler((_, args) =>
+        {
+            if (!ForceCursor || Cursor != Cursors.None) return;
+            args.Cursor = Cursors.None;
+            args.Handled = true;
+        }), handledEventsToo: true);
         PreviewMouseMove += (_, e) =>
         {
             var screen = System.Windows.Forms.Cursor.Position;
@@ -146,6 +152,7 @@ public partial class LauncherWindow
             lastPointer = position;
             ForceCursor = false;
             Cursor = null;
+            Mouse.UpdateCursor();
             pointerTimer.Stop();
             pointerTimer.Start();
         };
@@ -1227,7 +1234,7 @@ public partial class LauncherWindow
 
     private void UpdateSelectionPreview()
     {
-        if (desktopMode || adventureEnabled || xmbEnabled || bladesEnabled || horizonEnabled || !homeTrailersEnabled || closing.IsCancellationRequested || !IsActive || busy || detailsOpen || settingsOpen ||
+        if (desktopMode || adventureEnabled || xmbEnabled || bladesEnabled || horizonEnabled || switchEnabled || !homeTrailersEnabled || closing.IsCancellationRequested || !IsActive || busy || detailsOpen || settingsOpen ||
             WindowState != WindowState.Normal || Selected is not { } game)
         {
             CancelHover();

@@ -10,6 +10,11 @@ public static class PromptInput
     public static bool GetKeyboard(DependencyObject element) => (bool)element.GetValue(KeyboardProperty);
     public static void SetKeyboard(DependencyObject element, bool value) => element.SetValue(KeyboardProperty, value);
 
+    public static readonly DependencyProperty SolidGlyphsProperty = DependencyProperty.RegisterAttached(
+        "SolidGlyphs", typeof(bool), typeof(PromptInput), new FrameworkPropertyMetadata(false, FrameworkPropertyMetadataOptions.Inherits));
+    public static bool GetSolidGlyphs(DependencyObject element) => (bool)element.GetValue(SolidGlyphsProperty);
+    public static void SetSolidGlyphs(DependencyObject element, bool value) => element.SetValue(SolidGlyphsProperty, value);
+
     public static readonly DependencyProperty KeyLabelProperty = DependencyProperty.RegisterAttached(
         "KeyLabel", typeof(string), typeof(PromptInput), new PropertyMetadata(""));
     public static string GetKeyLabel(DependencyObject element) => (string)element.GetValue(KeyLabelProperty);

@@ -11,10 +11,7 @@ public partial class ImageFilePicker
 {
     private string NetworkBookmarkPath=>Path.Combine(settings.BaseDirectory,"network-locations.json");
     private List<string> networkBookmarks=[];
-    private bool networkAddressOpen,upperCase;
-    private int networkKey;
-    private readonly List<Button> networkKeys=[];
-    private static readonly string[] NetworkCharacters = [.. OnScreenKeys.Qwerty, .. "\\/-_.:$@".Select(key => key.ToString()), "Space", "?"];
+    private bool networkAddressOpen;
     private void LoadNetworkBookmarks(){
         try{if(File.Exists(NetworkBookmarkPath))networkBookmarks=JsonSerializer.Deserialize<List<string>>(File.ReadAllText(NetworkBookmarkPath))?.Where(p=>p.StartsWith(@"\\",StringComparison.Ordinal)).Distinct(StringComparer.OrdinalIgnoreCase).Take(50).ToList()??[];}
         catch(Exception ex)when(ex is IOException or UnauthorizedAccessException or JsonException){log.Write(ex.Message);}
@@ -46,31 +43,14 @@ public partial class ImageFilePicker
     private bool CanUseFolder=>!string.IsNullOrEmpty(currentDirectory)&&!NetworkLocations.IsServer(currentDirectory);
     private void OpenNetworkAddress(){
         networkAddressOpen=true;NetworkAddressLayer.Visibility=Visibility.Visible;NetworkAddress.Text=@"\\";NetworkAddress.CaretIndex=NetworkAddress.Text.Length;
-        networkKey = OnScreenKeys.Columns;
-        RenderNetworkKeys();
+        NetworkKeyboard.Attach(NetworkAddress);
+        NetworkKeyboard.Accepted -= ConnectNetworkAddress;
+        NetworkKeyboard.Accepted += ConnectNetworkAddress;
         Entries.Focus();
     }
-    private void RenderNetworkKeys(){
-        NetworkKeyboard.Children.Clear();networkKeys.Clear();
-        for(var i=0;i<NetworkCharacters.Length;i++){
-            var index=i;var caption=NetworkCharacters[i];var button=new Button{Content=upperCase?caption.ToUpperInvariant():caption,FontSize=21,MinHeight=40,Margin=new Thickness(3),Background=new SolidColorBrush(Color.FromRgb(36,55,71)),Foreground=Brushes.White,BorderThickness=new Thickness(2),BorderBrush=index==networkKey?Brushes.White:Brushes.Transparent,Padding=new Thickness(3),Visibility=caption.Length==0?Visibility.Hidden:Visibility.Visible};
-            button.Click += (_, _) => { SelectNetworkKey(index); PressNetworkKey(); };
-            networkKeys.Add(button);NetworkKeyboard.Children.Add(button);
-        }
-    }
-    private void PressNetworkKey(){
-        var key=NetworkCharacters[networkKey];if(key=="⌫"){NetworkBackspace();return;}
-        InsertNetworkText(key=="Space"?" ":upperCase?key.ToUpperInvariant():key);
-    }
-    private void InsertNetworkText(string text){var caret=NetworkAddress.CaretIndex;NetworkAddress.Text=NetworkAddress.Text.Insert(caret,text);NetworkAddress.CaretIndex=caret+text.Length;}
-    private void NetworkBackspace(){var caret=NetworkAddress.CaretIndex;if(caret>0){NetworkAddress.Text=NetworkAddress.Text.Remove(caret-1,1);NetworkAddress.CaretIndex=caret-1;}}
-    private void SelectNetworkKey(int index)
-    {
-        if (index == networkKey) return;
-        networkKeys[networkKey].BorderBrush = Brushes.Transparent;
-        networkKey = index;
-        networkKeys[networkKey].BorderBrush = Brushes.White;
-    }
+    private void PressNetworkKey()=>NetworkKeyboard.Press();
+    private void InsertNetworkText(string text)=>NetworkKeyboard.Insert(text);
+    private void NetworkBackspace()=>NetworkKeyboard.Erase();
     private void NavigateNetworkAddress(PadAction action){
         switch(action){
             case PadAction.Exit:CloseNetworkAddress();return;
@@ -79,7 +59,7 @@ public partial class ImageFilePicker
             case PadAction.AddTrailer:NetworkBackspace();return;
             case PadAction.Details:InsertNetworkText(@"\");return;
             case PadAction.Play:PressNetworkKey();return;
-            default:SelectNetworkKey(OnScreenKeys.Move(NetworkCharacters, networkKey, action));return;
+            default:NetworkKeyboard.Navigate(action);return;
         }
     }
     private void CloseNetworkAddress(){networkAddressOpen=false;NetworkAddressLayer.Visibility=Visibility.Collapsed;Entries.Focus();}
@@ -88,12 +68,7 @@ public partial class ImageFilePicker
     private void NetworkCancelClicked(object sender,RoutedEventArgs e)=>CloseNetworkAddress();
     private void NetworkTypeClicked(object sender,RoutedEventArgs e)=>PressNetworkKey();
     private void NetworkCaseClicked(object sender,RoutedEventArgs e)=>ToggleNetworkCase();
-    private void ToggleNetworkCase()
-    {
-        upperCase = !upperCase;
-        for (var index = OnScreenKeys.Columns; index < OnScreenKeys.Qwerty.Length; index++)
-            networkKeys[index].Content = upperCase ? NetworkCharacters[index].ToUpperInvariant() : NetworkCharacters[index];
-    }
+    private void ToggleNetworkCase()=>NetworkKeyboard.ToggleCase();
     private void NetworkBackspaceClicked(object sender,RoutedEventArgs e)=>NetworkBackspace();
     private void NetworkSlashClicked(object sender,RoutedEventArgs e)=>InsertNetworkText(@"\");
 }

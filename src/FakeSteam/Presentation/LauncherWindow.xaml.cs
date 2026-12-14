@@ -67,11 +67,13 @@ public partial class LauncherWindow : Window
 
     private enum Shelf { Recent, Collections, Members }
 
-    private enum SettingsRow { Theme, DesktopMode, StandardBoxes, StandardAngles, StandardSelector, CoverSpacing, XmbBoxes, XmbSpacing, BladesGem, BladesOpacity, BladesOpaqueSides, BladesWhiteText, AdventureHD2D, AdventurePixelDetail, RecentCount, CoverOverlays, CartridgeMedia, PcCoverOverlays, MergePcCollections, SpineWidth, StaticWallpaper, Wallpaper, WallpaperMode, WallpaperAlignment, WallpaperRandomStart, WallpaperAudio, HomeTrailers, TrailerCache, TrailerDelay, DiscStrength, CartridgeStrength, CartridgeTilt, ThemeSounds, AdventureAmbience, ScreenshotInterval, ScreenshotCleanup, ControllerSetup, LibraryTools, HiddenGames, SyncLibraryArtwork, ScanSpines, ShortcutFolder, ScanShortcuts, AddShortcut, RecompGames, EpicGames, NoSteamLogos, ConsoleNames, FirstRunSetup, HomeButtonListener, Fullscreen, UpdateRecovery, DiscordPresence }
+    private enum SettingsRow { Theme, DesktopMode, StandardBoxes, StandardAngles, StandardSelector, CoverSpacing, XmbBoxes, XmbSpacing, BladesGem, BladesOpacity, BladesOpaqueSides, BladesWhiteText, AdventureHD2D, AdventurePixelDetail, RecentCount, CoverOverlays, CartridgeMedia, PcCoverOverlays, MergePcCollections, SpineWidth, StaticWallpaper, Wallpaper, WallpaperMode, WallpaperAlignment, WallpaperRandomStart, WallpaperAudio, HomeTrailers, TrailerCache, TrailerDelay, DiscStrength, CartridgeStrength, CartridgeTilt, ThemeSounds, AdventureAmbience, ScreenshotInterval, ScreenshotCleanup, ControllerSetup, LibraryTools, HiddenGames, SyncLibraryArtwork, ScanSpines, ShortcutFolder, ScanShortcuts, AddShortcut, RecompGames, EpicGames, NoSteamLogos, ConsoleNames, FirstRunSetup, HomeButtonListener, Fullscreen, UpdateRecovery, DiscordPresence, SwitchDark, SwitchCovers, HorizonAvatar, HorizonAvatarExport }
     private bool SettingsAvailable(SettingsRow row)=>row switch{
         SettingsRow.AdventureHD2D or SettingsRow.AdventurePixelDetail or SettingsRow.AdventureAmbience=>adventureEnabled,
         SettingsRow.BladesGem or SettingsRow.BladesOpacity or SettingsRow.BladesOpaqueSides or SettingsRow.BladesWhiteText=>bladesEnabled,
         SettingsRow.XmbBoxes or SettingsRow.XmbSpacing => xmbEnabled,
+        SettingsRow.SwitchDark or SettingsRow.SwitchCovers => switchEnabled,
+        SettingsRow.HorizonAvatar or SettingsRow.HorizonAvatarExport => horizonEnabled,
         SettingsRow.HomeTrailers or SettingsRow.TrailerDelay=>ThemeIndex==0,
         SettingsRow.StandardAngles => ThemeIndex == 0 || xmbEnabled,
         SettingsRow.StandardBoxes or SettingsRow.StandardSelector or SettingsRow.CoverSpacing => ThemeIndex == 0,
@@ -109,14 +111,6 @@ public partial class LauncherWindow : Window
     private string? settingsDetailKey;
 
     private readonly string preferencesPath;
-
-    private bool scrollingViewport;
-
-    private long scrollStarted;
-
-    private double scrollOrigin;
-
-    private double scrollTarget;
 
     private bool busy;
     private long returnFocusUntil;
@@ -166,6 +160,11 @@ public partial class LauncherWindow : Window
         wallpaperPlayback=LoadWallpaperPlayback();
 
         InitializeComponent();
+        LoadSwitchDark();
+        LoadHorizonAvatarExport();
+        SwitchCoverPicker.Template = ThemePicker.Template;
+        SwitchCoverPicker.ItemContainerStyle = ThemePicker.ItemContainerStyle;
+        LoadSwitchCoverMode();
         SetupDesktopLibrary();
         SetupWallpaperPositionControls();
         SpineWidthField.Text = spineWidthPixels.ToString(System.Globalization.CultureInfo.InvariantCulture);
@@ -176,7 +175,7 @@ public partial class LauncherWindow : Window
         });
         Activated += (_, _) => PromptInput.Sync(this);
 
-        Cases.DeferRendering=CollectionsRow.DeferRendering=adventureEnabled||xmbEnabled||bladesEnabled||horizonEnabled;
+        Cases.DeferRendering=CollectionsRow.DeferRendering=adventureEnabled||xmbEnabled||bladesEnabled||horizonEnabled||switchEnabled;
         MembersRow.DeferRendering=Cases.DeferRendering||(collectionOpening&&!MembersRow.Progressive);
 
         CreateSetupRows();
@@ -209,26 +208,13 @@ public partial class LauncherWindow : Window
         CollectionHeading.SizeChanged += (_, _) => PositionHomeTitle();
 
         WallpaperLayer.SizeChanged += (_, _) => FrameWallpaper();
-        LocationChanged += (_, _) => PlaceLiveWallpaperWindow();
-        SizeChanged += (_, _) => PlaceLiveWallpaperWindow();
         IsVisibleChanged += (_, _) =>
         {
             if (!IsVisible || startupComplete) UpdateWallpaperPlayback();
         };
 
         HomeScroll.SizeChanged += (_, _) => FitRows();
-
-        HomeScroll.ScrollChanged += (_, change) =>
-
-        {
-
-            PositionHomeTitle();
-
-            if (change.ViewportHeightChange != 0) FitRows();
-
-            if (change.ExtentHeightChange != 0 || change.ViewportHeightChange != 0) ScrollToShelf();
-
-        };
+        HomeScroll.ScrollChanged += OnHomeScrollChanged;
 
         HomeScroll.PreviewMouseWheel += (_, wheel) =>
 
@@ -261,6 +247,7 @@ public partial class LauncherWindow : Window
 
             initialized = true;
 
+            CrashDiagnostics.Stage("Loading library and preparing artwork");
             await Refresh();
 
             performance.Record("Startup ready",startupWatch.Elapsed.TotalMilliseconds);
@@ -329,6 +316,7 @@ public partial class LauncherWindow : Window
 
         Activated += async (_, _) =>
         {
+            UpdateHorizonAvatarActivity();
             if (startupComplete && fullscreen && WindowState == WindowState.Normal &&
                 !sessionWork && !steamUiHandoff && !screenSnipYielding)
                 Topmost = true;
@@ -361,6 +349,7 @@ public partial class LauncherWindow : Window
         Deactivated += (_, _) =>
 
         {
+            UpdateHorizonAvatarActivity();
             foregroundLostAt=Environment.TickCount64;
             UpdateGameWorkBudget();
             _ = pad.SetGameInput(true);
@@ -375,6 +364,7 @@ public partial class LauncherWindow : Window
         StateChanged += (_, _) =>
 
         {
+            UpdateHorizonAvatarActivity();
             UpdateGameWorkBudget();
 
             pad.Reset();
@@ -438,7 +428,7 @@ public partial class LauncherWindow : Window
 
     private Game? Selected => detailGame ?? toolGame ?? (desktopMode ? DesktopLibrary.SelectedGame : ThemedSelection);
 
-    private Game? ThemedSelection => adventureGame ?? (adventureEnabled ? adventure?.CurrentGame : horizonEnabled ? HorizonSelectedGame : bladesEnabled ? BladesSelected : xmbEnabled ? XmbGames.ElementAtOrDefault(xmbGameIndex) : shelf switch
+    private Game? ThemedSelection => adventureGame ?? (adventureEnabled ? adventure?.CurrentGame : switchEnabled ? SwitchSelected : horizonEnabled ? HorizonSelectedGame : bladesEnabled ? BladesSelected : xmbEnabled ? XmbGames.ElementAtOrDefault(xmbGameIndex) : shelf switch
 
     {
 
@@ -507,6 +497,7 @@ public partial class LauncherWindow : Window
         var bladeRestore=bladesEnabled?Selected?.Key:null;
         var xmbRecentRestore = xmbEnabled && xmbColumn == 0 ? XmbGames.ElementAtOrDefault(xmbGameIndex)?.Key : null;
         var horizonRestore = horizonEnabled ? HorizonSelectedGame?.Key : null;
+        var switchRestore = switchEnabled ? SwitchSelected?.Key : null;
 
         if(!keepDetails)CloseDetails();
 
@@ -545,7 +536,9 @@ public partial class LauncherWindow : Window
 
             if (closing.IsCancellationRequested) return;
 
-            var changeWallpaper = theme is null || theme.Wallpaper != scanned.Assets.Wallpaper || theme.Poster != scanned.Assets.Poster;
+            var firstAssets = theme is null;
+            var changeWallpaper = firstAssets || theme!.Wallpaper != scanned.Assets.Wallpaper || theme.Poster != scanned.Assets.Poster;
+            if (firstAssets) CrashDiagnostics.Stage("Applying the library snapshot and recording first-seen dates");
             library = scanned.Snapshot;
             steamCollectionLabels = scanned.Labels;
             SetThemeAssets(scanned.Assets);
@@ -572,6 +565,7 @@ public partial class LauncherWindow : Window
             }
             if(bladesEnabled&&bladeRestore is not null)RestoreBladesSelection(bladeRestore,reopenDetails);
             RestoreHorizonSelection(horizonRestore);
+            RestoreSwitchSelection(switchRestore);
 
             collectionIndex = Math.Max(0, BrowseCollections.ToList().FindIndex(item => item.Id == collectionKey));
 
@@ -587,7 +581,8 @@ public partial class LauncherWindow : Window
 
             if (shelf == Shelf.Collections && library.Collections.Count == 0) shelf = Shelf.Recent;
 
-            if (changeWallpaper) ChangeWallpaper();
+            if (firstAssets) _ = LoadStartupWallpaper(scanned.Assets);
+            else if (changeWallpaper) ChangeWallpaper();
 
             Status.Text = library.Root is null ? "Steam installation was not found." :
 
@@ -615,6 +610,7 @@ public partial class LauncherWindow : Window
 
             {
 
+                if (!startupComplete) CrashDiagnostics.Stage("Rendering the first library view");
                 Render();
 
                 log.Write($"Library ready in {refreshWatch.ElapsedMilliseconds} ms (scan/assets {scanMilliseconds} ms, presentation {refreshWatch.ElapsedMilliseconds-scanMilliseconds} ms; theme {ThemeName}).");
@@ -655,9 +651,9 @@ public partial class LauncherWindow : Window
 
         CollectionsPage.Height = UpperCollectionsHost.Height = LowerCollectionsHost.Height = Math.Ceiling(height);
 
-        // Both game shelves use the same dimensions regardless of the header row.
+        // Leave room for the title on both game shelves without resizing the viewport.
 
-        var gameViewport=height-(HomeHeaderRow.Height.Value==0 ? 135 : 0);
+        var gameViewport = height - 135;
 
         var desired=Math.Clamp(gameViewport*1.13,130,1000);
 
@@ -869,7 +865,7 @@ public partial class LauncherWindow : Window
         using var renderTiming=performance.Measure("Render "+ThemeName);
         if(animate&&startupComplete)performance.BeginInteraction();
 
-        Cases.DeferRendering=CollectionsRow.DeferRendering=adventureEnabled||xmbEnabled||bladesEnabled||horizonEnabled;
+        Cases.DeferRendering=CollectionsRow.DeferRendering=adventureEnabled||xmbEnabled||bladesEnabled||horizonEnabled||switchEnabled;
         MembersRow.DeferRendering=Cases.DeferRendering||(collectionOpening&&!MembersRow.Progressive);
 
         using(performance.Measure("Collection row presentation"))LayoutCollections(animate);
@@ -896,8 +892,6 @@ public partial class LauncherWindow : Window
 
         HomeTitleHost.Visibility = Visibility.Visible;
 
-        HomeHeaderRow.Height = new GridLength(shelf != Shelf.Recent ? 0 : 135);
-
         SettingsPanel.Visibility = settingsOpen ? Visibility.Visible : Visibility.Collapsed;
 
         HomeScroll.Visibility = detailsOpen ? Visibility.Hidden : Visibility.Visible;
@@ -916,12 +910,12 @@ public partial class LauncherWindow : Window
 
 
         var cleanupControls = settingsOpen && settingsRow is SettingsRow.AdventureHD2D or SettingsRow.ScreenshotCleanup or SettingsRow.HomeTrailers or SettingsRow.TrailerCache or SettingsRow.Theme or SettingsRow.AdventurePixelDetail or SettingsRow.WallpaperRandomStart or SettingsRow.WallpaperAudio or SettingsRow.CoverOverlays
-            or SettingsRow.StandardBoxes or SettingsRow.StandardAngles or SettingsRow.StandardSelector or SettingsRow.DesktopMode or SettingsRow.DiscordPresence;
+            or SettingsRow.StandardBoxes or SettingsRow.StandardAngles or SettingsRow.StandardSelector or SettingsRow.DesktopMode or SettingsRow.DiscordPresence or SettingsRow.SwitchDark or SettingsRow.HorizonAvatarExport;
 
         PlayButton.Content = settingsOpen && consoleNameEditor is not null ? "Save"
             : settingsOpen && !settingsRailFocused && settingsRow == SettingsRow.ConsoleNames ? "Rename"
             : railAction == SettingsRailAction.Update ? "Open updates" : railAction == SettingsRailAction.Quit ? "Quit"
-            : settingsOpen && settingsRailFocused ? "Open category" : settingsOpen && settingsRow is SettingsRow.Theme or SettingsRow.WallpaperMode ? "Choose" : settingsOpen && settingsRow is SettingsRow.AdventurePixelDetail or SettingsRow.WallpaperAlignment ? "Change" : wallpaperControls ? "Browse" : cleanupControls ? "Toggle" : "Open";
+            : settingsOpen && settingsRailFocused ? "Open category" : settingsOpen && settingsRow is SettingsRow.Theme or SettingsRow.WallpaperMode or SettingsRow.SwitchCovers ? "Choose" : settingsOpen && settingsRow is SettingsRow.AdventurePixelDetail or SettingsRow.WallpaperAlignment ? "Change" : wallpaperControls ? "Browse" : cleanupControls ? "Toggle" : "Open";
 
         PlayButton.IsEnabled = !busy && (settingsOpen || selected is not null || collection is not null);
 
@@ -953,7 +947,7 @@ public partial class LauncherWindow : Window
 
         NoRecent.Visibility = recent.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
 
-        CollectionsPage.Visibility = shelf == Shelf.Recent ? Visibility.Hidden : Visibility.Visible;
+        UpdateCollectionsPageVisibility();
         CollectionsRow.Visibility = StandardCollectionIndices.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
 
         NoCollections.Visibility = StandardCollectionIndices.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
@@ -1045,7 +1039,9 @@ public partial class LauncherWindow : Window
 
         RenderHorizon(animate);
 
-        FooterLayer.Visibility=settingsOpen || (!adventureEnabled && !detailsOpen) ? Visibility.Visible : Visibility.Hidden;
+        RenderSwitch(animate);
+
+        FooterLayer.Visibility=settingsOpen || (!adventureEnabled && !detailsOpen && !HorizonHome) ? Visibility.Visible : Visibility.Hidden;
         DetailFooter.Visibility = settingsOpen ? Visibility.Hidden : Visibility.Visible;
         RenderDesktopLibrary();
 
@@ -1054,6 +1050,7 @@ public partial class LauncherWindow : Window
         XmbBoxesRow.BorderBrush = settingsRow == SettingsRow.XmbBoxes ? Brushes.White : Brushes.Transparent;
         UpdateSettingsCategories();
         ApplySettingsAppearance();
+        UpdateSwitchFooter();
         UpdateSettingsFocus();
 
         UpdateThemeAudio();QueueArtworkPrediction();
@@ -1131,12 +1128,12 @@ public partial class LauncherWindow : Window
 
     private void UpdateHomeTitleDuringMotion()
     {
-        var moving = ThemeIndex == 0 && HomeTitleHost.IsVisible && (shelf switch
+        var moving = ThemeIndex == 0 && HomeTitleHost.IsVisible && (scrollingViewport || (shelf switch
         {
             Shelf.Recent => Cases.IsMovingVertically,
             Shelf.Collections => CollectionsRow.IsMovingVertically,
             _ => CollectionsRow.IsMovingVertically || MembersRow.IsMovingVertically
-        });
+        }));
         if (moving || trackingHomeTitleMotion) PositionHomeTitle();
         trackingHomeTitleMotion = moving;
     }
@@ -1172,7 +1169,7 @@ public partial class LauncherWindow : Window
         if (blockHeight <= 0) return;
 
         var page = shelf == Shelf.Recent ? (FrameworkElement)RecentPage : CollectionsPage;
-        var pageOffset = page.TranslatePoint(new Point(), HomeRows).Y - HomeScroll.VerticalOffset;
+        var pageOffset = page.TranslatePoint(new Point(), HomeRows).Y - DisplayedViewportOffset;
         var top = Math.Min(0, pageOffset);
         if (shelf == Shelf.Members)
         {
@@ -1197,10 +1194,6 @@ public partial class LauncherWindow : Window
         HomeTitleScale.ScaleX = HomeTitleScale.ScaleY = scale;
         HomeTitleOffset.Y = Math.Max(top - blockTop * scale, offset);
     }
-
-
-
-    private void ScrollToShelf() => Dispatcher.BeginInvoke(DispatcherPriority.Loaded, new Action(MoveViewport));
 
 
 
@@ -1252,76 +1245,6 @@ public partial class LauncherWindow : Window
     }
 
 
-
-    private void MoveViewport()
-
-    {
-
-        if (ThemeIndex != 0 || closing.IsCancellationRequested || HomeScroll.ViewportHeight <= 0) return;
-
-        AnimateViewport(shelf switch
-
-        {
-
-            Shelf.Recent => RecentPage.TranslatePoint(new Point(), HomeRows).Y,
-
-            Shelf.Members => CollectionsPage.TranslatePoint(new Point(), HomeRows).Y,
-
-            _ => CollectionsPage.TranslatePoint(new Point(), HomeRows).Y
-
-        });
-
-    }
-
-
-
-    private void AnimateViewport(double requested)
-
-    {
-
-        var top = HomeScroll.VerticalOffset;
-
-        var target = Math.Clamp(requested, 0, HomeScroll.ScrollableHeight);
-
-        if (Math.Abs(target - scrollTarget) < .5 && (scrollingViewport || Math.Abs(top - target) < .5)) return;
-
-        scrollTarget = target;
-
-        if (!CarouselMotion.Enabled)
-        {
-            StopViewportScroll();
-            HomeScroll.ScrollToVerticalOffset(target);
-            return;
-        }
-
-        scrollOrigin = top;
-
-        scrollStarted = Stopwatch.GetTimestamp();
-
-        if (!scrollingViewport)
-        {
-            scrollingViewport = true;
-            CompositionTarget.Rendering += RenderViewportScroll;
-        }
-
-    }
-
-    private void RenderViewportScroll(object? sender, EventArgs e)
-    {
-        var elapsed = Math.Clamp(Stopwatch.GetElapsedTime(scrollStarted) / CarouselMotion.Duration, 0, 1);
-        var position = scrollOrigin + (scrollTarget - scrollOrigin) * CarouselMotion.Ease.Ease(elapsed);
-        HomeScroll.ScrollToVerticalOffset(elapsed >= 1 ? scrollTarget : position);
-        if (elapsed < 1) return;
-        StopViewportScroll();
-        UpdateSelectionPreview();
-    }
-
-    private void StopViewportScroll()
-    {
-        if (!scrollingViewport) return;
-        CompositionTarget.Rendering -= RenderViewportScroll;
-        scrollingViewport = false;
-    }
 
     private int LoadRecentCount()
 
@@ -1485,7 +1408,7 @@ public partial class LauncherWindow : Window
         }
 
         if (desktopMode && settingsOpen && SettingsPanel.IsKeyboardFocusWithin &&
-            !ThemePicker.IsDropDownOpen && !WallpaperModePicker.IsDropDownOpen &&
+            !ThemePicker.IsDropDownOpen && !WallpaperModePicker.IsDropDownOpen && !SwitchCoverPicker.IsDropDownOpen &&
             WallpaperAnchorGrid.Visibility != Visibility.Visible &&
             consoleNameEditor is null && key is not (Key.F2 or Key.Escape))
             return;
@@ -1515,7 +1438,7 @@ public partial class LauncherWindow : Window
             Key.Escape when busy||screenshotReview is not null||managementOpen||matchRequest is not null => PadAction.Exit,
         Key.Escape when desktopMode && settingsOpen => PadAction.Settings,
         Key.Escape when DesktopInput => PadAction.Exit,
-            Key.Escape => !detailsOpen && !settingsOpen && !horizonEnabled && (xmbEnabled || bladesEnabled || shelf == Shelf.Recent) ? PadAction.Settings : PadAction.Exit,
+            Key.Escape => !detailsOpen && !settingsOpen && !horizonEnabled && !switchEnabled && (xmbEnabled || bladesEnabled || shelf == Shelf.Recent) ? PadAction.Settings : PadAction.Exit,
 
             Key.F3 => PadAction.Search,
 
@@ -1526,6 +1449,7 @@ public partial class LauncherWindow : Window
             Key.F6 when detailsOpen => PadAction.Details,
 
             Key.F8 => PadAction.Steam,
+            Key.F9 when HorizonHome && !settingsOpen => PadAction.Options,
 
             Key.F2 => PadAction.Settings,
 
@@ -1563,6 +1487,7 @@ public partial class LauncherWindow : Window
 
         if(action is PadAction.Previous or PadAction.Next or PadAction.Up or PadAction.Down)performance.BeginInteraction();
         HidePointer();
+        if (fromPad && HorizonHome && !settingsOpen && action == PadAction.Search) action = PadAction.Options;
 
         if (!adventureEnabled && !busy && action is PadAction.Previous or PadAction.Next or PadAction.Up or PadAction.Down)
 
@@ -1624,6 +1549,7 @@ public partial class LauncherWindow : Window
 
             if (WallpaperAnchorGrid.Visibility == Visibility.Visible) { NavigateWallpaperAnchorGrid(action); return; }
             if (WallpaperModePicker.IsDropDownOpen) { NavigateWallpaperMode(action); return; }
+            if (SwitchCoverPicker.IsDropDownOpen) { NavigateSwitchCoverPicker(action); return; }
 
             if(!desktopMode && bladesEnabled && !ThemePicker.IsDropDownOpen && action is PadAction.AddTrailer or PadAction.Details){ChangeBlade(bladesPage+(action==PadAction.Details?1:-1));return;}
 
@@ -1686,6 +1612,10 @@ public partial class LauncherWindow : Window
                 ChangeAdventurePixelDetail(action == PadAction.Previous ? -1 : 1);
 
             else if (settingsRow == SettingsRow.StandardBoxes && action == PadAction.Play) { if (StandardBoxesCheck.IsEnabled) StandardBoxesCheck.IsChecked = StandardBoxesCheck.IsChecked != true; }
+            else if (settingsRow == SettingsRow.HorizonAvatar && action == PadAction.Play) OpenHorizonAvatar();
+            else if (settingsRow == SettingsRow.HorizonAvatarExport && action == PadAction.Play) SetHorizonAvatarExport(!exportHorizonAvatar);
+            else if (settingsRow == SettingsRow.SwitchDark && action == PadAction.Play) SetSwitchDark(!switchDark);
+            else if (settingsRow == SettingsRow.SwitchCovers && action == PadAction.Play) SwitchCoverPicker.IsDropDownOpen = true;
             else if (settingsRow == SettingsRow.XmbBoxes && action == PadAction.Play) XmbBoxesCheck.IsChecked = XmbBoxesCheck.IsChecked != true;
             else if (settingsRow == SettingsRow.StandardAngles && action == PadAction.Play) StandardAnglesCheck.IsChecked = StandardAnglesCheck.IsChecked != true;
             else if (settingsRow == SettingsRow.StandardSelector && action == PadAction.Play) StandardSelectorCheck.IsChecked = StandardSelectorCheck.IsChecked != true;
@@ -1822,7 +1752,7 @@ public partial class LauncherWindow : Window
             LeaveDetailsWithCover();
             return;
         }
-        if (action == PadAction.Steam && CollectionToEdit is { } collectionToEdit)
+        if (action == PadAction.Steam && !HorizonHome && CollectionToEdit is { } collectionToEdit)
         {
             EditCollection(this, collectionToEdit);
             return;
@@ -1941,23 +1871,21 @@ public partial class LauncherWindow : Window
 
             case PadAction.Refresh: _ = Refresh(); break;
 
-            case PadAction.Steam:
-
-                focusReturnTimer.Stop();
-
-                try { steam.OpenSteam(); }
-
-                catch (Exception ex) when (ex is Win32Exception or InvalidOperationException or IOException)
-
-                { Status.Text = "Steam could not open."; log.Write(ex.ToString()); }
-
-                break;
+            case PadAction.Steam: OpenSteamFromLauncher(); break;
 
         }
 
     }
 
 
+
+    private void OpenSteamFromLauncher()
+    {
+        focusReturnTimer.Stop();
+        try { steam.OpenSteam(); }
+        catch (Exception ex) when (ex is Win32Exception or InvalidOperationException or IOException)
+        { Status.Text = "Steam could not open."; log.Write(ex.ToString()); }
+    }
 
     private void StepHorizontal(int step)
 
@@ -2348,13 +2276,14 @@ public partial class LauncherWindow : Window
 
     {
 
+        CrashDiagnostics.Stage("Rendering the foreground view and enabling input");
         FakeSteam.Windows.GuideLauncher.SetVisible(true);
 
         startupComplete = true;
 
         Render(false);
         UpdateLayout();
-        await Dispatcher.InvokeAsync(() => { }, DispatcherPriority.ContextIdle);
+        await Dispatcher.InvokeAsync(() => { }, DispatcherPriority.Background);
 
         ShowActivated = true;
 
@@ -2367,6 +2296,7 @@ public partial class LauncherWindow : Window
 
         focusReturnTimer.Start();
 
+        CrashDiagnostics.Stage("Ready");
         UpdateWallpaperPlayback();
 
     }
@@ -2409,7 +2339,7 @@ public partial class LauncherWindow : Window
 
         xmbColumn=0;xmbGameIndex=0;xmbGridCollection=null;bladesPage=1;bladesFocus=0;bladesInCollection=false;
         horizonSection = horizonIndex = 0;
-        horizonAllGames = false;
+        horizonShelf = HorizonShelf.Sections;
         horizonFolderId = null;
 
         settingsOpen = false;
@@ -2426,11 +2356,7 @@ public partial class LauncherWindow : Window
 
         shelf = Shelf.Recent;
 
-        StopViewportScroll();
-
-        scrollTarget = 0;
-
-        HomeScroll.ScrollToVerticalOffset(RecentPage.TranslatePoint(new Point(),HomeRows).Y);
+        JumpViewportTo(RecentPage);
 
         Render(false);
 

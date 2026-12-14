@@ -100,7 +100,9 @@ public partial class LauncherWindow
         ReadHomeButtonListener();
         settingsGroups =
         [
-            new("Appearance", [(SettingsRow.Theme, ThemeSettingsRow), (SettingsRow.StandardAngles, StandardAnglesRow),
+            new("Appearance", [(SettingsRow.Theme, ThemeSettingsRow), (SettingsRow.SwitchDark, SwitchDarkRow),
+                (SettingsRow.SwitchCovers, SwitchCoverRow), (SettingsRow.HorizonAvatar, HorizonAvatarRow),
+                (SettingsRow.HorizonAvatarExport, HorizonAvatarExportRow), (SettingsRow.StandardAngles, StandardAnglesRow),
                 (SettingsRow.StandardBoxes, StandardBoxesRow), (SettingsRow.StandardSelector, StandardSelectorRow),
                 (SettingsRow.CoverSpacing, CoverSpacingRow),
                 (SettingsRow.XmbBoxes, XmbBoxesRow), (SettingsRow.XmbSpacing, XmbSpacingRow), (SettingsRow.BladesGem, BladesGemRow),

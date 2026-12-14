@@ -20,6 +20,7 @@ public partial class LauncherWindow
             ? XmbCollections.ElementAtOrDefault(xmbGameIndex) : XmbConsoles.ElementAtOrDefault(xmbColumn - 1)),
         3 when bladesPage == 0 => BrowseCollections.ElementAtOrDefault(bladesInCollection ? bladesCollection : bladesFocus),
         4 => HorizonInFolder ? HorizonFolder : HorizonFolders.ElementAtOrDefault(horizonIndex),
+        5 => SwitchCollectionContext,
         _ => null
     };
 

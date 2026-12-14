@@ -8,7 +8,7 @@ namespace FakeSteam.Windows;
 
 internal enum PadAction { Previous, Next, Up, Down, Play, Details, Steam, AddTrailer, X, Refresh, Settings, Exit,
 
-    NorthEast, SouthEast, SouthWest, NorthWest, Search }
+    NorthEast, SouthEast, SouthWest, NorthWest, Search, Options }
 
 
 
@@ -101,7 +101,8 @@ internal sealed class Gamepad : IDisposable
     {
         var samples=new List<ControllerSnapshot>();
         for(uint index=0;index<4;index++)if(XInputGetState(index,out var current)==0)
-            samples.Add(new("xinput:"+index,"Xbox controller "+(index+1),current.Buttons,current.Buttons,current.LeftX,current.LeftY));
+            samples.Add(new("xinput:"+index,"Xbox controller "+(index+1),current.Buttons,current.Buttons,current.LeftX,current.LeftY,
+                current.LeftTrigger,current.RightTrigger,current.RightX));
         directInput.Read(out _,out _,out _);samples.AddRange(directInput.Snapshots);return samples.ToArray();
     }
 

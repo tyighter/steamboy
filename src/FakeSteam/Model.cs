@@ -77,6 +77,7 @@ public sealed class LauncherLog
 
     public void Write(string message)
     {
+        CrashDiagnostics.Note(message);
         lock (gate)
         {
             try

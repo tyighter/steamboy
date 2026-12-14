@@ -134,12 +134,12 @@
 
         <local:HorizonMenu x:Name="HorizonView" Visibility="Collapsed" AllowDrop="True"
                            PreviewDragOver="HorizonDragOver" PreviewDrop="HorizonDrop"/>
+        <local:SwitchMenu x:Name="SwitchView" Visibility="Collapsed"
+                          IsEnabled="{Binding IsEnabled, ElementName=HomeLayout}"/>
 
         <Grid x:Name="HomeLayout" Margin="38,34,38,28">
 
             <Grid.RowDefinitions>
-
-                <RowDefinition x:Name="HomeHeaderRow" Height="135"/>
 
                 <RowDefinition Height="*"/>
 
@@ -180,16 +180,19 @@
 
             </Canvas>
 
-            <ScrollViewer x:Name="HomeScroll" Grid.Row="1" VerticalScrollBarVisibility="Hidden"
+            <ScrollViewer x:Name="HomeScroll" VerticalScrollBarVisibility="Hidden"
 
                           HorizontalScrollBarVisibility="Disabled" Focusable="False" Background="Transparent" Margin="-38,0,-38,-80">
 
                 <StackPanel x:Name="HomeRows">
+                    <StackPanel.RenderTransform>
+                        <TranslateTransform x:Name="HomeRowsOffset"/>
+                    </StackPanel.RenderTransform>
                     <Grid x:Name="UpperCollectionsHost" ClipToBounds="True"/>
 
                     <StackPanel x:Name="RecentPage" ClipToBounds="False">
 
-                        <TextBlock x:Name="NoRecent" Text="No play history found in Steam." Foreground="#BBB" Margin="54,15,54,18" Visibility="Collapsed"/>
+                        <TextBlock x:Name="NoRecent" Text="No play history found in Steam." Foreground="#BBB" Margin="54,150,54,18" Visibility="Collapsed"/>
 
                         <local:CarouselRow x:Name="Cases" Height="345" Margin="0,60,0,0" SpacingFactor="0.69">
 
@@ -241,7 +244,7 @@
 
             </ScrollViewer>
 
-            <Border Grid.Row="2" Height="{Binding ActualHeight, ElementName=HomeFooter}"/>
+            <Border Grid.Row="1" Height="{Binding ActualHeight, ElementName=HomeFooter}"/>
 
         </Grid>
 
@@ -714,14 +717,18 @@
                     BorderBrush="#373737" BorderThickness="1" HorizontalAlignment="Stretch" Padding="18" CornerRadius="14">
 
 <DockPanel LastChildFill="True">
-<DockPanel DockPanel.Dock="Top" Margin="0,0,0,16">
+<Border x:Name="SwitchSettingsHeaderRule" DockPanel.Dock="Top">
+<DockPanel Margin="0,0,0,16">
     <Button x:Name="DesktopSettingsClose" DockPanel.Dock="Right" Visibility="Collapsed" Content="Close"
             Click="CloseDesktopSettingsClicked" Margin="12,0,0,0"/>
     <StackPanel Orientation="Horizontal">
+        <TextBlock x:Name="SwitchSettingsIcon" Text="&#xE713;" Visibility="Collapsed" FontSize="27"
+                   FontFamily="Segoe MDL2 Assets" VerticalAlignment="Center" Margin="0,0,14,0"/>
         <TextBlock x:Name="SettingsHeading" Text="Settings" FontSize="30" FontWeight="Light"/>
         <TextBlock x:Name="SettingsVersionText" Foreground="#BBB" FontSize="15" VerticalAlignment="Center" Margin="12,0,0,0"/>
     </StackPanel>
 </DockPanel>
+</Border>
 <TextBlock x:Name="SettingsError" TextWrapping="Wrap" TextAlignment="Center" DockPanel.Dock="Bottom" Foreground="#BBB" HorizontalAlignment="Center" Margin="0,8,0,0"/>
 <Grid x:Name="SettingsCategoryLayout"><Grid.ColumnDefinitions><ColumnDefinition Width="220"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
 <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
@@ -866,6 +873,7 @@
                                 <ComboBoxItem Content="Xbox 360 Blades"/>
 
                                 <ComboBoxItem Content="Horizon"/>
+                                <ComboBoxItem Content="Switch"/>
 
                             </ComboBox>
 
@@ -873,6 +881,31 @@
 
                         </DockPanel>
 
+                    </Border>
+                    <Border x:Name="SwitchDarkRow" BorderThickness="1" Padding="12,8" Visibility="Collapsed">
+                        <CheckBox x:Name="SwitchDarkCheck" Content="Dark mode" FontSize="18" Click="SwitchDarkClicked"/>
+                    </Border>
+                    <Border x:Name="HorizonAvatarRow" BorderThickness="1" Padding="12,8" Visibility="Collapsed">
+                        <DockPanel>
+                            <Button DockPanel.Dock="Right" Content="Manage" Click="HorizonAvatarClicked"/>
+                            <TextBlock Text="Horizon avatar" FontSize="18" VerticalAlignment="Center"/>
+                        </DockPanel>
+                    </Border>
+                    <Border x:Name="HorizonAvatarExportRow" BorderThickness="1" Padding="12,8" Visibility="Collapsed">
+                        <CheckBox x:Name="HorizonAvatarExportCheck" Content="Export avatar GLB on save" FontSize="18" Click="HorizonAvatarExportClicked"/>
+                    </Border>
+                    <Border x:Name="SwitchCoverRow" BorderThickness="1" Padding="12,8" Visibility="Collapsed">
+                        <DockPanel>
+                            <ComboBox x:Name="SwitchCoverPicker" DockPanel.Dock="Right" Width="220" MinHeight="46" FontSize="20"
+                                      Foreground="White" Background="#171717" BorderBrush="#666" Padding="12,8"
+                                      AutomationProperties.Name="Cover layout" SelectionChanged="SwitchCoverPickerChanged"
+                                      DropDownOpened="SwitchCoverPickerOpened" DropDownClosed="SwitchCoverPickerClosed">
+                                <ComboBoxItem Content="All squares"/>
+                                <ComboBoxItem Content="Unselected squares"/>
+                                <ComboBoxItem Content="No squares"/>
+                            </ComboBox>
+                            <TextBlock Text="Cover layout" FontSize="18" VerticalAlignment="Center"/>
+                        </DockPanel>
                     </Border>
                     <StackPanel x:Name="StandardAppearanceRows">
 
@@ -1305,7 +1338,7 @@
 
                     <Button x:Name="NextCollectionButton" Content="Next collection" Click="NextCollectionClicked" Tag="RB" Visibility="Collapsed"/>
 
-                    <Button Content="Search / Library" Click="LibraryToolsClicked" Tag="Menu"/>
+                    <Button x:Name="LibraryToolsPrompt" Content="Search / Library" Click="LibraryToolsClicked" Tag="Menu"/>
 
                     <Button x:Name="SettingsButton" Content="Settings" Click="SettingsClicked" Tag="View"/>
 

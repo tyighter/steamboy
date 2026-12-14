@@ -21,8 +21,8 @@ public partial class LauncherWindow
 
     private bool xmbEnabled,bladesEnabled;
 
-    private static readonly string[] ThemeKeys = ["standard", "adventure", "xmb", "blades", "horizon"];
-    private int ThemeIndex => horizonEnabled ? 4 : bladesEnabled ? 3 : xmbEnabled ? 2 : adventureEnabled ? 1 : 0;
+    private static readonly string[] ThemeKeys = ["standard", "adventure", "xmb", "blades", "horizon", "switch"];
+    private int ThemeIndex => switchEnabled ? 5 : horizonEnabled ? 4 : bladesEnabled ? 3 : xmbEnabled ? 2 : adventureEnabled ? 1 : 0;
 
     private bool updatingThemePicker, cancelThemeDropdown, themeDropdownHandled;
 
@@ -54,6 +54,7 @@ public partial class LauncherWindow
 
                 adventureEnabled=saved=="adventure";xmbEnabled=saved=="xmb";bladesEnabled=saved=="blades";
                 horizonEnabled = saved == "horizon";
+                switchEnabled = saved == "switch";
 
             }
 
@@ -113,6 +114,7 @@ public partial class LauncherWindow
             performance.Pause();
             adventureEnabled=index==1;xmbEnabled=index==2;bladesEnabled=index==3;
             horizonEnabled = index == 4;
+            switchEnabled = index == 5;
 
             xmbColumn=0;xmbGameIndex=0;xmbGridCollection=null;bladesPage=index==3&&settingsOpen?2:1;bladesFocus=0;bladesInCollection=false;
 

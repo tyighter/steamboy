@@ -3,6 +3,7 @@ using System.Diagnostics;
 using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Text;
+using FakeSteam.Windows;
 using ScreenRecorderLib;
 using global::Windows.Media.MediaProperties;
 using global::Windows.Media.Transcoding;
@@ -110,10 +111,12 @@ internal sealed class WallpaperImport(Settings settings, LauncherLog log)
 
         var title = "SteamBoy wallpaper " + Guid.NewGuid().ToString("N")[..10];
         Command(executable, "-control", "openWallpaper", "-file", project, "-playInWindow", title,
-            "-width", "1920", "-height", "1080", "-borderless", "true", "-activate", "true");
+            "-width", "1920", "-height", "1080", "-borderless", "true", "-activate", "false");
         try
         {
             var window = await FindRendererWindow(title, token).ConfigureAwait(false);
+            await Task.Run(() => Desktop.BlockWallpaperInput(window), token)
+                .WaitAsync(TimeSpan.FromSeconds(5), token).ConfigureAwait(false);
             await Task.Delay(2000, token).ConfigureAwait(false);
             if (properties is { Count: > 0 }) {
                 status.Report("Applying wallpaper options…");

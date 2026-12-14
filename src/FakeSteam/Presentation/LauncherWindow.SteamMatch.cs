@@ -11,7 +11,8 @@ namespace FakeSteam.Presentation;
 
 public partial class LauncherWindow
 {
-    private static readonly SteamArtworkSlot[] steamArtworkSlots = Enum.GetValues<SteamArtworkSlot>();
+    private static readonly SteamArtworkSlot[] steamArtworkSlots =
+        [SteamArtworkSlot.Poster, SteamArtworkSlot.Wide, SteamArtworkSlot.Hero, SteamArtworkSlot.Logo, SteamArtworkSlot.Icon];
     private readonly SemaphoreSlim steamArtworkWrites = new(1);
     private readonly ConcurrentDictionary<string, uint> activeArtworkMatches = new();
     private readonly ConcurrentDictionary<(string Game, SteamArtworkSlot Slot), int> manualArtworkRevisions = new();
@@ -116,6 +117,29 @@ public partial class LauncherWindow
 
     private async Task<byte[]?> FindAutomaticArtwork(Game game, LaunchBoxMedia.Entry entry, SteamArtworkSlot slot, CancellationToken token)
     {
+        if (await FindFirstSteamGridArtwork(game, entry.Title ?? game.Name, slot, token) is { } artwork) return artwork;
+
+        using var fallback = CancellationTokenSource.CreateLinkedTokenSource(token);
+        fallback.CancelAfter(TimeSpan.FromSeconds(14));
+        try
+        {
+            SteamArtworkSlot[] sources = slot == SteamArtworkSlot.Wide
+                ? [SteamArtworkSlot.Wide, SteamArtworkSlot.Hero, SteamArtworkSlot.Poster] : [slot];
+            foreach (var source in sources)
+            foreach (var url in entry.Artwork?.GetValueOrDefault(source) ?? [])
+            {
+                if (await gameMedia.ResolveScreenshot(url, fallback.Token) is not { } path ||
+                    ThemeAssets.Image(path, 0, maxDimension: slot == SteamArtworkSlot.Icon ? 256 : 1800) is not { } image) continue;
+                if (source == slot && !SteamGridDb.IsCoverAspect(slot, image.PixelWidth, image.PixelHeight)) continue;
+                return EncodeArtwork(source == slot ? image : CropHorizontal(image));
+            }
+        }
+        catch (OperationCanceledException) when (!token.IsCancellationRequested) { }
+        return null;
+    }
+
+    private async Task<byte[]?> FindFirstSteamGridArtwork(Game game, string title, SteamArtworkSlot slot, CancellationToken token)
+    {
         using var gridTimeout = CancellationTokenSource.CreateLinkedTokenSource(token);
         gridTimeout.CancelAfter(TimeSpan.FromSeconds(13));
         try
@@ -124,7 +148,7 @@ public partial class LauncherWindow
             {
                 var grid = new SteamGridDb(key);
                 var gridToken = gridTimeout.Token;
-                var id = game.IsShortcut ? await FindSteamGridGame(grid, entry.Title ?? game.Name, gridToken) : game.ArtworkId;
+                var id = game.IsShortcut ? await FindSteamGridGame(grid, title, gridToken) : game.ArtworkId;
                 if (id is { } gameId)
                 {
                     var (covers, _) = await grid.Covers(gameId, !game.IsShortcut, slot, 0, gridToken);
@@ -144,22 +168,6 @@ public partial class LauncherWindow
             log.Write($"SteamGridDB artwork unavailable for {game.Key} ({slot}): {reason}");
         }
 
-        using var fallback = CancellationTokenSource.CreateLinkedTokenSource(token);
-        fallback.CancelAfter(TimeSpan.FromSeconds(14));
-        try
-        {
-            SteamArtworkSlot[] sources = slot == SteamArtworkSlot.Wide
-                ? [SteamArtworkSlot.Wide, SteamArtworkSlot.Hero, SteamArtworkSlot.Poster] : [slot];
-            foreach (var source in sources)
-            foreach (var url in entry.Artwork?.GetValueOrDefault(source) ?? [])
-            {
-                if (await gameMedia.ResolveScreenshot(url, fallback.Token) is not { } path ||
-                    ThemeAssets.Image(path, 0, maxDimension: slot == SteamArtworkSlot.Icon ? 256 : 1800) is not { } image) continue;
-                if (source == slot && !SteamGridDb.IsCoverAspect(slot, image.PixelWidth, image.PixelHeight)) continue;
-                return EncodeArtwork(source == slot ? image : CropHorizontal(image));
-            }
-        }
-        catch (OperationCanceledException) when (!token.IsCancellationRequested) { }
         return null;
     }
 
@@ -374,14 +382,14 @@ public partial class LauncherWindow
         WriteLocalArtwork(JsonSerializer.SerializeToUtf8Bytes(Path.GetFileName(acquired)),
             SteamPosters.PickedStem(root, account, game, slot) + ".json", token);
 
-    private static async Task WriteLocalArtwork(byte[] bytes, string path, CancellationToken token)
+    private static async Task WriteLocalArtwork(byte[] bytes, string path, CancellationToken token, bool overwrite = true)
     {
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
         var temp = path + "." + Guid.NewGuid().ToString("N") + ".pending";
         try
         {
             await File.WriteAllBytesAsync(temp, bytes, token);
-            File.Move(temp, path, overwrite: true);
+            File.Move(temp, path, overwrite);
         }
         finally { File.Delete(temp); }
     }

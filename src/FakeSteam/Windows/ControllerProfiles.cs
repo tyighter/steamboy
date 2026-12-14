@@ -1,6 +1,7 @@
 using System.Text.Json;
 namespace FakeSteam.Windows;
-internal sealed record ControllerSnapshot(string Id,string Name,ulong RawButtons,ushort Buttons,short X,short Y);
+internal sealed record ControllerSnapshot(string Id,string Name,ulong RawButtons,ushort Buttons,short X,short Y,
+    byte LeftTrigger = 0, byte RightTrigger = 0, short RightX = 0);
 internal sealed record ControllerProfile(int DeadZone=47,Dictionary<int,int>? Bindings=null);
 internal static class ControllerProfiles
 {

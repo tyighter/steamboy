@@ -1,5 +1,23 @@
 # Changelog
 
+## 0.1.10
+
+### Horizon and avatars
+
+- Choose **Export avatar GLB on save** in **Settings → Appearance** when Horizon is active. It starts on. Turning it off keeps avatar saves quick and preserves the last exported GLB.
+- Open the 360sona editor with **X** on the Horizon profile card. **Start** saves and **X** opens the search keyboard in the editor.
+- Browse separate Appearance, Body, and Wardrobe tabs with primary-item categories. Avatar GLB exports use plain-colour textures and retain the rig and animation clips.
+- Horizon recents show individual games, and the home avatar uses display-sized live rendering with a frame-skipping fallback.
+
+### Switch
+
+- The Switch theme has controller-friendly category navigation, light and dark modes, and selectable square and portrait cover layouts.
+
+### Startup and wallpaper
+
+- Startup moves wallpaper and catalog preparation off the UI thread. A crash or prolonged UI stall writes a report to `crash.log` beside the launcher.
+- Live Wallpaper Engine scenes run in off-screen, input-disabled windows for capture.
+
 ## 0.1.9
 
 ### Startup

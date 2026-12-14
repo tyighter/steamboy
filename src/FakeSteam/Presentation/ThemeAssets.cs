@@ -202,7 +202,16 @@ public sealed partial class ThemeAssets
     }
 
     internal Func<Game, SteamArtworkSlot, string?>? MatchedArtwork { get; set; }
-    public string? SteamArt(Game game, SteamArtworkSlot slot) => posters.Find(game, slot) ?? MatchedArtwork?.Invoke(game, slot);
+    public string? SteamArt(Game game, SteamArtworkSlot slot)
+    {
+        if (slot != SteamArtworkSlot.Square) return posters.Find(game, slot) ?? MatchedArtwork?.Invoke(game, slot);
+        var path = SquareArtworkPath(settings, game);
+        return File.Exists(path) ? path : null;
+    }
+
+    internal static string SquareArtworkPath(Settings settings, Game game) => Path.Combine(
+        SteamPosters.LocalRoot(settings), "square",
+        Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(game.Key))) + ".png");
     internal string? SteamArtForExport(Game game, SteamArtworkSlot slot) => posters.FindForExport(game, slot);
     internal void RememberSteamArtwork(Game game, SteamArtworkSlot slot, string file) => posters.Remember(game, slot, file);
 
@@ -369,9 +378,15 @@ public sealed partial class ThemeAssets
         };
     }
 
-    internal (string Platform, bool Inferred) CatalogPlatform(Game game)
+    internal (string Platform, bool Inferred) CatalogPlatform(Game game) =>
+        CatalogPlatform(game, settings.Games.GetValueOrDefault(game.Key)?.Platform);
+
+    internal (string Platform, bool Inferred) CatalogPlatform(Game game, string? customPlatform)
     {
-        var platform = GetMetadata(game).Platform;
+        var artId = game.ArtworkId.ToString(CultureInfo.InvariantCulture);
+        var raw = metadata.ValueKind == JsonValueKind.Object && metadata.TryGetProperty(artId, out var result)
+            ? result : default;
+        var platform = customPlatform ?? Value(raw, "platform") ?? (game.IsShortcut ? "Non-Steam shortcut" : "Steam");
         if (platform == "Non-Steam shortcut" && game.EpicAppId is not null) return ("Windows", false);
         return platform == "Non-Steam shortcut"
             ? (collectionArtwork.Platforms.GetValueOrDefault(game.Key) is [var inferred] ? inferred : "", true)

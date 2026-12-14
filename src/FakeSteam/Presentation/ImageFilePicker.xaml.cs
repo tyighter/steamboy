@@ -7,7 +7,7 @@ using System.Windows.Threading;
 using FakeSteam.Windows;
 
 namespace FakeSteam.Presentation;
-internal enum FilePickerKind { Images, Wallpaper, VideoFolder, ShortcutFolder, GameShortcut, StaticWallpaper, ShortcutTarget }
+internal enum FilePickerKind { Images, Wallpaper, VideoFolder, ShortcutFolder, GameShortcut, StaticWallpaper, ShortcutTarget, AvatarPng }
 
 public partial class ImageFilePicker : Window
 {
@@ -39,7 +39,7 @@ public partial class ImageFilePicker : Window
         this.settings=settings;this.kind=kind;this.log=log;this.pad=pad;projectDirectory=FindProjectDirectory(settings);
         preferencePath=Path.Combine(settings.BaseDirectory,kind switch
         {
-            FilePickerKind.Images => "image-picker-default-folder.json",
+            FilePickerKind.Images or FilePickerKind.AvatarPng => "image-picker-default-folder.json",
             FilePickerKind.ShortcutFolder or FilePickerKind.GameShortcut or FilePickerKind.ShortcutTarget => "shortcut-picker-default-folder.json",
             _ => "wallpaper-picker-default-folder.json"
         });
@@ -98,6 +98,7 @@ public partial class ImageFilePicker : Window
             FilePickerKind.GameShortcut => extension is ".lnk" or ".exe",
             FilePickerKind.ShortcutTarget => extension is ".exe" or ".com" or ".cmd" or ".bat" or ".lnk",
             FilePickerKind.Images => IsImage(path),
+            FilePickerKind.AvatarPng => Path.GetExtension(path).Equals(".png", StringComparison.OrdinalIgnoreCase),
             FilePickerKind.StaticWallpaper => wallpaperImage,
             FilePickerKind.Wallpaper => wallpaperImage || extension == ".mp4" ||
                 Path.GetFileName(path).Equals("project.json", StringComparison.OrdinalIgnoreCase),
@@ -189,7 +190,7 @@ public partial class ImageFilePicker : Window
         catch(Exception ex)when(ex is IOException or UnauthorizedAccessException){PickerStatus.Text="The default folder could not be saved.";log.Write(ex.Message);}
     }
     private void UpdateDefaultLabel(){DefaultFolderText.Text="Default folder: "+defaultDirectory;DefaultFolderText.ToolTip=defaultDirectory;}
-    private void UpdatePrompts(){ChoosePrompt.Content=UsesCurrentFolderOnOpen||Entries.SelectedItem is Entry{Kind:"Random MP4 folder"}?"Use this folder":Entries.SelectedItem is Entry{Folder:false}?kind==FilePickerKind.GameShortcut?"Choose game":kind==FilePickerKind.ShortcutTarget?"Choose target":kind==FilePickerKind.Images?"Choose image":"Choose wallpaper":"Open folder";ChoosePrompt.IsEnabled=!loading&&(UsesCurrentFolderOnOpen||Entries.SelectedItem is Entry);SaveDefaultPrompt.IsEnabled=!loading&&CanUseFolder;SaveDefaultPrompt.Content=SelectsShortcutFolder?"Use this folder":"Use folder as default";}
+    private void UpdatePrompts(){ChoosePrompt.Content=UsesCurrentFolderOnOpen||Entries.SelectedItem is Entry{Kind:"Random MP4 folder"}?"Use this folder":Entries.SelectedItem is Entry{Folder:false}?kind==FilePickerKind.GameShortcut?"Choose game":kind==FilePickerKind.ShortcutTarget?"Choose target":kind is FilePickerKind.Images or FilePickerKind.AvatarPng?"Choose image":"Choose wallpaper":"Open folder";ChoosePrompt.IsEnabled=!loading&&(UsesCurrentFolderOnOpen||Entries.SelectedItem is Entry);SaveDefaultPrompt.IsEnabled=!loading&&CanUseFolder;SaveDefaultPrompt.Content=SelectsShortcutFolder?"Use this folder":"Use folder as default";}
     private async void EntryChanged(object sender,SelectionChangedEventArgs e)
     {
         if(Preview is null)return;

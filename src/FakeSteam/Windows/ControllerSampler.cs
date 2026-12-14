@@ -31,7 +31,8 @@ internal sealed class ControllerSampler : IDisposable
         for(var i=0;i<a.Length;i++){
             var x=a[i];var y=b[i];var threshold=ControllerProfiles.Threshold(x.Id);
             int Axis(short n)=>n>threshold?1:n < -threshold?-1:0;
-            if(x.Id!=y.Id||x.RawButtons!=y.RawButtons||x.Buttons!=y.Buttons||Axis(x.X)!=Axis(y.X)||Axis(x.Y)!=Axis(y.Y))return false;
+            if(x.Id!=y.Id||x.RawButtons!=y.RawButtons||x.Buttons!=y.Buttons||Axis(x.X)!=Axis(y.X)||Axis(x.Y)!=Axis(y.Y)||
+                TriggerBand(x.LeftTrigger)!=TriggerBand(y.LeftTrigger)||TriggerBand(x.RightTrigger)!=TriggerBand(y.RightTrigger))return false;
         }
         return true;
     }
@@ -45,6 +46,7 @@ internal sealed class ControllerSampler : IDisposable
     {
         lock(gate){if(!SameControls(latest,frame)){if(pending.Count>=64)pending.Dequeue();pending.Enqueue(frame);}latest=frame;}
     }
+    private static int TriggerBand(byte value) => value <= 45 ? 0 : value < 100 ? 1 : 2;
     internal ControllerSnapshot[] Read(){lock(gate)return pending.Count>0?pending.Dequeue():latest;}
     internal ushort HeldControls
     {

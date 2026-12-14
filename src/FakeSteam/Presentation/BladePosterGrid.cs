@@ -63,6 +63,14 @@ internal sealed class BladePosterGrid : Grid
     {
         if(focus!=selected)UpdateSelection(focus,animate);
     }
+    internal void RefreshSquareArtwork(Game game)
+    {
+        var affected = views.Keys.Where(index => items.ElementAtOrDefault(index)?.Game?.Key == game.Key).ToArray();
+        if (affected.Length == 0 || make is null) return;
+        foreach (var index in affected) Remove(index);
+        RenderRows(firstVisible, lastVisible);
+        if (CenterGrid) PositionSelector(false);
+    }
     private void UpdateSelection(int focus,bool animate)
     {
         var old=selected;selected=focus;

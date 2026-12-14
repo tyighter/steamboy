@@ -226,6 +226,10 @@ public sealed class XmbMenu : Grid
         return glow;
     }
 
+    internal const string RecentsWireframe = "M 12,5 A 15,15 0 1 1 3,18 M 3,7 L 3,18 14,18 M 18,10 L 18,20 25,24";
+    internal const string CollectionsWireframe = "M 3,9 H 13 L 17,13 H 33 V 29 H 3 Z M 3,13 H 17";
+    internal const string SettingsWireframe = "M 5,8 L 31,8 M 5,18 L 31,18 M 5,28 L 31,28 M 12,3 L 12,13 M 25,13 L 25,23 M 15,23 L 15,33";
+
     private void BuildColumns(ThemeAssets theme,IReadOnlyList<SteamCollection> collections,int selected,bool animate)
     {
         columns.Children.Clear();
@@ -243,9 +247,8 @@ public sealed class XmbMenu : Grid
                 var icon = new Path
                 {
                     Width = 72, Height = 72,
-                    Data = Geometry.Parse(i == 0 ? "M 12,5 A 15,15 0 1 1 3,18 M 3,7 L 3,18 14,18 M 18,10 L 18,20 25,24"
-                        : i <= collections.Count + 1 ? "M 3,9 H 13 L 17,13 H 33 V 29 H 3 Z M 3,13 H 17"
-                        : "M 5,8 L 31,8 M 5,18 L 31,18 M 5,28 L 31,28 M 12,3 L 12,13 M 25,13 L 25,23 M 15,23 L 15,33"),
+                    Data = Geometry.Parse(i == 0 ? RecentsWireframe
+                        : i <= collections.Count + 1 ? CollectionsWireframe : SettingsWireframe),
                     Stroke = Brushes.White, StrokeThickness = 3, Stretch = Stretch.Uniform,
                     StrokeStartLineCap = PenLineCap.Round, StrokeEndLineCap = PenLineCap.Round, StrokeLineJoin = PenLineJoin.Round
                 };

@@ -22,6 +22,8 @@ internal sealed partial class LaunchBoxMedia(Settings settings, LauncherLog log,
     private DateTime refreshAttempt;
     private Dictionary<string, Entry> current = [];
     private Task catalog = Task.CompletedTask;
+    private readonly object prepareGate = new();
+    private Task prepareQueue = Task.CompletedTask;
 
     private sealed record Query(string Key, string Name, string[] Platforms, bool InferredPlatform, uint? Id, string? Spine);
     internal sealed record SpineImage(Uri Url, string? Region);
@@ -40,16 +42,30 @@ internal sealed partial class LaunchBoxMedia(Settings settings, LauncherLog log,
         .DistinctBy(spine => spine.Url)
         .ToArray();
 
-    internal async Task RefreshCatalog(IEnumerable<Game> games,ThemeAssets theme,CancellationToken token){
-        await catalog.WaitAsync(token);await Download().WaitAsync(token);previousKey="";await Prepare(games,theme).WaitAsync(token);
+    internal Task RefreshCatalog(IEnumerable<Game> games, ThemeAssets theme, CancellationToken token) =>
+        QueuePrepare(games, theme, force: true).WaitAsync(token);
+    public Task Prepare(IEnumerable<Game> games, ThemeAssets theme) => QueuePrepare(games, theme, force: false);
+
+    private Task QueuePrepare(IEnumerable<Game> games, ThemeAssets theme, bool force)
+    {
+        var snapshot = games.ToArray();
+        var edits = new Dictionary<string, GameSettings>(settings.Games, settings.Games.Comparer);
+        lock (prepareGate)
+        {
+            var scheduled = prepareQueue.ContinueWith(_ => ScheduleCatalog(snapshot, edits, theme, force),
+                shutdown, TaskContinuationOptions.None, TaskScheduler.Default);
+            prepareQueue = scheduled;
+            return scheduled.Unwrap();
+        }
     }
-    public Task Prepare(IEnumerable<Game> games, ThemeAssets theme)
+
+    private Task ScheduleCatalog(IEnumerable<Game> games, Dictionary<string, GameSettings> edits, ThemeAssets theme, bool force)
     {
         var queries = games.OrderBy(game => game.Key, StringComparer.Ordinal).Select(game =>
         {
             var (id, spine, _) = theme.MediaIdentity(game);
-            settings.Games.TryGetValue(game.Key, out var edit);
-            var (platform, inferred) = game.IsShortcut ? theme.CatalogPlatform(game) : (edit?.Platform ?? "Windows", false);
+            var edit = edits.GetValueOrDefault(game.Key);
+            var (platform, inferred) = game.IsShortcut ? theme.CatalogPlatform(game, edit?.Platform) : (edit?.Platform ?? "Windows", false);
             var platforms = platform.Split([';', '|', ','], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
                 .Select(NormalizePlatform).Where(value => value.Length > 0).Distinct().ToArray();
             var chosen = Overrides.GetValueOrDefault(game.Key);
@@ -59,19 +75,25 @@ internal sealed partial class LaunchBoxMedia(Settings settings, LauncherLog log,
         var key = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes("16\n" + JsonSerializer.Serialize(queries))));
         var now = DateTime.UtcNow;
         var stale = File.GetLastWriteTimeUtc(archive) < now.AddDays(-7);
-        if (key == previousKey && (!catalog.IsCompleted || !stale || refreshAttempt > now.AddHours(-1)))
+        if (!force && key == previousKey && (!catalog.IsCompleted || !stale || refreshAttempt > now.AddHours(-1)))
             return catalog;
         previousKey = key;
         var update = stale && refreshAttempt <= now.AddHours(-1);
         if (update) refreshAttempt = now;
         var prior = catalog;
+        var download = force ? Task.Run(async () =>
+        {
+            await prior.ConfigureAwait(false);
+            await Download().ConfigureAwait(false);
+        }, shutdown) : null;
         catalog = Task.Run(async () =>
         {
             await prior.ConfigureAwait(false);
             try
             {
                 BackgroundCheckpoint?.Invoke(shutdown);
-                if (!File.Exists(archive)) await Download().ConfigureAwait(false);
+                if (download is not null) await download.ConfigureAwait(false);
+                else if (!File.Exists(archive)) await Download().ConfigureAwait(false);
                 LoadIndex();
                 if (update && File.GetLastWriteTimeUtc(archive) < now.AddDays(-7))
                 {
@@ -84,7 +106,7 @@ internal sealed partial class LaunchBoxMedia(Settings settings, LauncherLog log,
                 UnauthorizedAccessException or XmlException or OperationCanceledException)
             { log.Write($"LaunchBox catalog could not load: {ex.Message}"); }
         }, shutdown);
-        return catalog;
+        return download is null ? catalog : Task.WhenAll(download, catalog);
 
         void LoadIndex()
         {

@@ -43,6 +43,7 @@ internal sealed class SteamGridDbPicker
     {
         SteamArtworkSlot.Poster => "Vertical covers",
         SteamArtworkSlot.Wide => "Horizontal covers",
+        SteamArtworkSlot.Square => "Square covers",
         SteamArtworkSlot.Logo => "Game logos",
         SteamArtworkSlot.Icon => "Game icons",
         _ => "Hero backgrounds"

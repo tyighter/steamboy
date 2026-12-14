@@ -18,7 +18,8 @@ public partial class LauncherWindow
     }
     private void ApplySettingsAppearance(){
         var index = desktopMode ? 0 : ThemeIndex;
-        var appearance = desktopMode ? -2 : index;
+        var switchSettings = index == 5;
+        var appearance = desktopMode ? -2 : switchSettings && switchDark ? 6 : index;
         if(settingsAppearance!=appearance){
             var darkBlades=index==3&&BladesWhiteTextCheck.IsChecked==true;
             var ink=SettingsBrush(index==3?(darkBlades?"#FFFFFF":"#000000"):index==1?"#E5E9F2":"#FFFFFF");
@@ -27,9 +28,19 @@ public partial class LauncherWindow
             var control=index==0?StandardControls.Secondary:index==2?StandardControls.XmbSecondary:SettingsBrush(index==3?(darkBlades?"#172C3D":"#D0E7F6"):index==1?"#182B50":"#171717");
             var hover=index==0?StandardControls.Primary:index==2?StandardControls.XmbPrimary:SettingsBrush(index==3?(darkBlades?"#294D69":"#B3D9F1"):index==1?"#2B426C":"#363636");
             var line=SettingsBrush(index==3?(darkBlades?"#6594B6":"#527C9B"):index==1?"#8C96AE":"#7095AABD");
+            if (switchSettings)
+            {
+                ink = SettingsBrush(switchDark ? "#F4F4F5" : "#232529");
+                muted = SettingsBrush(switchDark ? "#BFC0C3" : "#55585E");
+                accent = SettingsBrush(switchDark ? "#8CDEFF" : "#0083AE");
+                control = SettingsBrush(switchDark ? "#303236" : "#FFFFFF");
+                hover = SettingsBrush(switchDark ? "#3A4249" : "#E2F1F7");
+                line = SettingsBrush(switchDark ? "#5C5E61" : "#B9BABD");
+            }
             settingsColors=(control,hover,line,accent);
             foreach(var ((node,property),value) in settingsOriginals){if(value==DependencyProperty.UnsetValue)node.ClearValue(property);else node.SetValue(property,value);}
             settingsAppearance=appearance;
+            PromptInput.SetSolidGlyphs(this, index == 5);
             Resources[typeof(Button)] = FindResource(index switch { 0 => "LauncherStandardButton", 2 => "LauncherXmbButton", _ => "LauncherLegacyButton" });
             StandardControls.ApplyPalette(Resources, index);
             Resources["SettingsCapsuleRadius"] = index switch { 0 => StandardControls.Radius, 2 => StandardControls.XmbRadius, _ => new CornerRadius(17) };
@@ -91,15 +102,25 @@ public partial class LauncherWindow
                 2=>new LinearGradientBrush(Color.FromArgb(170,39,59,77),Color.FromArgb(150,15,27,44),90),
                 _=>SettingsBrush("#F2101010")};
             if(index==3){if(!BladesView.GemShading)SettingsPanel.Background=SettingsBrush(darkBlades?"#243E52":"#9EC9E6");SettingsPanel.Background.Opacity=BladesView.PaneOpacity;}
+            if (switchSettings) ApplySwitchSettingsLayout(ink, line);
             TextOptions.SetTextRenderingMode(SettingsPanel,index==1?TextRenderingMode.Aliased:TextRenderingMode.Auto);
             if (desktopMode) ApplyDesktopSettingsAppearance();
         }
         LayoutBladeFooter();
         if (!settingsOpen) return;
-        if (desktopMode) DesktopSettingsCategoryTitle.Text = settingsGroups[settingsCategory].Name;
+        if (desktopMode || switchSettings) DesktopSettingsCategoryTitle.Text = settingsGroups[settingsCategory].Name;
         for (var i = 0; i < settingsCategoryButtons.Count; i++)
         {
             var tab = settingsCategoryButtons[i];
+            if (switchSettings)
+            {
+                var selected = i == settingsCategory;
+                var focused = selected && settingsRailFocused && settingsRailAction == SettingsRailAction.None;
+                tab.Background = selected ? settingsColors.Hover : Brushes.Transparent;
+                tab.BorderBrush = focused ? settingsColors.Accent : Brushes.Transparent;
+                tab.BorderThickness = new Thickness(2);
+                continue;
+            }
             tab.Background = i == settingsCategory ? settingsColors.Hover : settingsColors.Control;
             tab.BorderBrush = i == settingsCategory && settingsRailFocused && settingsRailAction == SettingsRailAction.None
                 ? index is 0 or 2 ? Brushes.White : settingsColors.Accent
@@ -107,7 +128,37 @@ public partial class LauncherWindow
         }
         if(index!=0)foreach(var row in SettingsDescendants(SettingsPanel).OfType<Border>().Where(b=>b.Name.EndsWith("Row",StringComparison.Ordinal))){
             var selected=row.BorderBrush==Brushes.White;SetSettingsValue(row,Border.BackgroundProperty,selected?settingsColors.Hover:Brushes.Transparent);if(selected)row.BorderBrush=settingsColors.Accent;
+            if (switchSettings && settingsGroups[settingsCategory].Rows.Any(item => ReferenceEquals(item.Control, row)))
+            {
+                SetSettingsValue(row, Border.BorderThicknessProperty, selected ? new Thickness(2) : new Thickness(0, 0, 0, 1));
+                if (!selected) row.BorderBrush = settingsColors.Line;
+            }
         }
+    }
+
+    private void ApplySwitchSettingsLayout(Brush ink, Brush line)
+    {
+        var surface = SettingsBrush(switchDark ? "#252628" : "#EEEEEF");
+        SetSettingsValue(SettingsShade, Border.BackgroundProperty, surface);
+        SetSettingsValue(SettingsOverlay, MarginProperty, new Thickness(32, 0, 32, 72));
+        SettingsPanel.Background = surface;
+        SettingsPanel.BorderBrush = line;
+        SettingsPanel.BorderThickness = new Thickness(0, 0, 0, 1);
+        SettingsPanel.CornerRadius = new CornerRadius(0);
+        SetSettingsValue(SettingsPanel, Border.PaddingProperty, new Thickness(16, 22, 16, 0));
+        SetSettingsValue(SwitchSettingsHeaderRule, Border.BorderBrushProperty, line);
+        SetSettingsValue(SwitchSettingsHeaderRule, Border.BorderThicknessProperty, new Thickness(0, 0, 0, 1));
+        SetSettingsValue(SwitchSettingsHeaderRule, MarginProperty, new Thickness(0, 0, 0, 16));
+        SetSettingsValue(SwitchSettingsIcon, VisibilityProperty, Visibility.Visible);
+        SetSettingsValue(SwitchSettingsIcon, TextBlock.FontFamilyProperty, new FontFamily("Segoe MDL2 Assets"));
+        SetSettingsValue(SwitchSettingsIcon, TextBlock.ForegroundProperty, ink);
+        SetSettingsValue(SettingsVersionText, VisibilityProperty, Visibility.Collapsed);
+        SetSettingsValue(SettingsHeading, TextBlock.FontWeightProperty, FontWeights.Normal);
+        SetSettingsValue(SwitchCoverPicker, Control.FontSizeProperty, 18d);
+        SetSettingsValue(DesktopSettingsCategoryTitle, VisibilityProperty, Visibility.Visible);
+        SetSettingsValue(DesktopSettingsCategoryTitle, TextBlock.FontSizeProperty, 22d);
+        var railWidth = ActualWidth > 0 ? Math.Clamp(ActualWidth * .25, 176, 330) : 235;
+        SetSettingsValue(SettingsCategoryLayout.ColumnDefinitions[0], ColumnDefinition.WidthProperty, new GridLength(railWidth));
     }
     private void ApplyDesktopSettingsAppearance()
     {
@@ -153,7 +204,7 @@ public partial class LauncherWindow
 
     private static ControlTemplate SettingsButtonTemplate(int theme,Brush hover,Brush accent){
         if (theme is 0 or 2) return StandardControls.ButtonTemplate;
-        var border=new FrameworkElementFactory(typeof(Border));border.Name="Surface";border.SetValue(Border.CornerRadiusProperty,new CornerRadius(theme==1?0:theme==3?12:8));
+        var border=new FrameworkElementFactory(typeof(Border));border.Name="Surface";border.SetValue(Border.CornerRadiusProperty,new CornerRadius(theme is 1 or 5?0:theme==3?12:8));
         border.SetValue(Border.BackgroundProperty,new TemplateBindingExtension(Control.BackgroundProperty));border.SetValue(Border.BorderBrushProperty,new TemplateBindingExtension(Control.BorderBrushProperty));border.SetValue(Border.BorderThicknessProperty,new TemplateBindingExtension(Control.BorderThicknessProperty));
         var content=new FrameworkElementFactory(typeof(ContentPresenter));content.SetValue(FrameworkElement.HorizontalAlignmentProperty,new TemplateBindingExtension(Control.HorizontalContentAlignmentProperty));content.SetValue(FrameworkElement.VerticalAlignmentProperty,VerticalAlignment.Center);content.SetValue(FrameworkElement.MarginProperty,new TemplateBindingExtension(Control.PaddingProperty));border.AppendChild(content);
         var template=new ControlTemplate(typeof(Button)){VisualTree=border};var hot=new Trigger{Property=IsMouseOverProperty,Value=true};hot.Setters.Add(new Setter(Border.BackgroundProperty,hover,"Surface"));template.Triggers.Add(hot);var disabled=new Trigger{Property=IsEnabledProperty,Value=false};disabled.Setters.Add(new Setter(OpacityProperty,.4));template.Triggers.Add(disabled);return template;

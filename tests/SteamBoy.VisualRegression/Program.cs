@@ -37,6 +37,7 @@ class Check
  var theme=new ThemeAssets(settings,library,new LauncherLog(Path.Combine(runtime,"visual.log")));
  var baselines=Path.GetFullPath("tests/visual-baselines");var output=Path.GetFullPath(".build/visual-regression");Directory.CreateDirectory(baselines);Directory.CreateDirectory(output);
  CheckDesktopLibrary(settings, library, theme, output);
+ CheckSwitchHome(settings, library, output);
  var reports=new List<string>();var failures=0;
  var pulse=new Window{Width=2,Height=2,Left=-10000,Top=-10000,WindowStyle=WindowStyle.None,ShowInTaskbar=false,ShowActivated=false};pulse.Show();
  foreach(var size in new[]{(1920,1080),(2560,1440),(3440,1440)})foreach(var name in new[]{"standard","xmb","blades","adventure"}){
@@ -58,6 +59,410 @@ class Check
    else{var reference=BitmapFrame.Create(new Uri(baseline),BitmapCreateOptions.None,BitmapCacheOption.OnLoad);var result=Compare(reference,image);status=result.Passed?"PASS":"FAIL";if(!result.Passed)failures++;status+=$" · {result.Changed} changed pixels · worst tile {result.WorstTile:P1}";Save(result.Difference,Path.Combine(output,name+"-diff.png"));}
    Console.WriteLine(status+" "+name);reports.Add("<section><h2>"+WebUtility.HtmlEncode(name)+"</h2><p>"+WebUtility.HtmlEncode(status)+"</p><img src='"+new Uri(baseline).AbsoluteUri+"' title='Baseline'><img src='"+new Uri(current).AbsoluteUri+"' title='Current'>"+(!accept?"<img src='"+new Uri(Path.Combine(output,name+"-diff.png")).AbsoluteUri+"' title='Difference'>":"")+"</section>");
  }
+ }
+ static void CheckSwitchHome(Settings settings, SteamLibrary library, string output)
+ {
+   var directory = Path.Combine(settings.BaseDirectory, $"switch-{Environment.ProcessId}");
+   var steamRoot = Path.Combine(directory, "steam");
+   Directory.CreateDirectory(Path.Combine(steamRoot, "config", "avatarcache"));
+   const string account = "76561197960265729";
+   File.WriteAllText(Path.Combine(steamRoot, "config", "loginusers.vdf"),
+     $"\"users\" {{ \"{account}\" {{ \"PersonaName\" \"Fixture Steam Profile\" \"MostRecent\" \"1\" }} }}");
+   Pattern(Path.Combine(steamRoot, "config", "avatarcache", account + ".png"), 184, 184, 5, "");
+   library = library with { Root = steamRoot };
+   Directory.CreateDirectory(directory);
+   var fixture = Settings.Load(Path.Combine(directory, "launcher.json")) with
+     { ThemePath = settings.ThemePath, Input = "keyboard", AnimateWallpaper = false };
+   var log = new LauncherLog(Path.Combine(directory, "switch.log"));
+   var theme = new ThemeAssets(fixture, library, log);
+   var window = new LauncherWindow(fixture, log)
+     { ShowActivated = false, ShowInTaskbar = false, Width = 1280, Height = 720, Opacity = 0 };
+   void Field(string name, object value) => typeof(LauncherWindow).GetField(name, Flags)!.SetValue(window, value);
+   var action = Assembly.GetType("FakeSteam.Windows.PadAction")!;
+   void Press(string button) => Call(window, "Execute", Enum.Parse(action, button));
+   Field("initialized", true);
+   Field("ExitResident", true);
+   Field("library", library);
+   Field("recent", library.Recent);
+   Field("theme", theme);
+   try
+   {
+     window.Show();
+     Field("startupComplete", true);
+     Call(window, "ApplyTheme", 5);
+     Pump();
+     var view = (SwitchMenu)window.FindName("SwitchView");
+     var covers = (Dictionary<int, Border>)typeof(SwitchMenu).GetField("covers", Flags)!.GetValue(view)!;
+     var picker = (ComboBox)window.FindName("SwitchCoverPicker");
+     bool Square(int index) => covers[index].Height == covers[index].Width;
+     BitmapSource CoverImage(int index) => (BitmapSource)((Image)((Border)((Button)covers[index].Child).Content).Child).Source;
+     string[] Tabs() => ((Array)typeof(SwitchMenu).GetField("tabs", Flags)!.GetValue(view)!).Cast<object>()
+       .Select(tab => (string)tab.GetType().GetProperty("Title")!.GetValue(tab)!).ToArray();
+     string CurrentTab() => Tabs()[(int)typeof(SwitchMenu).GetField("activeTab", Flags)!.GetValue(view)!];
+     Game? Selected() => typeof(LauncherWindow).GetProperty("SwitchSelected", Flags)!.GetValue(window) as Game;
+     var circles = (List<Border>)typeof(SwitchMenu).GetField("circles", Flags)!.GetValue(view)!;
+     Color[] CircleColors() => circles
+       .Select(circle => ((SolidColorBrush)((Border)((Button)circle.Child).Content).Background).Color).ToArray();
+     var category = (TextBlock)typeof(SwitchMenu).GetField("category", Flags)!.GetValue(view)!;
+     void CheckCategoryLabel()
+     {
+       var active = (int)typeof(SwitchMenu).GetField("activeTab", Flags)!.GetValue(view)!;
+       var circle = circles[active];
+       if (category.Text != CurrentTab() || circle.Visibility != Visibility.Visible ||
+           Math.Abs(Canvas.GetLeft(category) + category.Width / 2 - (Canvas.GetLeft(circle) + circle.Width / 2)) > .5 ||
+           Canvas.GetTop(category) <= Canvas.GetTop(circle) + circle.Height)
+         throw new InvalidOperationException("The active category label is not centered below its button.");
+     }
+     CheckCategoryLabel();
+     var avatar = (System.Windows.Shapes.Ellipse)typeof(SwitchMenu).GetField("profilePicture", Flags)!.GetValue(view)!;
+     if (avatar.Fill is not ImageBrush || avatar.Width != avatar.Height || !Equals(avatar.ToolTip, "Fixture Steam Profile"))
+       throw new InvalidOperationException("Switch did not display the cached Steam account avatar in a circle.");
+     if (!view.IsVisible || !Tabs().SequenceEqual(new[] { "Recents", "GBA", "Collections", "Settings" }) ||
+         Selected()?.Key != library.Games[0].Key)
+       throw new InvalidOperationException("Switch did not open with the expected categories and first recent game.");
+     if (picker.SelectedIndex != 1 || Square(0) || !Square(1) || covers[0].Width != covers[1].Width ||
+         covers[0].Width <= 206 || circles[0].Width <= 70)
+       throw new InvalidOperationException("Switch did not start with same-width squares beside the portrait selection.");
+     Call(window, "OpenManagement", "images");
+     var management = (ListBox)window.FindName("ManagementItems");
+     management.SelectedIndex = management.Items.Count - 1;
+     ((Task)Call(window, "ChooseManagement")!).GetAwaiter().GetResult();
+     string[] sources = management.Items.Cast<object>()
+       .Select(item => (string)item.GetType().GetProperty("Label")!.GetValue(item)!).ToArray();
+     if (!sources.SequenceEqual(new[] { "Browse SteamGridDB", "Browse local files" }))
+       throw new InvalidOperationException("The Square cover did not open the standard artwork sources.");
+     Call(window, "CloseManagement");
+     var localSquare = Path.Combine(directory, "fixture-square.png");
+     Pattern(localSquare, 512, 512, 2, "Square artwork");
+     var save = (Task)Call(window, "SaveSquareArtwork", library.Games[1], File.ReadAllBytes(localSquare), CancellationToken.None)!;
+     while (!save.IsCompleted) Pump();
+     save.GetAwaiter().GetResult();
+     var reopened = new ThemeAssets(fixture, library, log);
+     var saved = reopened.SteamArt(library.Games[1], SteamArtworkSlot.Square);
+     if (saved is null || !File.ReadAllBytes(saved).SequenceEqual(File.ReadAllBytes(localSquare)) ||
+         CoverImage(1).PixelWidth != CoverImage(1).PixelHeight)
+       throw new InvalidOperationException("The square cover did not persist locally and refresh the unselected tile.");
+     var offscreen = library.Games[0] with { Key = "fixture:offscreen" };
+     var scanScope = library with { Games = [library.Games[1], offscreen], Recent = [], Collections = [] };
+     var scan = window.Dispatcher.InvokeAsync(() =>
+         (Task)Call(window, "ScanMissingSquareArtwork", scanScope, CancellationToken.None)!).Task.Unwrap();
+     while (!scan.IsCompleted) Pump();
+     scan.GetAwaiter().GetResult();
+     var attempted = (Dictionary<string, long>)typeof(LauncherWindow).GetField("squareArtworkRetries", Flags)!.GetValue(window)!;
+     if (!attempted.ContainsKey(offscreen.Key) || attempted.ContainsKey(library.Games[1].Key))
+       throw new InvalidOperationException("The background scan did not check off-screen games and skip saved square covers.");
+     void Snapshot(string name)
+     {
+       Pump();
+       var scene = (FrameworkElement)window.Content;
+       var bitmap = new RenderTargetBitmap((int)scene.ActualWidth, (int)scene.ActualHeight, 96, 96, PixelFormats.Pbgra32);
+       bitmap.Render(scene);
+       Save(bitmap, Path.Combine(output, name.StartsWith("horizon-", StringComparison.Ordinal) ? name + ".png" : $"switch-{name}.png"));
+     }
+     System.Windows.Shapes.Path Glyph(Button button)
+     {
+       button.ApplyTemplate();
+       var glyph = (System.Windows.Shapes.Path)button.Template.FindName("SolidGlyph", button);
+       if (!glyph.IsVisible || !Equals(glyph.Fill, button.Foreground) ||
+           glyph.Data is not CombinedGeometry { GeometryCombineMode: GeometryCombineMode.Exclude } cutout ||
+           cutout.GetArea() >= cutout.Geometry1.GetArea() || cutout.GetArea() < cutout.Geometry1.GetArea() * .7)
+         throw new InvalidOperationException($"Switch controller prompt {button.Tag} did not use a filled shape with a transparent cutout.");
+       return glyph;
+     }
+     PromptInput.SetKeyboard(window, false);
+     Snapshot("light");
+     Call(window, "HidePointer");
+     var queryCursor = new System.Windows.Input.QueryCursorEventArgs(System.Windows.Input.Mouse.PrimaryDevice, Environment.TickCount)
+       { RoutedEvent = System.Windows.Input.Mouse.QueryCursorEvent };
+     window.RaiseEvent(queryCursor);
+     if (!window.ForceCursor || !queryCursor.Handled || queryCursor.Cursor != System.Windows.Input.Cursors.None)
+       throw new InvalidOperationException("The launcher did not suppress a cursor query after hiding the pointer.");
+     var playPrompt = (Button)window.FindName("PlayButton");
+     var railNext = (Button)typeof(SwitchMenu).GetField("nextTab", Flags)!.GetValue(view)!;
+     var railPrevious = (Button)typeof(SwitchMenu).GetField("previousTab", Flags)!.GetValue(view)!;
+     var lightGlyph = Glyph(playPrompt);
+     var lightFill = ((SolidColorBrush)lightGlyph.Fill).Color;
+     Glyph(railNext);
+     if (railPrevious.IsEnabled || !railNext.IsEnabled ||
+         new[] { "SteamButton", "SettingsButton", "PreviousCollectionButton", "NextCollectionButton" }
+             .Any(name => ((Button)window.FindName(name)).IsVisible))
+       throw new InvalidOperationException("Switch did not put shoulder navigation beside the categories and simplify the footer.");
+     var clock = (TextBlock)typeof(SwitchMenu).GetField("clock", Flags)!.GetValue(view)!;
+     var network = (System.Windows.Shapes.Path)typeof(SwitchMenu).GetField("network", Flags)!.GetValue(view)!;
+     if (!clock.IsVisible || !DateTime.TryParse(clock.Text, out _) || !network.IsVisible || network.Data is null || network.ToolTip is null)
+       throw new InvalidOperationException("Switch did not display the clock and network indicator.");
+     PromptInput.SetKeyboard(window, true);
+     if (lightGlyph.IsVisible) throw new InvalidOperationException("Switch showed controller glyphs while using keyboard prompts.");
+     PromptInput.SetKeyboard(window, false);
+     var lightCircles = CircleColors();
+     Press("Next");
+     if (Selected()?.Key != library.Games[1].Key || !Square(0) || Square(1) || CoverImage(1).PixelWidth >= CoverImage(1).PixelHeight)
+       throw new InvalidOperationException("Switch did not switch to the portrait art when selecting a game.");
+     Press("Details");
+     if (CurrentTab() != "GBA") throw new InvalidOperationException("RB did not move to the console tab.");
+     CheckCategoryLabel();
+     Press("AddTrailer");
+     if (CurrentTab() != "Recents" || Selected()?.Key != library.Games[1].Key)
+       throw new InvalidOperationException("LB did not restore the previously highlighted recent game.");
+     Press("Details");
+     Press("Details");
+     if (CurrentTab() != "Collections") throw new InvalidOperationException("Collections did not follow the console tabs.");
+     Press("Play");
+     if (Selected() is null) throw new InvalidOperationException("Opening a collection did not show its games.");
+     Press("Exit");
+     if (Selected() is not null || CurrentTab() != "Collections")
+       throw new InvalidOperationException("Back did not return to the collections list.");
+     Press("Details");
+     Press("Play");
+     Pump();
+     var settingsPanel = (Border)window.FindName("SettingsPanel");
+     var dark = (CheckBox)window.FindName("SwitchDarkCheck");
+     if (CurrentTab() != "Settings" || !settingsPanel.IsVisible || !dark.IsVisible || dark.IsChecked != false)
+       throw new InvalidOperationException($"Expected Settings with light mode by default. Tab={CurrentTab()}, panel={settingsPanel.IsVisible}, toggle={dark.IsVisible}, dark={dark.IsChecked}.");
+     if (((SolidColorBrush)settingsPanel.Background).Color != Color.FromRgb(0xEE, 0xEE, 0xEF) ||
+         !((TextBlock)window.FindName("SwitchSettingsIcon")).IsVisible ||
+         !((TextBlock)window.FindName("DesktopSettingsCategoryTitle")).IsVisible)
+       throw new InvalidOperationException("Switch settings did not display its light surface and headings.");
+     Snapshot("settings-light");
+     Press("Play");
+     Press("Down");
+     Press("Play");
+     if (dark.IsChecked != true || File.ReadAllText(Path.Combine(directory, "switch-dark.json")) != "true")
+       throw new InvalidOperationException("The Switch dark mode toggle did not persist.");
+     if (((SolidColorBrush)settingsPanel.Background).Color != Color.FromRgb(0x25, 0x26, 0x28))
+       throw new InvalidOperationException("Switch settings did not immediately follow dark mode.");
+     Snapshot("settings-dark");
+     dark.IsChecked = false;
+     Call(window, "LoadSwitchDark");
+     if (dark.IsChecked != true) throw new InvalidOperationException("The saved Switch dark mode could not be reloaded.");
+     Press("Settings");
+     Call(window, "SelectSwitchTab", 0);
+     Snapshot("dark");
+     var darkFill = ((SolidColorBrush)Glyph(playPrompt).Fill).Color;
+     if (lightFill.R >= darkFill.R) throw new InvalidOperationException("Switch glyphs did not follow the light and dark palettes.");
+     var darkCircles = CircleColors();
+     if (darkCircles[0] != lightCircles[0] || lightCircles.Skip(1).Any(color => color != Colors.White) ||
+         darkCircles.Skip(1).Any(color => color != Color.FromRgb(0x34, 0x3A, 0x44)))
+       throw new InvalidOperationException("Switch did not keep Recents red and switch the other circles from white to dark gray.");
+     if (!Square(0) || Square(1) || ((ScaleTransform)covers[1].RenderTransform).ScaleY <= 1 ||
+         covers[1].BorderBrush == Brushes.Transparent || covers[0].BorderBrush != Brushes.Transparent)
+       throw new InvalidOperationException("Switch did not keep the selected portrait and its outline.");
+     void ChangeLayout(string direction)
+     {
+       Press("Settings");
+       Press("Play");
+       Press("Down");
+       Press("Down");
+       Press("Play");
+       if (!picker.IsDropDownOpen) throw new InvalidOperationException("The controller did not open the Switch cover layout dropdown.");
+       Press(direction);
+       Press("Play");
+       Press("Settings");
+       Pump();
+     }
+     ChangeLayout("Up");
+     if (!Square(0) || !Square(1) || CoverImage(1).PixelWidth != CoverImage(1).PixelHeight)
+       throw new InvalidOperationException($"All squares did not use square art for the selected game. Picker={picker.SelectedIndex}, selected={Selected()?.Key}, square={Square(1)}.");
+     Snapshot("all-squares");
+     Press("Settings");
+     picker.SelectedIndex = 1;
+     Press("Settings");
+     ChangeLayout("Down");
+     if (Square(0) || Square(1) || CoverImage(1).PixelWidth >= CoverImage(1).PixelHeight)
+       throw new InvalidOperationException("No squares did not keep every cover in portrait.");
+     Call(window, "LoadSwitchCoverMode");
+     if (picker.SelectedIndex != 2 || File.ReadAllText(Path.Combine(directory, "switch-covers.json")) != "2")
+       throw new InvalidOperationException("The chosen Switch cover layout did not persist.");
+     Snapshot("no-squares");
+     string[] consoles = ["DS", "3DS", "NES", "SNES", "PS1", "PS2", "PS3", "PS4", "PS5", "Switch", "Switch 2",
+         "Xbox", "Xbox 360", "N64", "Wii", "Wii U", "GameCube", "GBC", "Steam", "Non Steam"];
+     var additional = consoles.Select(name => new SteamCollection("extra:" + name, name, library.Games));
+     Field("library", library with { Collections = [.. library.Collections, .. additional] });
+     Call(window, "SelectSwitchTab", int.MaxValue);
+     CheckCategoryLabel();
+     if (CurrentTab() != "Settings" || circles[0].Visibility != Visibility.Collapsed)
+       throw new InvalidOperationException("Switch did not scroll the category rail to the last icon.");
+     Console.WriteLine("PASS Switch artwork, layouts, dark mode, Steam avatar and category alignment across scrolling");
+     Field("library", library);
+     Call(window, "ApplyTheme", 3);
+     Pump();
+     var blades = (BladesMenu)window.FindName("BladesView");
+     object Grid(string field) => typeof(BladesMenu).GetField(field, Flags)!.GetValue(blades)!;
+     var recentsGrid = Grid("homeGrid");
+     var recent = (Border)Call(recentsGrid, "ArtworkElement", 0)!;
+     var recentArtwork = (BitmapSource)((Image)((Border)recent.Child).Child).Source;
+     var bodies = (Array)typeof(BladesMenu).GetField("bodies", Flags)!.GetValue(blades)!;
+     var home = (Canvas)bodies.GetValue(1)!;
+     var featured = (Border)((DockPanel)home.Children.OfType<Border>().Single(border => Equals(border.Tag, "RaisedRecentGlass")).Child).Children[0];
+     if (recent.Width != recent.Height || recentArtwork.PixelWidth != recentArtwork.PixelHeight || featured.Width >= featured.Height)
+       throw new InvalidOperationException("Blades did not use saved square art beside the featured portrait.");
+     Field("bladesPage", 0);
+     Field("bladesInCollection", true);
+     Field("bladesCollection", 0);
+     Call(window, "RenderBlades", false);
+     Pump();
+     var gameRow = (Border)Call(Grid("collectionGrid"), "ArtworkElement", 1)!;
+     var thumbnail = ((Canvas)gameRow.Child).Children.OfType<Border>().Single();
+     var thumbnailArt = (BitmapSource)((Image)thumbnail.Child).Source;
+     if (thumbnail.Width != thumbnail.Height || thumbnailArt.PixelWidth != thumbnailArt.PixelHeight)
+       throw new InvalidOperationException("Blades collection games did not use saved square art.");
+     Console.WriteLine("PASS Blades square artwork in Recents and collection games, with a featured portrait");
+     Call(window, "ApplyTheme", 4);
+     Pump();
+     var horizon = (HorizonMenu)window.FindName("HorizonView");
+     var horizonTiles = (System.Collections.IDictionary)typeof(HorizonMenu).GetField("tiles", Flags)!.GetValue(horizon)!;
+     Border Face(int index) => (Border)horizonTiles[index]!.GetType().GetProperty("Face", Flags)!.GetValue(horizonTiles[index])!;
+     string Title(Border face) => System.Windows.Automation.AutomationProperties.GetName(face);
+     Rect Footprint(int index) => (Rect)horizonTiles[index]!.GetType().GetProperty("ProjectedBounds", Flags)!.GetValue(horizonTiles[index])!;
+     var featuredFoot = Footprint(0);
+     var profileFoot = Footprint(1);
+     var recentsFoot = Footprint(2);
+     var vanishingY = (double)typeof(HorizonMenu).GetField("VanishingY", Flags)!.GetRawConstantValue()!;
+     if (Title(Face(0)) != library.Games[0].Name || Title(Face(1)) != "Fixture Steam Profile" || Title(Face(2)) != library.Games[1].Name ||
+         Math.Abs(featuredFoot.Bottom - 632) > .1 ||
+         !(featuredFoot.Bottom > profileFoot.Bottom && profileFoot.Bottom > recentsFoot.Bottom) ||
+         Math.Abs(profileFoot.Bottom - (vanishingY + (632 - vanishingY) * .75)) > .1 ||
+         Math.Abs(recentsFoot.Bottom - (vanishingY + (632 - vanishingY) * .60)) > .1)
+       throw new InvalidOperationException("Horizon home did not preserve the featured tile and the upward card slope.");
+     var gap = (double)typeof(HorizonMenu).GetField("RowGap", Flags)!.GetRawConstantValue()!;
+     for (var index = 1; horizonTiles.Contains(index); index++)
+       if (Math.Abs(Footprint(index).Left - Footprint(index - 1).Right - gap) > .01)
+         throw new InvalidOperationException("Horizon cards did not keep their edge-to-edge gap across different widths.");
+     var counter = (TextBlock)typeof(HorizonMenu).GetField("counter", Flags)!.GetValue(horizon)!;
+     var footer = (StackPanel)typeof(HorizonMenu).GetField("footer", Flags)!.GetValue(horizon)!;
+     var floor = (Canvas)horizonTiles[1]!.GetType().GetProperty("Floor", Flags)!.GetValue(horizonTiles[1])!;
+     if (counter.Text != $"1 of {library.Recent.Count + 3}" || floor.Children[0] is not System.Windows.Shapes.Rectangle { Fill: VisualBrush, OpacityMask: not null } ||
+         floor.Children[1] is not System.Windows.Shapes.Ellipse || Canvas.GetLeft(footer) > 120 || Canvas.GetTop(footer) < 680 ||
+         !footer.Children.OfType<Button>().Where(button => button.IsVisible).Select(button => button.Tag).SequenceEqual(new object[] { "A", "Y", "Menu" }))
+       throw new InvalidOperationException("Horizon did not show its count, card reflections and shadows, and lower-left prompts.");
+     Snapshot("horizon-home");
+     var avatarPath = Path.Combine(directory, "avatar-fixture.png");
+     var figure = new DrawingVisual();
+     using (var drawing = figure.RenderOpen())
+     {
+       drawing.DrawEllipse(Brushes.BurlyWood, null, new Point(60, 42), 18, 21);
+       drawing.DrawRoundedRectangle(Brushes.SteelBlue, null, new Rect(36, 63, 48, 68), 12, 12);
+       drawing.DrawRoundedRectangle(Brushes.MidnightBlue, null, new Rect(40, 123, 17, 60), 6, 6);
+       drawing.DrawRoundedRectangle(Brushes.MidnightBlue, null, new Rect(63, 123, 17, 60), 6, 6);
+     }
+     var avatarPixels = new RenderTargetBitmap(120, 220, 96, 96, PixelFormats.Pbgra32);
+     avatarPixels.Render(figure);
+     Save(avatarPixels, avatarPath);
+     var import = (Task)Call(window, "ImportHorizonAvatar", localSquare, CancellationToken.None)!;
+     while (!import.IsCompleted) Pump();
+     import.GetAwaiter().GetResult();
+     var manifest = Convert.ToBase64String(new byte[1000]);
+     import = (Task)Call(window, "SaveSonaAvatar", File.ReadAllBytes(avatarPath), manifest, CancellationToken.None)!;
+     while (!import.IsCompleted) Pump();
+     import.GetAwaiter().GetResult();
+     File.Delete(avatarPath);
+     Field("horizonAvatarLoaded", false);
+     Call(window, "RenderHorizon", false);
+     var horizonAvatarImage = (Image)typeof(HorizonMenu).GetField("avatar", Flags)!.GetValue(horizon)!;
+     var mirror = (System.Windows.Shapes.Rectangle)typeof(HorizonMenu).GetField("avatarReflection", Flags)!.GetValue(horizon)!;
+     var shadow = (System.Windows.Shapes.Ellipse)typeof(HorizonMenu).GetField("avatarShadow", Flags)!.GetValue(horizon)!;
+     if (horizonAvatarImage.Source is not BitmapSource { PixelWidth: 48, PixelHeight: 162 } || !horizonAvatarImage.IsVisible || horizonAvatarImage.IsHitTestVisible ||
+         !mirror.IsVisible || !shadow.IsVisible || Math.Abs(Canvas.GetTop(horizonAvatarImage) + horizonAvatarImage.Height - Canvas.GetTop(mirror)) > .1 ||
+         Canvas.GetLeft(horizonAvatarImage) >= profileFoot.Right ||
+         Canvas.GetLeft(horizonAvatarImage) + horizonAvatarImage.Width <= profileFoot.Right - profileFoot.Width / 2 ||
+         Canvas.GetTop(mirror) <= profileFoot.Bottom ||
+         !Equals(typeof(LauncherWindow).GetField("horizonAvatarManifest", Flags)!.GetValue(window), manifest))
+       throw new InvalidOperationException("Horizon did not reload the trimmed local avatar and place its reflection at foot level.");
+     Snapshot("horizon-avatar");
+     if (SystemParameters.ClientAreaAnimation)
+     {
+       var still = (BitmapSource)horizonAvatarImage.Source;
+       var motion = still.Clone();
+       motion.Freeze();
+       Call(horizon, "SetAvatarActive", false);
+       Call(horizon, "ResetAvatarCapture");
+       var motionType = Assembly.GetType("FakeSteam.Presentation.HorizonAvatarMotion")!;
+       var clip = Activator.CreateInstance(motionType, new BitmapSource[] { still, motion, still }, 2,
+         still.PixelWidth / 2d, (double)still.PixelHeight, (double)still.PixelHeight);
+       if (!Equals(Call(clip!, "FrameIndexAt", TimeSpan.FromMilliseconds(110)), 1))
+         throw new InvalidOperationException("Horizon avatar playback did not skip ahead after a delayed frame.");
+       typeof(HorizonMenu).GetField("avatarFrames", Flags)!.SetValue(horizon, clip);
+       typeof(HorizonMenu).GetField("avatarCaptureAttempted", Flags)!.SetValue(horizon, true);
+       Call(horizon, "SetAvatarActive", true);
+       for (var step = 0; step < 20 && !ReferenceEquals(horizonAvatarImage.Source, motion); step++)
+       {
+         Thread.Sleep(15);
+         Pump();
+       }
+       if (!ReferenceEquals(horizonAvatarImage.Source, motion) || mirror.Fill is not ImageBrush avatarMirror ||
+           !ReferenceEquals(avatarMirror.ImageSource, motion))
+         throw new InvalidOperationException("Horizon did not advance the avatar and its reflection together during idle playback.");
+       Call(horizon, "SetAvatarActive", false);
+       if (!ReferenceEquals(horizonAvatarImage.Source, still))
+         throw new InvalidOperationException("Horizon did not pause the animated avatar when inactive.");
+     }
+     Exception? avatarSheetError = null;
+     Dispatcher.CurrentDispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle, new Action(() =>
+     {
+       var sheet = Application.Current.Windows.OfType<Window>().Single(candidate => candidate.Owner == window && candidate.Title == "Horizon avatar");
+       try
+       {
+         sheet.UpdateLayout();
+         var sheetType = sheet.GetType();
+         var rows = (ListBox)sheetType.GetField("Rows", Flags)!.GetValue(sheet)!;
+         var preview = (Border)sheetType.GetField("PreviewHost", Flags)!.GetValue(sheet)!;
+         var navigate = (Delegate)sheetType.GetProperty("HandleNavigation", Flags)!.GetValue(sheet)!;
+         var first = (ListBoxItem)rows.ItemContainerGenerator.ContainerFromIndex(0)!;
+         var second = (ListBoxItem)rows.ItemContainerGenerator.ContainerFromIndex(1)!;
+         var third = (ListBoxItem)rows.ItemContainerGenerator.ContainerFromIndex(2)!;
+         var fourth = (ListBoxItem)rows.ItemContainerGenerator.ContainerFromIndex(3)!;
+         var origin = new Point();
+         var firstPosition = first.TranslatePoint(origin, rows);
+         var lastCorner = fourth.TranslatePoint(new Point(fourth.ActualWidth, fourth.ActualHeight), rows);
+         if (rows.Items.Count != 4 || second.TranslatePoint(origin, rows).X <= firstPosition.X ||
+             third.TranslatePoint(origin, rows).Y <= firstPosition.Y || preview.Child is not Image { Source: not null } ||
+             lastCorner.X > rows.ActualWidth || lastCorner.Y > rows.ActualHeight ||
+             navigate.DynamicInvoke(Enum.Parse(action, "Next")) is not true || rows.SelectedIndex != 1 ||
+             navigate.DynamicInvoke(Enum.Parse(action, "Down")) is not true || rows.SelectedIndex != 3)
+           throw new InvalidOperationException("Horizon avatar actions did not use the two-column grid, preview, and directional navigation.");
+         rows.SelectedIndex = 0;
+         sheet.UpdateLayout();
+         var pixels = new RenderTargetBitmap((int)sheet.ActualWidth, (int)sheet.ActualHeight, 96, 96, PixelFormats.Pbgra32);
+         pixels.Render(sheet);
+         Save(pixels, Path.Combine(output, "horizon-avatar-menu.png"));
+       }
+       catch (Exception ex) { avatarSheetError = ex; }
+       finally { sheet.Close(); }
+     }));
+     Call(window, "OpenHorizonAvatar");
+     if (avatarSheetError is not null) throw avatarSheetError;
+     Press("Next");
+     var profilePrompt = (Button)typeof(HorizonMenu).GetField("editAvatarPrompt", Flags)!.GetValue(horizon)!;
+     var optionsPrompt = (Button)typeof(HorizonMenu).GetField("optionsPrompt", Flags)!.GetValue(horizon)!;
+     if (!profilePrompt.IsVisible || !Equals(optionsPrompt.Content, "Settings"))
+       throw new InvalidOperationException("Horizon did not show the profile shortcuts.");
+     var openedEditor = false;
+     Dispatcher.CurrentDispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle, new Action(() =>
+     {
+       var editor = Application.Current.Windows.OfType<Window>().FirstOrDefault(candidate =>
+           candidate.Owner == window && candidate.GetType().Name == "HorizonAvatarEditor");
+       openedEditor = editor is not null;
+       editor?.Close();
+     }));
+     Press("X");
+     if (!openedEditor) throw new InvalidOperationException("X on the Horizon profile did not open the avatar editor directly.");
+     Press("Next");
+     var direct = typeof(LauncherWindow).GetProperty("HorizonSelectedGame", Flags)!.GetValue(window) as Game;
+     if (counter.Text != $"3 of {library.Recent.Count + 3}" || direct?.Key != library.Games[1].Key || profilePrompt.IsVisible ||
+         !Equals(optionsPrompt.Content, "Options"))
+       throw new InvalidOperationException("Horizon did not select the individual recent game directly from Home.");
+     var export = (CheckBox)window.FindName("HorizonAvatarExportCheck");
+     if (export.IsChecked != true) throw new InvalidOperationException("Horizon avatar export did not default to enabled.");
+     Call(window, "SetHorizonAvatarExport", false);
+     if (export.IsChecked != false || File.ReadAllText(Path.Combine(directory, "horizon-avatar-export.json")) != "false")
+       throw new InvalidOperationException("Horizon did not persist the disabled export setting.");
+     Field("exportHorizonAvatar", true);
+     Call(window, "LoadHorizonAvatarExport");
+     if (export.IsChecked != false) throw new InvalidOperationException("The disabled export setting was not restored.");
+     Call(window, "SetHorizonAvatarExport", true);
+     Console.WriteLine("PASS Horizon recent game tiles, PNG import, and locally editable 360sona avatar storage");
+   }
+   finally { window.Close(); }
  }
  static void CheckDesktopLibrary(Settings settings, SteamLibrary library, ThemeAssets theme, string output)
  {
