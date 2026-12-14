@@ -28,7 +28,7 @@ internal sealed class HorizonAvatarEditor : Window
     private bool saving;
 
     internal HorizonAvatarEditor(Window owner, Settings settings, LauncherLog log, Gamepad pad, string? manifest,
-        Func<byte[], string, CancellationToken, Task> save, bool openAccount = false, bool exportModel = true)
+        Func<byte[], string, CancellationToken, Task> save, bool openAccount = false, bool exportModel = false)
     {
         Owner = owner;
         Title = "SteamBoy · Avatar editor";

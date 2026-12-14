@@ -11,7 +11,7 @@ public partial class LauncherWindow
 {
     private sealed record HorizonAvatarFile(byte[]? Png, string? Manifest = null);
     private bool horizonAvatarLoaded;
-    private bool exportHorizonAvatar = true;
+    private bool exportHorizonAvatar;
     private BitmapSource? horizonAvatar;
     private string? horizonAvatarManifest;
     private string HorizonAvatarPath => Path.Combine(settings.BaseDirectory, "horizon-avatar.json");

@@ -452,14 +452,14 @@ class Check
          !Equals(optionsPrompt.Content, "Options"))
        throw new InvalidOperationException("Horizon did not select the individual recent game directly from Home.");
      var export = (CheckBox)window.FindName("HorizonAvatarExportCheck");
-     if (export.IsChecked != true) throw new InvalidOperationException("Horizon avatar export did not default to enabled.");
-     Call(window, "SetHorizonAvatarExport", false);
-     if (export.IsChecked != false || File.ReadAllText(Path.Combine(directory, "horizon-avatar-export.json")) != "false")
-       throw new InvalidOperationException("Horizon did not persist the disabled export setting.");
-     Field("exportHorizonAvatar", true);
-     Call(window, "LoadHorizonAvatarExport");
-     if (export.IsChecked != false) throw new InvalidOperationException("The disabled export setting was not restored.");
+     if (export.IsChecked != false) throw new InvalidOperationException("Horizon avatar export did not default to disabled.");
      Call(window, "SetHorizonAvatarExport", true);
+     if (export.IsChecked != true || File.ReadAllText(Path.Combine(directory, "horizon-avatar-export.json")) != "true")
+       throw new InvalidOperationException("Horizon did not persist the enabled export setting.");
+     Field("exportHorizonAvatar", false);
+     Call(window, "LoadHorizonAvatarExport");
+     if (export.IsChecked != true) throw new InvalidOperationException("The enabled export setting was not restored.");
+     Call(window, "SetHorizonAvatarExport", false);
      Console.WriteLine("PASS Horizon recent game tiles, PNG import, and locally editable 360sona avatar storage");
    }
    finally { window.Close(); }

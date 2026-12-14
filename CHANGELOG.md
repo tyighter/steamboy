@@ -1,10 +1,10 @@
 # Changelog
 
-## 0.1.10
+## 0.1.11
 
 ### Horizon and avatars
 
-- Choose **Export avatar GLB on save** in **Settings → Appearance** when Horizon is active. It starts on. Turning it off keeps avatar saves quick and preserves the last exported GLB.
+- Turn on **Export avatar GLB on save** in **Settings → Appearance** when Horizon is active. Export is off by default. Turning it off keeps avatar saves quick and preserves the last exported GLB.
 - Open the 360sona editor with **X** on the Horizon profile card. **Start** saves and **X** opens the search keyboard in the editor.
 - Browse separate Appearance, Body, and Wardrobe tabs with primary-item categories. Avatar GLB exports use plain-colour textures and retain the rig and animation clips.
 - Horizon recents show individual games, and the home avatar uses display-sized live rendering with a frame-skipping fallback.
