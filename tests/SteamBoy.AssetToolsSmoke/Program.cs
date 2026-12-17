@@ -19,8 +19,8 @@ class Check
  static Type T(string name)=>typeof(Settings).Assembly.GetType("FakeSteam."+name)!;
  static object? Call(Type type,string method,object? target,params object?[] args)=>type.GetMethod(method,Flags)!.Invoke(target,args);
  static void Require(bool value,string text){if(!value)throw new Exception(text);Console.WriteLine("PASS "+text);}
- [STAThread]static void Main(string[] args){try{Run(args is ["--xmb-media-only"], args is ["--shared-workbench"]);}catch(Exception e){Console.Error.WriteLine(e);Environment.ExitCode=1;}}
- static void Run(bool xmbMediaOnly, bool sharedWorkbench){
+ [STAThread]static void Main(string[] args){try{Run(args is ["--xmb-media-only"], args is ["--shared-workbench"], args is ["--animated-artwork"]);}catch(Exception e){Console.Error.WriteLine(e);Environment.ExitCode=1;}}
+ static void Run(bool xmbMediaOnly, bool sharedWorkbench, bool animatedArtworkOnly){
  var app=new Application{ShutdownMode=ShutdownMode.OnExplicitShutdown};var root=Path.GetFullPath(".build/asset-tools-"+Guid.NewGuid().ToString("N"));var runtime=Path.Combine(root,"library-data","runtime");Directory.CreateDirectory(runtime);File.WriteAllText(Path.Combine(root,"logo.png"),"fixture marker");var carts=Path.Combine(root,"assets","Cartridges");Directory.CreateDirectory(carts);File.Copy("assets/Cartridges/layout.json",Path.Combine(carts,"layout.json"));File.Copy("assets/Cartridges/PS5.png",Path.Combine(carts,"PS5.png"));
  var settings=Settings.Load(Path.Combine(runtime,"launcher.json")) with{ThemePath=Path.Combine(root,"assets","SteamTheme")};var game=new Game("fixture:1","Fixture Game",777001,777001,true);var custom=new SteamCollection("handheld-id","Family Handhelds",[game]);var ps5=new SteamCollection("ps5-id","PS5",[game]);
  var roleType=T("Steam.CollectionRoles");var roleRecord=T("Steam.CollectionRole");object roles=Activator.CreateInstance(roleType,Flags,null,[settings],null)!;
@@ -30,6 +30,7 @@ class Check
  roles=Activator.CreateInstance(roleType,Flags,null,[settings],null)!;Require(ConsoleRole(custom)&&!ConsoleRole(ps5),"Roles persist across reloads");
  var user=Path.Combine(root,"user");var grid=Path.Combine(user,"config","grid");Directory.CreateDirectory(grid);var poster=Path.Combine(grid,game.ArtworkId+"p.png");var logo=Path.Combine(grid,game.ArtworkId+"_logo.png");Pattern(poster,Colors.RoyalBlue,96);Pattern(logo,Colors.Orange);
  var library=new SteamLibrary(null,[],[game],user) with{Collections=[custom]};var theme=new ThemeAssets(settings,library,new LauncherLog(Path.Combine(runtime,"test.log")));
+ if (animatedArtworkOnly) { CheckAnimatedArtwork(settings, game, library); app.Shutdown(); return; }
  if (xmbMediaOnly) { CheckXmbMediaPlacement(settings, library, game); app.Shutdown(); return; }
  if (sharedWorkbench)
  {
@@ -153,12 +154,17 @@ class Check
                  return;
              }
              Navigate(sheet, "AddTrailer");
-             Require(rows.Items.Count == 5 && Equals(ActionButton(0).Content, "Choose image"),
+             Require(rows.Items.Count == 6 && Equals(ActionButton(0).Content, "Choose image"),
                  "Media workbench offers Choose image above the crop controls");
+             Require(Equals(ActionButton(3).Content, "Use square art: Off"), "Square art defaults off");
+             ActionButton(3).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+             Require(Equals(ActionButton(1).Content, "Use square art: On") && Equals(ActionButton(2).Content, "Save settings"),
+                 "Square mode remains editable and savable without existing square art");
+             ActionButton(1).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
              var chooseImage = ChooseLocalImage(sheet);
              ActionButton(0).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
              await chooseImage;
-             await WaitFor(() => Equals(ActionButton(4).Content, "Save image to Steam") ? rows : null);
+             await WaitFor(() => Equals(ActionButton(5).Content, "Save image to Steam") ? rows : null);
              await sheet.Dispatcher.InvokeAsync(() => sheet.UpdateLayout(), DispatcherPriority.ContextIdle);
              var controlButtons = rows.Items.Cast<ListBoxItem>().Skip(1).Take(2).SelectMany(row =>
                  ((StackPanel)row.Content).Children.OfType<Grid>().Single().Children.OfType<Button>()).ToArray();
@@ -211,7 +217,7 @@ class Check
              MoveTo("Previous", "Pan left");
              Navigate(sheet, "Play");
              controlButtons[5].RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-             ActionButton(4).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+             ActionButton(5).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
              var status = (TextBlock)sheetType.GetField("Status", Flags)!.GetValue(sheet)!;
              await WaitFor(() => status.Text.Contains("active artwork account could not be identified") ? status : null);
              sheet.Close();
@@ -342,8 +348,14 @@ class Check
      var crop = (CroppedBitmap)Call(cropType, "Apply", saved, source, 1d)!;
      Require(crop.PixelWidth == source.PixelWidth / 2 && crop.SourceRect.X == source.PixelWidth - crop.PixelWidth && crop.SourceRect.Y == 0,
          "Media artwork is zoomed and panned within the original before masking");
+     Require(!(bool)Call(type, "UsesSquareMedia", assets, epic)!, "Media defaults to horizontal");
+     Call(type, "SaveMediaSettings", assets, epic, Call(type, "MediaCropFor", assets, epic), true);
+     assets = new ThemeAssets(settings, snapshot, log);
+     Require((bool)Call(type, "UsesSquareMedia", assets, epic)! && !(bool)Call(type, "UsesSquareMedia", assets, gba)!,
+         "Square mode persists independently with a centred crop");
      Call(type, "SaveMediaCrop", assets, epic, saved);
      var reopened = new ThemeAssets(settings, snapshot, log);
+     Require((bool)Call(type, "UsesSquareMedia", reopened, epic)!, "Crop changes retain square mode");
      Require(Equals(Call(type, "MediaCropFor", reopened, epic), saved) && !Equals(Call(type, "MediaCropFor", reopened, gba), saved),
          "Disc and cartridge artwork crops persist independently per game");
  }
@@ -708,8 +720,20 @@ class Check
          {
              Call(type, "CloseDetails", launcher);
              type.GetMethod("Render", Flags, null, [typeof(bool)], null)!.Invoke(launcher, [false]);
-             var tile = (FrameworkElement?)Call(row.GetType(), "ArtworkElement", row, index);
-             Require(tile is not null && HasCoverTexture(tile, assets.BoxImage(ignore ? poster : wrapped, 600)!),
+             // RefreshCovers keeps the old tile visible until the replacement is ready.
+             var expectedCover = assets.BoxImage(ignore ? poster : wrapped, 600)!;
+             bool HasCurrentCover() => Call(row.GetType(), "ArtworkElement", row, index) is FrameworkElement tile &&
+                 HasCoverTexture(tile, expectedCover);
+             var refresh = System.Diagnostics.Stopwatch.StartNew();
+             while (!HasCurrentCover() && refresh.Elapsed < TimeSpan.FromSeconds(2))
+             {
+                 var frame = new DispatcherFrame();
+                 var tick = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(16) };
+                 tick.Tick += (_, _) => { tick.Stop(); frame.Continue = false; };
+                 tick.Start();
+                 Dispatcher.PushFrame(frame);
+             }
+             Require(HasCurrentCover(),
                  "Returning from details draws the current overlay state on the member carousel");
          }
      }
@@ -1765,7 +1789,17 @@ class Check
      var disc = Call(T("Presentation.CartridgeVisual"), "Create", null, game, theme, new[] { new SteamCollection("ps5", "PS5", [game]) })!;
      FrameworkElement Element(object visual) => (FrameworkElement)visual.GetType().GetProperty("Element")!.GetValue(visual)!;
      var heroImage = (Image)Call(animated, "View", null, hero, Stretch.Uniform)!;
-     var panel = new System.Windows.Controls.Primitives.UniformGrid { Rows = 1, Children = { heroImage, Element(box), Element(disc), animatedOverlay } };
+     const int frameHeader = 44;
+     var repeated = new byte[frameHeader + (portrait.Length - frameHeader) * 8];
+     portrait.AsSpan(0, frameHeader).CopyTo(repeated);
+     for (var i = frameHeader; i < repeated.Length; i += portrait.Length - frameHeader)
+         portrait.AsSpan(frameHeader).CopyTo(repeated.AsSpan(i));
+     System.Buffers.Binary.BinaryPrimitives.WriteInt32LittleEndian(repeated.AsSpan(4), repeated.Length - 8);
+     Func<Stream> openLongCover = () => new MemoryStream(repeated, writable: false);
+     using var longCoverInput = openLongCover();
+     var longCover = (BitmapSource)Call(animated, "DecodePreview", null, longCoverInput, 12, 16, openLongCover, 4096)!;
+     var streamedImage = (Image)Call(animated, "View", null, longCover, Stretch.Uniform)!;
+     var panel = new System.Windows.Controls.Primitives.UniformGrid { Rows = 1, Children = { heroImage, Element(box), Element(disc), animatedOverlay, streamedImage } };
      var window = new Window { Width = 720, Height = 320, Content = panel };
      window.Show();
      window.Activate();
@@ -1787,6 +1821,11 @@ class Check
              playback = !ReferenceEquals(heroImage.Source, hero) && Changed(boxTextures, firstBox) && Changed(discTextures, firstDisc);
          }
          Require(playback, "Hero previews, 3D covers and printed disc artwork advance to another animation frame");
+         for (var attempt = 0; attempt < 80 && ReferenceEquals(streamedImage.Source, longCover); attempt++)
+             await Task.Delay(30);
+         Require(streamedImage.Source is BitmapSource liveCover && !ReferenceEquals(liveCover, longCover) &&
+             liveCover.PixelWidth == longCover.PixelWidth && liveCover.PixelHeight == longCover.PixelHeight,
+             "A loop larger than the cache budget retains the still cover's pixel dimensions during animation");
          Color Sample(BitmapSource bitmap, double x, double y)
          {
              var pixels = bitmap.Format == PixelFormats.Bgra32 ? bitmap : new FormatConvertedBitmap(bitmap, PixelFormats.Bgra32, null, 0);

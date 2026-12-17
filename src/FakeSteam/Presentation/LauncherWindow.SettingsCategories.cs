@@ -102,7 +102,8 @@ public partial class LauncherWindow
         [
             new("Appearance", [(SettingsRow.Theme, ThemeSettingsRow), (SettingsRow.SwitchDark, SwitchDarkRow),
                 (SettingsRow.SwitchCovers, SwitchCoverRow), (SettingsRow.HorizonAvatar, HorizonAvatarRow),
-                (SettingsRow.HorizonAvatarExport, HorizonAvatarExportRow), (SettingsRow.StandardAngles, StandardAnglesRow),
+                (SettingsRow.HomeScreenAvatar, HomeScreenAvatarRow), (SettingsRow.HorizonAvatarExport, HorizonAvatarExportRow),
+                (SettingsRow.StandardAngles, StandardAnglesRow),
                 (SettingsRow.StandardBoxes, StandardBoxesRow), (SettingsRow.StandardSelector, StandardSelectorRow),
                 (SettingsRow.CoverSpacing, CoverSpacingRow),
                 (SettingsRow.XmbBoxes, XmbBoxesRow), (SettingsRow.XmbSpacing, XmbSpacingRow), (SettingsRow.BladesGem, BladesGemRow),
@@ -128,7 +129,8 @@ public partial class LauncherWindow
             new("Console collections", [(SettingsRow.MergePcCollections, MergePcCollectionsRow), (SettingsRow.NoSteamLogos, NoSteamLogosRow), (SettingsRow.ConsoleNames, ConsoleNamesRow)]),
             new("System", [(SettingsRow.FirstRunSetup, FirstRunSetupRow), (SettingsRow.ControllerSetup, ControllerSetupRow),
                 (SettingsRow.HomeButtonListener, HomeButtonListenerRow), (SettingsRow.DesktopMode, DesktopModeRow), (SettingsRow.Fullscreen, FullscreenRow),
-                (SettingsRow.DiscordPresence, DiscordPresenceRow), (SettingsRow.UpdateRecovery, UpdateRecoveryRow)])
+                (SettingsRow.DiscordPresence, DiscordPresenceRow), (SettingsRow.UpdateRecovery, UpdateRecoveryRow)]),
+            CreateAvatarModSettings()
         ];
         var content = new StackPanel { Margin = new Thickness(0, 0, 12, 0) };
         for (var i = 0; i < settingsGroups.Length; i++)
@@ -279,6 +281,7 @@ public partial class LauncherWindow
         if (settingsGroups.Length == 0) return;
         if (!settingsOpen)
         {
+            ShowAvatarModSettings(false);
             UpdateRecompBrowser(false);
             CloseConsoleNameEditor();
             SettingsError.Text = "";
@@ -309,6 +312,7 @@ public partial class LauncherWindow
         var recompVisible = RecompGamesRow.Visibility == Visibility.Visible;
         SettingsScroll.Visibility = recompVisible ? Visibility.Collapsed : Visibility.Visible;
         UpdateRecompBrowser(recompVisible);
+        ShowAvatarModSettings(settingsGroups[settingsCategory].Name == "Avatar mods");
         UpdateConsoleNames();
         if (consoleNameEditor is null) SettingsError.Text = "";
     }

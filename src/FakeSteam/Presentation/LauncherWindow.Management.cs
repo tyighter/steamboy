@@ -317,7 +317,7 @@ public partial class LauncherWindow
             {
                 sheet.Preview.Source = i == 1
                     ? theme?.BoxImage(caseArtwork is not null ? caseArtworkPath :
-                        (mediaArtwork ? theme.MediaImageFor(game) : null) ?? theme.SteamArt(game, slot), 1000)
+                        (mediaArtwork && slot == SteamArtworkSlot.Wide ? theme.MediaImageFor(game) : null) ?? theme.SteamArt(game, slot), 1000)
                     : replacement;
                 sheet.Status.Text = sheet.Preview.Source is null ? "This slot has no current image." : i == 1 ? "Current image" : "Replacement image";
             }
@@ -391,7 +391,7 @@ public partial class LauncherWindow
             var size = Math.Min(bitmap.PixelWidth, bitmap.PixelHeight);
             var square = new CroppedBitmap(bitmap, new Int32Rect((bitmap.PixelWidth - size) / 2,
                 (bitmap.PixelHeight - size) / 2, size, size));
-            return ConfirmArtwork(owner, game, slot, square) ? (EncodeArtwork(square), "png") : null;
+            return ConfirmArtwork(owner, game, slot, square, mediaArtwork) ? (EncodeArtwork(square), "png") : null;
         }
         if (slot == SteamArtworkSlot.Wide && !caseArtwork && bitmap.PixelWidth <= bitmap.PixelHeight)
         {

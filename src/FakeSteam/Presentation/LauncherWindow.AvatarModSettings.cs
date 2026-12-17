@@ -1,0 +1,288 @@
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Media;
+using System.Text.Json;
+using FakeSteam.Steam;
+using FakeSteam.Windows;
+
+namespace FakeSteam.Presentation;
+
+public partial class LauncherWindow
+{
+    private sealed record AvatarModGame(string Key, string Name, string Folder, string Required, string[] Outputs);
+    private static readonly AvatarModGame[] AvatarModGames =
+    [
+        new("totk", "Tears of the Kingdom", TotkFolder, "game/romfs/index.json",
+            ["game/mods/Steamboy Link/RomFS/Model/Link.Link_RaulSkin.bfres.mc",
+             "game/mods/Steamboy Link Total/RomFS/Model/Link.Link_RaulSkin.bfres.mc",
+             "game/mods/Steamboy Transmog/RomFS/Model/Link.Link_RaulSkin.bfres.mc"]),
+        new("diamond", "Pokémon Diamond (uDPRE)", DiamondFolder, "udpre/state/config.json",
+            ["mods/Steamboy - Stock Proportions/udpre_mod.json", "mods/Steamboy - Dechibified/udpre_mod.json"]),
+        new("sm64", "Super Mario 64 (Ghostship)", Sm64Folder, "sm64.o2r", ["mods/SteamBoy Avatar.o2r"]),
+        new("smash", "Super Smash Bros. Ultimate (OpenSmash)", SmashFolder + "/OpenSmash", "build/ssbu.exe",
+            ["mods/SteamBoy Mii Baseline/native/AvatarHeadgear.dll"])
+    ];
+
+    private readonly Dictionary<SettingsRow, Button> avatarModActions = [];
+    private readonly Dictionary<string, (TextBlock Status, Button Button)> avatarGameRows = [];
+    private readonly Dictionary<string, (TextBlock Status, Button Button)> avatarOutfitRows = [];
+    private Dictionary<string, HorizonAvatarEditor.OutfitDesignation?> avatarModOutfits = [];
+    private TextBlock? avatarModUpdateState;
+    private Button? avatarModUpdate;
+    private bool avatarModsVisible;
+    private bool avatarModsExporting;
+    private string? avatarModNotice;
+    private Dictionary<string, string>? modLocations;
+    private string ModLocationsFile => Path.Combine(settings.BaseDirectory, "avatar-mod-folders.json");
+
+    private Dictionary<string, string> ModLocations
+    {
+        get
+        {
+            if (modLocations is not null) return modLocations;
+            try
+            {
+                if (File.Exists(ModLocationsFile))
+                    modLocations = JsonSerializer.Deserialize<Dictionary<string, string>>(File.ReadAllBytes(ModLocationsFile));
+            }
+            catch (Exception ex) when (IsAvatarFileError(ex) || ex is JsonException)
+            { log.Write($"Avatar mod folders: {ex.Message}"); }
+            return modLocations ??= [];
+        }
+    }
+
+    private string ModDirectory(AvatarModGame game) =>
+        ModLocations.GetValueOrDefault(game.Key) ?? Path.Combine(RecompRoot, game.Folder);
+
+    private static bool SupportsMod(AvatarModGame game, string folder)
+    {
+        if (!Path.IsPathFullyQualified(folder) || !File.Exists(Path.Combine(folder, game.Required))) return false;
+        string[] extra = game.Key switch
+        {
+            "totk" => ["game/romfs/romfs.bin", "Textures2K_Patcher/txtg.py"],
+            "diamond" => ["uDPRE.exe"],
+            "smash" => ["tools/mods.py", "ssbu-recomp/fighter_sdk/tools/build_mod.py",
+                        "deps/venv/Scripts/python.exe", "dump/modules/romfs_vanilla.cfg"],
+            _ => ["Ghostship.exe"]
+        };
+        return extra.All(item => File.Exists(Path.Combine(folder, item)));
+    }
+
+    private string? FindModFolder(AvatarModGame game, string? selected = null)
+    {
+        if (selected is null && SupportsMod(game, ModDirectory(game))) return ModDirectory(game);
+        IEnumerable<string?> paths = selected is not null ? [selected] :
+            library.Games.Where(g => AvatarModTarget(g) == game.Key)
+                .SelectMany(g => new[] { g.InstallDirectory, g.StartDirectory, Path.GetDirectoryName(RecompLibrary.ResolvedLaunchTarget(g)) });
+        foreach (var path in paths)
+        {
+            var candidate = path?.Trim('"');
+            if (string.IsNullOrEmpty(candidate) || !Path.IsPathFullyQualified(candidate) || !Directory.Exists(candidate)) continue;
+            for (var level = 0; level < 3 && candidate is not null; level++, candidate = Path.GetDirectoryName(candidate))
+            {
+                var nested = Path.Combine(candidate, "OpenSmash");
+                if (game.Key == "smash" && SupportsMod(game, nested)) return nested;
+                if (SupportsMod(game, candidate)) return candidate;
+            }
+        }
+        return null;
+    }
+
+    private void InstallAvatarMod(AvatarModGame game)
+    {
+        var folder = FindModFolder(game);
+        while (true)
+        {
+            if (folder is not null)
+            {
+                var choice = ChooseToolAction(this, game.Name,
+                    [$"Install in {folder}", "Choose another game folder", "Cancel"]);
+                if (choice == 0) break;
+                if (choice != 1) return;
+            }
+            var picker = new Microsoft.Win32.OpenFolderDialog { Title = $"Select the {game.Name} installation folder" };
+            if (picker.ShowDialog(this) != true) return;
+            folder = FindModFolder(game, picker.FolderName);
+            if (folder is null)
+            {
+                avatarModNotice = $"Missing {game.Required} or required game tools. See AvatarMods.md.";
+                RefreshAvatarModButtons();
+                return;
+            }
+        }
+        if (ChooseToolAction(this, "Set up avatar tools?",
+            ["Download Python packages and install the mod", "Cancel"]) != 0) return;
+        ExportAndUpdateAvatarMods([game.Key], folder);
+    }
+
+    private int AvatarModInstallCount(AvatarModGame game) =>
+        game.Outputs.Count(path => File.Exists(Path.Combine(ModDirectory(game), path)));
+
+    private SettingsGroup CreateAvatarModSettings()
+    {
+        var settingsRows = new List<(SettingsRow, Border)>();
+        (TextBlock, Button) Row(SettingsRow row, string name, string action, Action invoke)
+        {
+            var detail = new TextBlock { FontSize = 15, Foreground = Brushes.LightGray, TextWrapping = TextWrapping.Wrap };
+            var button = new Button { Content = action, Margin = new Thickness(12, 0, 0, 0),
+                VerticalAlignment = VerticalAlignment.Center };
+            button.Click += (_, _) => invoke();
+            DockPanel.SetDock(button, Dock.Right);
+            var layout = new DockPanel
+            {
+                Children =
+                {
+                    button,
+                    new StackPanel
+                    {
+                        Children =
+                        {
+                            new TextBlock { Text = name, FontSize = 18, TextWrapping = TextWrapping.Wrap },
+                            detail
+                        }
+                    }
+                }
+            };
+            settingsRows.Add((row, new Border { BorderThickness = new Thickness(1), Child = layout }));
+            avatarModActions[row] = button;
+            return (detail, button);
+        }
+
+        (avatarModUpdateState, avatarModUpdate) = Row(SettingsRow.AvatarModsUpdate, "Avatar mod updates", "Update mods",
+            () => ExportAndUpdateAvatarMods(InstalledAvatarMods().ToArray()));
+        var games = new[] { SettingsRow.AvatarModsTotk, SettingsRow.AvatarModsDiamond, SettingsRow.AvatarModsSm64, SettingsRow.AvatarModsSmash };
+        for (var i = 0; i < AvatarModGames.Length; i++)
+        {
+            var game = AvatarModGames[i];
+            avatarGameRows[game.Key] = Row(games[i], game.Name, "Install mod",
+                () => InstallAvatarMod(game));
+        }
+        var outfits = new[] { SettingsRow.AvatarModsStarter, SettingsRow.AvatarModsClimb, SettingsRow.AvatarModsMid,
+            SettingsRow.AvatarModsCold, SettingsRow.AvatarModsHot, SettingsRow.AvatarModsWet };
+        for (var i = 0; i < HorizonAvatarProfiles.OutfitSlots.Length; i++)
+        {
+            var (key, label) = HorizonAvatarProfiles.OutfitSlots[i];
+            avatarOutfitRows[key] = Row(outfits[i], $"Link Total · {label}", "Create outfit", () =>
+            {
+                EditHorizonAvatar(this, outfitSlot: key);
+                _ = ReadAvatarModOutfits();
+            });
+        }
+        RefreshAvatarModButtons();
+        return new("Avatar mods", [.. settingsRows]);
+    }
+
+    private bool ActivateAvatarModRow(SettingsRow row, PadAction action)
+    {
+        if (action != PadAction.Play || !avatarModActions.TryGetValue(row, out var button)) return false;
+        if (button.IsEnabled && button.Visibility == Visibility.Visible) button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        return true;
+    }
+
+    private void ShowAvatarModSettings(bool visible)
+    {
+        if (visible == avatarModsVisible) return;
+        avatarModsVisible = visible;
+        if (visible)
+        {
+            RefreshAvatarModButtons();
+            _ = ReadAvatarModOutfits();
+        }
+    }
+
+    private async Task ReadAvatarModOutfits()
+    {
+        try
+        {
+            var profile = AvatarProfiles.Main;
+            var outfits = await HorizonAvatarEditor.ReadAssignedOutfits(AvatarProfiles.DirectoryFor(profile), log, closing.Token);
+            if (profile == AvatarProfiles.Main) avatarModOutfits = outfits;
+        }
+        catch (OperationCanceledException) when (closing.IsCancellationRequested) { }
+        catch (Exception ex) when (IsAvatarFileError(ex))
+        {
+            log.Write($"Avatar mod outfits: {ex.Message}");
+            avatarModNotice = "SteamBoy could not read the saved outfit assignments.";
+        }
+        if (!closing.IsCancellationRequested) RefreshAvatarModButtons();
+    }
+
+    private void RefreshAvatarModButtons()
+    {
+        if (!avatarModsVisible || avatarModUpdate is null || avatarModUpdateState is null) return;
+        var script = AvatarModScript();
+        var updating = avatarModJobs.Values.Any(job => job.Running);
+        avatarModUpdate.IsEnabled = !avatarModsExporting && !updating &&
+            InstalledAvatarMods().Any();
+        avatarModUpdateState.Text = avatarModsExporting ? "Exporting the Main Avatar and designated outfits…"
+            : updating ? "Updating installed avatar mods…" : avatarModNotice ?? "Export the Main Avatar and designated outfits.";
+        foreach (var game in AvatarModGames)
+        {
+            var (status, button) = avatarGameRows[game.Key];
+            var installed = AvatarModInstallCount(game);
+            var folder = ModDirectory(game);
+            var available = SupportsMod(game, folder);
+            var enabled = game.Key != "smash" || SmashAvatarModEnabled();
+            status.Text = avatarModJobs.GetValueOrDefault(game.Key)?.Message ??
+                (script is null ? "Avatar tools missing. Extract the full SteamBoy ZIP."
+                : installed > 0 && enabled && available ? $"Installed in {folder}"
+                : available ? $"Ready to install in {folder}" : "Select the game folder. Requires 64-bit Python 3.11.");
+            button.Content = installed > 0 && enabled && available ? "Reinstall" : "Install mod";
+            button.IsEnabled = script is not null && !avatarModsExporting && !updating;
+        }
+        foreach (var (key, row) in avatarOutfitRows)
+        {
+            var outfit = avatarModOutfits.GetValueOrDefault(key);
+            row.Status.Text = outfit is null ? "Not set in the editor" : outfit.Name ?? "Set in the editor";
+            row.Button.Content = outfit is null ? "Create outfit" : "Edit outfit";
+            row.Button.IsEnabled = !avatarModsExporting;
+        }
+    }
+
+    private async void ExportAndUpdateAvatarMods(string[] targets, string? installFolder = null)
+    {
+        if (targets.Length == 0 ||
+            avatarModsExporting || avatarModJobs.Values.Any(job => job.Running)) return;
+        avatarModsExporting = true;
+        avatarModNotice = null;
+        RefreshAvatarModButtons();
+        try
+        {
+            var profile = AvatarProfiles.Main;
+            if (AvatarProfiles.Read(profile) is not { Manifest: { Length: > 0 } } avatar)
+            {
+                avatarModNotice = "Create or import a 360sona avatar in the Main Avatar slot first.";
+                return;
+            }
+            var editor = new HorizonAvatarEditor(this, settings, log, pad, profile, AvatarProfiles.DirectoryFor(profile),
+                avatar, (_, _) => Task.CompletedTask, () => { }, (_, _) => null, exportModel: true, exportOnly: true);
+            if (editor.ShowDialog() == true)
+            {
+                if (installFolder is not null)
+                {
+                    var updated = new Dictionary<string, string>(ModLocations) { [targets.Single()] = installFolder };
+                    if (!SaveArtworkPreference(ModLocationsFile, updated))
+                    {
+                        avatarModNotice = "Could not save the game folder.";
+                        return;
+                    }
+                    modLocations = updated;
+                }
+                QueueAvatarMods(targets, force: true, install: installFolder is not null);
+            }
+            else avatarModNotice = editor.ExportError ?? "Avatar export canceled.";
+        }
+        catch (OperationCanceledException) when (closing.IsCancellationRequested) { }
+        catch (Exception ex) when (IsAvatarFileError(ex))
+        {
+            log.Write($"Avatar mod export: {ex.Message}");
+            avatarModNotice = "SteamBoy could not export the Main Avatar.";
+        }
+        finally
+        {
+            avatarModsExporting = false;
+            RefreshAvatarModButtons();
+            pad.Reset();
+        }
+    }
+}

@@ -46,6 +46,8 @@ public partial class ImageFilePicker
         NetworkKeyboard.Attach(NetworkAddress);
         NetworkKeyboard.Accepted -= ConnectNetworkAddress;
         NetworkKeyboard.Accepted += ConnectNetworkAddress;
+        NetworkKeyboard.Dismissed -= CloseNetworkAddress;
+        NetworkKeyboard.Dismissed += CloseNetworkAddress;
         Entries.Focus();
     }
     private void PressNetworkKey()=>NetworkKeyboard.Press();
@@ -53,8 +55,6 @@ public partial class ImageFilePicker
     private void NetworkBackspace()=>NetworkKeyboard.Erase();
     private void NavigateNetworkAddress(PadAction action){
         switch(action){
-            case PadAction.Exit:CloseNetworkAddress();return;
-            case PadAction.X:ConnectNetworkAddress();return;
             case PadAction.Steam:ToggleNetworkCase();return;
             case PadAction.AddTrailer:NetworkBackspace();return;
             case PadAction.Details:InsertNetworkText(@"\");return;
@@ -64,8 +64,6 @@ public partial class ImageFilePicker
     }
     private void CloseNetworkAddress(){networkAddressOpen=false;NetworkAddressLayer.Visibility=Visibility.Collapsed;Entries.Focus();}
     private void ConnectNetworkAddress(){var address=NetworkLocations.Normalize(NetworkAddress.Text);CloseNetworkAddress();_=LoadFolder(address);}
-    private void NetworkOpenClicked(object sender,RoutedEventArgs e)=>ConnectNetworkAddress();
-    private void NetworkCancelClicked(object sender,RoutedEventArgs e)=>CloseNetworkAddress();
     private void NetworkTypeClicked(object sender,RoutedEventArgs e)=>PressNetworkKey();
     private void NetworkCaseClicked(object sender,RoutedEventArgs e)=>ToggleNetworkCase();
     private void ToggleNetworkCase()=>NetworkKeyboard.ToggleCase();

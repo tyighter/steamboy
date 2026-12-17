@@ -324,6 +324,7 @@ public partial class LauncherWindow
     private void StopWallpaperVideo()
     {
         WallpaperMovie.Visibility = Visibility.Hidden;
+        CarouselMotion.Fade(WallpaperMovie, 0, animate: false);
         if (WallpaperMovie.Source is null) return;
         WallpaperMovie.Close();
         WallpaperMovie.Source = null;
@@ -348,6 +349,7 @@ public partial class LauncherWindow
         if(wallpaperPlayback.RandomStart&&WallpaperMovie.Source is { } current&&ManualWallpaperVideo(current.LocalPath))SeekRandomWallpaperStart();
         ApplyWallpaperAudio();
         WallpaperMovie.Visibility = Visibility.Visible;
+        CarouselMotion.Fade(WallpaperMovie, 1, animate: true);
         log.Write($"Wallpaper opened at {WallpaperMovie.NaturalVideoWidth} × {WallpaperMovie.NaturalVideoHeight}.");
         if (pendingVideoWallpaper is not { } path) return;
         pendingVideoWallpaper = null;
@@ -377,17 +379,29 @@ public partial class LauncherWindow
     private void ResetWallpaperClicked(object sender, RoutedEventArgs e) => ResetWallpaper();
     private void BrowseWallpaperEngineClicked(object sender, RoutedEventArgs e) => BrowseWallpaperEngine();
 
+    private bool readingWallpaperLibrary;
+    private bool discardWallpaperLibraryResult;
+
+    private void DismissWallpaperLibraryRead()
+    {
+        if (!readingWallpaperLibrary || discardWallpaperLibraryResult) return;
+        discardWallpaperLibraryResult = true;
+        WallpaperStatus.Text = "";
+    }
+
     private async void BrowseWallpaperEngine()
     {
-        if (busy) return;
-        busy = true;
+        if (busy || readingWallpaperLibrary || wallpaperPickerOpen) return;
+        readingWallpaperLibrary = true;
+        discardWallpaperLibraryResult = false;
         WallpaperStatus.Text = "Reading installed Wallpaper Engine wallpapers…";
         try
         {
             var sources = library.Libraries;
             var installed = await Task.Run(() => WallpaperEngineLibrary.Read(sources, log));
-            if (closing.IsCancellationRequested) return;
+            if (discardWallpaperLibraryResult || closing.IsCancellationRequested) return;
             WallpaperStatus.Text = "";
+            if (busy) return;
             var picker = new WallpaperEnginePicker(installed, settings, log, pad) { Owner = this };
             bool? selectedWallpaper;
             wallpaperPickerOpen = true;
@@ -411,9 +425,10 @@ public partial class LauncherWindow
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException)
         {
             log.Write($"Could not browse Wallpaper Engine wallpapers: {ex}");
-            WallpaperStatus.Text = "The Wallpaper Engine library could not open.";
+            if (!discardWallpaperLibraryResult)
+                WallpaperStatus.Text = "The Wallpaper Engine library could not open.";
         }
-        finally { busy = false; }
+        finally { readingWallpaperLibrary = false; }
     }
 
     private void BrowseStaticWallpaper()

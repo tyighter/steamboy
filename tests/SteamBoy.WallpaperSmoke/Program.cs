@@ -5,6 +5,7 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
+using System.Windows.Threading;
 using FakeSteam;
 using FakeSteam.Presentation;
 class Check {
@@ -12,7 +13,7 @@ class Check {
  static Assembly assembly=typeof(Settings).Assembly;
  [STAThread]static void Main(string[] args){
   try{
-   var app=new Application();var root=Path.GetFullPath(".build/wallpaper-options-test");Directory.CreateDirectory(root);
+   var app=new Application{ShutdownMode=ShutdownMode.OnExplicitShutdown};var root=Path.GetFullPath(".build/wallpaper-options-test");Directory.CreateDirectory(root);
    if(args is ["--capture",var executable,var project]){CheckLiveCapture(executable,project);return;}
    var folder=Path.Combine(root,"steamapps/workshop/content/431960/1234");Directory.CreateDirectory(folder);
    File.WriteAllText(Path.Combine(folder,"project.json"),"""{"title":"Controller options test","type":"scene","preview":"preview.gif","general":{"properties":{"accent":{"type":"color","text":"Accent color","value":"1 0 0"},"clock":{"type":"bool","text":"Clock","value":true},"speed":{"type":"slider","text":"Speed","value":5,"min":0,"max":10,"step":0.5},"look":{"type":"combo","text":"Appearance","value":1,"options":[{"label":"Night","value":1},{"label":"Day","value":2}]}}}}""");
@@ -24,15 +25,27 @@ class Check {
    var library=libraryType.GetMethod("Read")!.Invoke(null,new object[]{new[]{root},log})!;
    var pad=Activator.CreateInstance(assembly.GetType("FakeSteam.Windows.Gamepad")!,true)!;
    var settings=Settings.Load(Path.Combine(root,"launcher.json")) with{Input="keyboard"};
+   CheckVideoImport(root, log, settings, libraryType, pad);
    var window=(Window)Activator.CreateInstance(typeof(WallpaperEnginePicker),Flags,null,new object[]{library,settings,log,pad},null)!;
    var tile = ((ListBox)Field(window, "Wallpapers")!).Items[0];
-   var thumbnail = (BitmapSource)tile.GetType().GetProperty("Image")!.GetValue(tile)!;
+   var image = tile.GetType().GetProperty("Image")!;
+   var limit = System.Diagnostics.Stopwatch.StartNew();
+   var waitForThumbnail = new DispatcherFrame();
+   var checkThumbnail = new DispatcherTimer(DispatcherPriority.Background) { Interval = TimeSpan.FromMilliseconds(15) };
+   checkThumbnail.Tick += (_, _) =>
+   {
+      if (image.GetValue(tile) is BitmapSource || limit.Elapsed >= TimeSpan.FromSeconds(5))
+         waitForThumbnail.Continue = false;
+   };
+   checkThumbnail.Start();
+   try { Dispatcher.PushFrame(waitForThumbnail); }
+   finally { checkThumbnail.Stop(); }
+   var thumbnail = image.GetValue(tile) as BitmapSource ?? throw new TimeoutException("Wallpaper thumbnail did not load.");
    var pixel = new byte[4];
    new FormatConvertedBitmap(thumbnail, PixelFormats.Bgra32, null, 0).CopyPixels(new Int32Rect(0, 0, 1, 1), pixel, 4, 0);
    Require(pixel[2] > 200 && pixel[1] < 30 && pixel[0] < 30, "The grid skips a blank GIF opener and shows the visible preview frame");
-   Require(Equals(((Button)Field(window,"ImportButton")!).Content,"Use live scene")&&
-      ((FrameworkElement)Field(window,"DurationRow")!).Visibility==Visibility.Collapsed,
-      "Scenes offer live playback without a recording length");
+   Require(Equals(((Button)Field(window,"ImportButton")!).Content,"Use live scene") &&
+      window.FindName("DurationRow") is null, "Scenes offer live playback without a recording option");
    window.Width=1280;window.Height=900;window.Measure(new Size(1280,900));window.Arrange(new Rect(0,0,1280,900));window.UpdateLayout();
    Invoke(window,"ShowWallpaperOptions");
    var values=(Dictionary<string,object>)Invoke(window,"WallpaperPropertyValues")!;
@@ -71,20 +84,64 @@ class Check {
    var command=(System.Diagnostics.ProcessStartInfo)assembly.GetType("FakeSteam.Presentation.WallpaperImport")!.GetMethod("PropertyCommand",BindingFlags.Static|BindingFlags.NonPublic)!.Invoke(null,new object[]{"C:/test/wallpaper64.exe","SteamBoy test window",new Dictionary<string,object>{{"accent","0.25 0.5 1"}}})!;
    Require(command.ArgumentList.Count==0&&command.Arguments.Contains("RAW~({\"accent\":\"0.25 0.5 1\"})~END")&&!command.Arguments.Contains("\\\""),"Wallpaper Engine receives literal raw JSON quotes");
       File.WriteAllText(Path.Combine(folder,"project.json"),"""{"title":"Custom color modes","type":"scene","file":"scene.pkg","general":{"properties":{"schemecolor":{"type":"color","text":"Scheme color","value":"1 0 0"},"background":{"type":"combo","text":"Background","value":"-1","options":[{"label":"Auto (by month)","value":"-1"},{"label":"Scheme color","value":"0"}]}}}}""");
-   File.WriteAllText(Path.Combine(folder,"scene.pkg"),"synthetic asset");
    Invoke(window,"LoadWallpaperOptions");Invoke(window,"ShowWallpaperOptions");Action(window,"Play");picker=Field(window,"colorPicker")!;((TextBox)Field(picker,"hex")!).Text="#0040FF";Action(window,"Play");
    var custom=(Dictionary<string,object>)Invoke(window,"WallpaperPropertyValues")!;
    Require(((System.Text.Json.JsonElement)custom["background"]).GetString()=="0","Applying scheme color selects custom background mode");
    Invoke(window,"SaveWallpaperOptions",Path.Combine(folder,"project.json"));Invoke(window,"LoadWallpaperOptions");
    var restored=(Dictionary<string,object>)Invoke(window,"WallpaperPropertyValues")!;Require((string)restored["schemecolor"]=="0 0.25098 1"&&((System.Text.Json.JsonElement)restored["background"]).GetString()=="0","Wallpaper colors and modes persist on reopen");
-   var prepare=assembly.GetType("FakeSteam.Presentation.WallpaperImport")!.GetMethod("PrepareProject",BindingFlags.Static|BindingFlags.NonPublic)!;
-   var prepared=(string)prepare.Invoke(null,new object[]{Path.Combine(folder,"project.json"),Path.Combine(root,"prepared"),restored,CancellationToken.None})!;
-   var doc=System.Text.Json.JsonDocument.Parse(File.ReadAllText(prepared));Require(doc.RootElement.GetProperty("general").GetProperty("properties").GetProperty("schemecolor").GetProperty("value").GetString()=="0 0.25098 1","Color settings embedded before renderer startup");
-   Require(File.ReadAllText(Path.Combine(Path.GetDirectoryName(prepared)!,"scene.pkg"))=="synthetic asset","Recording project retains scene assets");
    Require(System.Text.Json.JsonDocument.Parse(File.ReadAllText(Path.Combine(folder,"project.json"))).RootElement.GetProperty("general").GetProperty("properties").GetProperty("schemecolor").GetProperty("value").GetString()=="1 0 0","Installed wallpaper remains unchanged");
-   restored["schemecolor"]="0 1 0";var different=(string)prepare.Invoke(null,new object[]{Path.Combine(folder,"project.json"),Path.Combine(root,"prepared"),restored,CancellationToken.None})!;Require(different!=prepared,"Different colors cannot reuse renderer preset cache");
    window.Close();Console.WriteLine("PASS Wallpaper options");
   }catch(Exception e){Console.Error.WriteLine(e);Environment.ExitCode=1;}
+ }
+
+ static void CheckVideoImport(string root, LauncherLog log, Settings settings, Type libraryType, object pad)
+ {
+    var steam = Path.Combine(root, "direct-video-library");
+    var projects = Path.Combine(steam, "steamapps", "workshop", "content", "431960");
+    var video = Path.Combine(projects, "100");
+    var other = Path.Combine(projects, "101");
+    Directory.CreateDirectory(video);
+    Directory.CreateDirectory(other);
+    var mp4 = Path.Combine(video, "wallpaper.MP4");
+    var webm = Path.Combine(other, "wallpaper.webm");
+    File.WriteAllText(Path.Combine(video, "project.json"),
+       """{"title":"Wallpaper video","type":"video","file":"wallpaper.MP4"}""");
+    File.WriteAllText(Path.Combine(other, "project.json"),
+       """{"title":"Other video","type":"video","file":"wallpaper.webm","preview":"preview.mp4"}""");
+    File.WriteAllText(mp4, "MP4 fixture");
+    File.WriteAllText(webm, "WebM fixture");
+    File.WriteAllText(Path.Combine(other, "preview.mp4"), "Preview fixture");
+    var catalog = libraryType.GetMethod("Read")!.Invoke(null, [new[] { steam }, log])!;
+    var item = ((System.Collections.IEnumerable)libraryType.GetProperty("Wallpapers")!.GetValue(catalog)!).Cast<object>().Single();
+    Require(Equals(item.GetType().GetProperty("Video")!.GetValue(item), mp4),
+       "The picker lists an existing MP4 wallpaper and excludes a WebM with an MP4 preview");
+    var window = (WallpaperEnginePicker)Activator.CreateInstance(typeof(WallpaperEnginePicker), Flags, null,
+       [catalog, settings, log, pad], null)!;
+    var button = (Button)Field(window, "ImportButton")!;
+    Require(Equals(button.Content, "Import MP4") && button.IsEnabled, "Existing MP4s can be imported without Wallpaper Engine running");
+    var deadline = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromSeconds(5) };
+    deadline.Tick += (_, _) => window.Close();
+    window.Loaded += (_, _) => window.Dispatcher.BeginInvoke(new System.Action(() =>
+       button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent))));
+    deadline.Start();
+    bool? imported;
+    try { imported = window.ShowDialog(); }
+    finally { deadline.Stop(); }
+    var destination = window.ResultPath;
+    Require(imported == true && destination is not null && Path.GetExtension(destination) == ".mp4" &&
+       File.ReadAllBytes(destination).SequenceEqual(File.ReadAllBytes(mp4)),
+       "Applying in the picker copies the original MP4 bytes into launcher storage");
+
+    var importerType = assembly.GetType("FakeSteam.Presentation.WallpaperImport")!;
+    var importer = Activator.CreateInstance(importerType, settings, log)!;
+    var copy = importerType.GetMethod("ImportVideo", Flags)!;
+    var rejected = (Task<string>)copy.Invoke(importer, [webm, CancellationToken.None])!;
+    try
+    {
+       rejected.GetAwaiter().GetResult();
+       throw new Exception("Wallpaper Engine WebM conversion should be unavailable.");
+    }
+    catch (IOException) { Console.WriteLine("PASS Wallpaper Engine WebM conversion is unavailable"); }
  }
 
  static void CheckDuplicateDiscovery(string root,LauncherLog log,Type libraryType)
@@ -143,9 +200,10 @@ class Check {
     {
        var hwnd=await (Task<IntPtr>)import.GetMethod("FindRendererWindow",BindingFlags.Static|BindingFlags.NonPublic)!
           .Invoke(null,new object[]{name,timeout.Token})!;
-       var bounds=desktop.GetMethod("BackgroundWindowBounds",BindingFlags.Static|BindingFlags.NonPublic)!.Invoke(null,new object[]{launcher})!;
-       await Task.Run(() => desktop.GetMethod("PlaceBackgroundWindow",BindingFlags.Static|BindingFlags.NonPublic)!
-          .Invoke(null,new[]{(object)hwnd,bounds}),timeout.Token);
+       var virtualLeft = (int)SystemParameters.VirtualScreenLeft;
+       var bounds = new System.Drawing.Rectangle(virtualLeft - 4096, 100, 320, 240);
+       var place = desktop.GetMethod("PlaceBackgroundWindow",BindingFlags.Static|BindingFlags.NonPublic)!;
+       await Task.Run(() => (Task)place.Invoke(null, [hwnd, bounds, timeout.Token])!, timeout.Token);
        var captureType=assembly.GetType("FakeSteam.Presentation.WallpaperWindowCapture")!;
        var read=captureType.GetMethod("ReadFrame")!;
        var present=captureType.GetMethod("TryPresent",BindingFlags.Static|BindingFlags.NonPublic)!;
@@ -154,13 +212,8 @@ class Check {
        {
           using var capture=(IDisposable)Activator.CreateInstance(captureType,new object[]{hwnd})!;
           var first=await ChangedFrame();
-          await launcher.Dispatcher.InvokeAsync(() =>
-          {
-             launcher.Width=513;launcher.Height=277;launcher.UpdateLayout();
-             bounds=desktop.GetMethod("BackgroundWindowBounds",BindingFlags.Static|BindingFlags.NonPublic)!.Invoke(null,new object[]{launcher})!;
-             desktop.GetMethod("MoveBackgroundWindow",BindingFlags.Static|BindingFlags.NonPublic)!
-                .Invoke(null,new[]{(object)hwnd,bounds,false});
-          });
+          bounds.Size = new System.Drawing.Size(513, 277);
+          await (Task)place.Invoke(null, [hwnd, bounds, timeout.Token])!;
           await ChangedFrame(first);
           Console.WriteLine("PASS Wallpaper Engine frames advance on a capture worker and recover after resizing");
 

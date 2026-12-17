@@ -98,14 +98,22 @@ public partial class LauncherWindow
         if (!detailsOpen) Render(false);
     }
 
+    private bool recentCoversDirty;
     private void ResetCoverShelves()
     {
         if (coverShelvesNeedRefresh)
             ContinueArtworkWatch("rebuilding the library view after an artwork refresh");
         coverShelvesNeedRefresh = false;
         if (ThemeIndex != 0) return;
-        ResetRecent(recent.ElementAtOrDefault(recentIndex)?.Key);
-        memberRowAssets = null;
-        ResetMembers(false);
+        CancelCollectionPreparation();
+        if (shelf == Shelf.Recent) SetRecentCovers(refresh: true);
+        else recentCoversDirty = true;
+        if (openCollection is not null && ReferenceEquals(memberRowAssets, theme) && !collectionOpening)
+            MembersRow.RefreshCovers();
+        else
+        {
+            memberRowAssets = null;
+            ResetMembers(false);
+        }
     }
 }

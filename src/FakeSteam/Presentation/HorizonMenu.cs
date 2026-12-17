@@ -56,7 +56,7 @@ public sealed class HorizonMenu : Grid
     private readonly TextBlock[] labels;
     private readonly TextBlock rowHeading, emptyMessage, counter;
     private readonly StackPanel footer = new() { Orientation = Orientation.Horizontal };
-    private readonly Button selectPrompt, backPrompt, searchPrompt, optionsPrompt, editAvatarPrompt;
+    private readonly Button selectPrompt, backPrompt, searchPrompt, optionsPrompt, settingsPrompt, editAvatarPrompt;
     private readonly Dictionary<int, TileView> tiles = [];
     private HorizonTile[] entries = [];
     private IReadOnlyList<SteamCollection> collections = [];
@@ -69,7 +69,7 @@ public sealed class HorizonMenu : Grid
 
     internal event Action<int>? SectionChosen;
     internal event Action<int>? TileChosen;
-    internal event Action? SelectRequested, BackRequested, SearchRequested, OptionsRequested, EditAvatarRequested;
+    internal event Action? SelectRequested, BackRequested, SearchRequested, OptionsRequested, SettingsRequested, EditAvatarRequested;
 
     public HorizonMenu()
     {
@@ -135,6 +135,7 @@ public sealed class HorizonMenu : Grid
         selectPrompt = Prompt("A", "Enter", "Select", () => SelectRequested?.Invoke());
         searchPrompt = Prompt("Y", "F3", "Search", () => SearchRequested?.Invoke());
         optionsPrompt = Prompt("Menu", "F9", "Options", () => OptionsRequested?.Invoke());
+        settingsPrompt = Prompt("View", "F2", "Settings", () => SettingsRequested?.Invoke());
         editAvatarPrompt = Prompt("X", "X", "Edit avatar", () => EditAvatarRequested?.Invoke());
         editAvatarPrompt.Visibility = Visibility.Collapsed;
         backPrompt = Prompt("B", "Esc", "Back", () => BackRequested?.Invoke());
@@ -196,6 +197,14 @@ public sealed class HorizonMenu : Grid
         UpdateAvatarPlayback();
     }
 
+    internal void WarmAvatar()
+    {
+        if (!avatarOnscreen || !IsVisible || !CarouselMotion.Enabled ||
+            avatarCaptureAttempted || avatarManifest is not { } manifest) return;
+        avatarCaptureAttempted = true;
+        _ = StartLiveAvatar(manifest, avatarDataPath!, avatarLog!);
+    }
+
     private void PositionAvatar()
     {
         avatarOnscreen = false;
@@ -240,13 +249,9 @@ public sealed class HorizonMenu : Grid
     private void UpdateAvatarPlayback()
     {
         var canAnimate = avatarOnscreen && avatarActive && IsVisible && CarouselMotion.Enabled;
-        if (canAnimate && !avatarCaptureAttempted && avatarManifest is { } manifest)
-        {
-            avatarCaptureAttempted = true;
-            _ = StartLiveAvatar(manifest, avatarDataPath!, avatarLog!);
-        }
-        liveAvatar?.SetPlaying(canAnimate);
+        if (canAnimate) WarmAvatar();
         var showLive = canAnimate && liveReady;
+        liveAvatar?.SetRevealed(showLive);
         var playing = canAnimate && !showLive && avatarFrames is not null;
         var shouldMove = canAnimate && !playing && !showLive;
         if (avatarMoving != shouldMove)
@@ -255,7 +260,8 @@ public sealed class HorizonMenu : Grid
             avatarIdle.BeginAnimation(ScaleTransform.ScaleXProperty, shouldMove ? IdleScale(.991, 1.01) : null);
             avatarIdle.BeginAnimation(ScaleTransform.ScaleYProperty, shouldMove ? IdleScale(.988, 1.008) : null);
         }
-        avatar.Visibility = avatarOnscreen && !showLive ? Visibility.Visible : Visibility.Collapsed;
+        avatar.Visibility = avatarOnscreen ? Visibility.Visible : Visibility.Collapsed;
+        CarouselMotion.Fade(avatar, showLive ? 0 : 1, animate: showLive);
         avatarReflection.Visibility = avatarOnscreen ? Visibility.Visible : Visibility.Collapsed;
         avatarShadow.Visibility = avatarOnscreen ? Visibility.Visible : Visibility.Collapsed;
         if (playing && !avatarLoop.IsEnabled)
@@ -295,9 +301,10 @@ public sealed class HorizonMenu : Grid
         liveAvatar = surface;
         PositionLiveAvatar();
         liveAvatarLayer.Children.Add(surface);
-        surface.SetPlaying(true);
         try
         {
+            await Dispatcher.Yield(DispatcherPriority.Background);
+            token.ThrowIfCancellationRequested();
             await surface.Start(manifest, avatar.Height, path, token, Fallback);
             if (token.IsCancellationRequested) return;
             liveReady = true;
@@ -379,10 +386,11 @@ public sealed class HorizonMenu : Grid
     {
         PromptInput.SetKeyLabel(searchPrompt, "F3");
         PromptInput.SetKeyLabel(optionsPrompt, "F9");
-        optionsPrompt.Content = canEditAvatar ? "Settings" : "Options";
+        selectPrompt.Content = canEditAvatar ? "Choose avatar" : "Select";
+        optionsPrompt.Visibility = canEditAvatar ? Visibility.Collapsed : Visibility.Visible;
         footer.Visibility = visible ? Visibility.Visible : Visibility.Collapsed;
         selectPrompt.IsEnabled = enabled && canSelect;
-        searchPrompt.IsEnabled = optionsPrompt.IsEnabled = backPrompt.IsEnabled = editAvatarPrompt.IsEnabled = enabled;
+        searchPrompt.IsEnabled = optionsPrompt.IsEnabled = settingsPrompt.IsEnabled = backPrompt.IsEnabled = editAvatarPrompt.IsEnabled = enabled;
         editAvatarPrompt.Visibility = canEditAvatar ? Visibility.Visible : Visibility.Collapsed;
         backPrompt.Visibility = canGoBack ? Visibility.Visible : Visibility.Collapsed;
     }
@@ -539,7 +547,7 @@ public sealed class HorizonMenu : Grid
         {
             Width = entry.Game is null ? 320 : 228, Height = 342, ClipToBounds = true,
             BorderThickness = new Thickness(2), Child = grid,
-            Background = PanelFill
+            Background = entry.Game is null ? PanelFill : Brushes.Transparent
         };
         if (entry.Game is { } game)
         {
@@ -736,7 +744,7 @@ public sealed class HorizonMenu : Grid
             if (outlined == focused) return;
             outlined = focused;
             if (media is not null) media.SetOutline?.Invoke(focused);
-            else Face.BorderBrush = focused ? SelectedEdge : Edge;
+            else Face.BorderBrush = focused ? SelectedEdge : Entry.Game is null ? Edge : Brushes.Transparent;
         }
     }
 }

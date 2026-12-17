@@ -153,6 +153,17 @@ public partial class LauncherWindow
         var sequence=++launchVisualSequence;launchVisualPhase="Poster";
         try
         {
+            // A quick launch can beat the first visible row. Reuse its pending
+            // decode and let the selected case bypass the remaining tile queue.
+            if (!detailsOpen && ThemeIndex == 0)
+            {
+                var members = shelf == Shelf.Members;
+                var row = members ? MembersRow : Cases;
+                var index = members ? memberIndex : recentIndex;
+                await row.PrepareLaunchTile(index, members ? preparedMembers.GetValueOrDefault(index) : null, token);
+                token.ThrowIfCancellationRequested();
+                if (sequence != launchVisualSequence) return;
+            }
             ShowLaunchPoster(game);await Dispatcher.Yield(DispatcherPriority.Normal);token.ThrowIfCancellationRequested();
             if(sequence!=launchVisualSequence||theme is not { CartridgeMediaEnabled: true }||launchArtwork is null)return;
             if (!detailsOpen && ThemeIndex == 0 && shelf == Shelf.Recent && recentIndex == 0 &&

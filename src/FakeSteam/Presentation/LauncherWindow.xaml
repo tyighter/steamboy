@@ -98,7 +98,7 @@
         <Canvas x:Name="WallpaperLayer" ClipToBounds="True" IsHitTestVisible="False">
 
             <Image x:Name="WallpaperPoster" Stretch="Fill" UseLayoutRounding="False"/>
-            <Image x:Name="WallpaperScene" Stretch="Fill" UseLayoutRounding="False"/>
+            <Image x:Name="WallpaperScene" Stretch="Fill" UseLayoutRounding="False" Opacity="0"/>
 
             <MediaElement x:Name="WallpaperMovie" Stretch="Fill" UseLayoutRounding="False" IsMuted="True" Volume="0" Visibility="Hidden"
 
@@ -129,6 +129,8 @@
         </Border>
 
         <local:XmbMenu x:Name="XmbView" Visibility="Collapsed"/>
+        <Grid x:Name="XmbAvatarHost" Width="220" Height="300" HorizontalAlignment="Left"
+              VerticalAlignment="Bottom" Margin="38,0,0,84" IsHitTestVisible="False" Visibility="Collapsed"/>
 
         <local:BladesMenu x:Name="BladesView" Visibility="Collapsed"/>
 
@@ -606,6 +608,11 @@
                         <TextBlock x:Name="DetailStatus" Foreground="#D4CDD4" TextTrimming="CharacterEllipsis"/>
 
                         <ProgressBar x:Name="InstallProgress" Minimum="0" Maximum="1" Height="5" Margin="0,5,0,0" Visibility="Collapsed"/>
+                        <StackPanel x:Name="AvatarModStatusPanel" Margin="0,8,0,0" Visibility="Collapsed">
+                            <TextBlock x:Name="AvatarModStatusText" Foreground="#FFD884" FontWeight="SemiBold" TextWrapping="Wrap"
+                                       AutomationProperties.LiveSetting="Polite"/>
+                            <ProgressBar x:Name="AvatarModProgress" Height="5" Margin="0,5,0,0" IsIndeterminate="True"/>
+                        </StackPanel>
 
                     </StackPanel>
 
@@ -888,8 +895,11 @@
                     <Border x:Name="HorizonAvatarRow" BorderThickness="1" Padding="12,8" Visibility="Collapsed">
                         <DockPanel>
                             <Button DockPanel.Dock="Right" Content="Manage" Click="HorizonAvatarClicked"/>
-                            <TextBlock Text="Horizon avatar" FontSize="18" VerticalAlignment="Center"/>
+                            <TextBlock Text="Avatar" FontSize="18" VerticalAlignment="Center"/>
                         </DockPanel>
+                    </Border>
+                    <Border x:Name="HomeScreenAvatarRow" BorderThickness="1" Padding="12,8" Visibility="Collapsed">
+                        <CheckBox x:Name="HomeScreenAvatarCheck" Content="Home screen avatar" FontSize="18" Click="HomeScreenAvatarClicked"/>
                     </Border>
                     <Border x:Name="HorizonAvatarExportRow" BorderThickness="1" Padding="12,8" Visibility="Collapsed">
                         <CheckBox x:Name="HorizonAvatarExportCheck" Content="Export avatar GLB on save" FontSize="18" Click="HorizonAvatarExportClicked"/>
@@ -1317,6 +1327,10 @@
 
             <Border x:Name="HomeFooterSurface" VerticalAlignment="Bottom" Margin="38,0,38,28" Background="Transparent">
             <DockPanel x:Name="HomeFooter" LastChildFill="True" VerticalAlignment="Bottom">
+                <Button x:Name="XmbAvatarButton" DockPanel.Dock="Left" Tag="X" Click="XmbAvatarClicked"
+                        Style="{StaticResource XboxPrompt}" Visibility="Collapsed" AutomationProperties.Name="Edit avatar">
+                    Edit avatar
+                </Button>
 
                 <WrapPanel x:Name="HomePrompts" DockPanel.Dock="Right" HorizontalAlignment="Right">
 
@@ -1527,6 +1541,7 @@
                             <ItemsPanelTemplate x:Key="ArtworkSourceGrid"><UniformGrid Columns="3" Rows="2"/></ItemsPanelTemplate>
                             <ItemsPanelTemplate x:Key="ManagementGrid"><UniformGrid Columns="3"/></ItemsPanelTemplate>
                             <ItemsPanelTemplate x:Key="TwoColumnTiles"><UniformGrid Columns="2"/></ItemsPanelTemplate>
+                            <ItemsPanelTemplate x:Key="AvatarProfileGrid"><UniformGrid Columns="4" Rows="2"/></ItemsPanelTemplate>
                             <DataTemplate x:Key="ManagementTile">
                                 <StackPanel MinHeight="89" VerticalAlignment="Center">
                                     <Viewbox Width="34" Height="34" Margin="0,3,0,7">

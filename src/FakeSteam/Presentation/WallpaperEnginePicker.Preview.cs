@@ -12,10 +12,81 @@ namespace FakeSteam.Presentation;
 public partial class WallpaperEnginePicker
 {
     private readonly DispatcherTimer wallpaperPreviewTimer = new() { Interval = TimeSpan.FromMilliseconds(180) };
-    private readonly DispatcherTimer wallpaperGifTimer = new();
     private InstalledWallpaper? pendingWallpaperPreview;
     private MediaElement? wallpaperPreviewMovie;
-    private System.Drawing.Image? wallpaperPreviewGif;
+    private CancellationTokenSource? wallpaperGifRequest;
+    private bool wallpaperGifShowing;
+    private static readonly SemaphoreSlim wallpaperImageDecoder = new(1);
+    private static readonly BoundedCache<(string Path, int Width, long Stamp), BitmapSource?> wallpaperImages =
+        new(96, 32 * 1024 * 1024);
+    private CancellationTokenSource? wallpaperTiles;
+    private CancellationTokenSource? wallpaperPoster;
+
+    private void LoadWallpaperTiles(Tile[] tiles)
+    {
+        wallpaperTiles?.Cancel();
+        if (tiles.Length == 0) return;
+        var request = wallpaperTiles = new CancellationTokenSource();
+        _ = LoadWallpaperImages(tiles, request, poster: false);
+    }
+
+    private void LoadWallpaperPoster(Tile? tile)
+    {
+        wallpaperPoster?.Cancel();
+        Preview.Source = tile?.Image;
+        if (tile?.Wallpaper.Thumbnail is null) return;
+        var request = wallpaperPoster = new CancellationTokenSource();
+        _ = LoadWallpaperImages([tile], request, poster: true);
+    }
+
+    private void CancelWallpaperImages()
+    {
+        wallpaperTiles?.Cancel();
+        wallpaperPoster?.Cancel();
+    }
+
+    private async Task LoadWallpaperImages(Tile[] tiles, CancellationTokenSource request, bool poster)
+    {
+        var token = request.Token;
+        try
+        {
+            foreach (var tile in tiles)
+            {
+                if (tile.Wallpaper.Thumbnail is not { } path) continue;
+                await wallpaperImageDecoder.WaitAsync(token).ConfigureAwait(false);
+                BitmapSource? image;
+                try { image = await Task.Run(() => CachedWallpaperThumbnail(path, poster ? 900 : 400), token).ConfigureAwait(false); }
+                finally { wallpaperImageDecoder.Release(); }
+                await Dispatcher.InvokeAsync(() =>
+                {
+                    if (poster)
+                    {
+                        if (!wallpaperGifShowing) Preview.Source = image ?? tile.Image;
+                    }
+                    else
+                    {
+                        tile.SetImage(image);
+                        if (ReferenceEquals(Wallpapers.SelectedItem, tile) && Preview.Source is null)
+                            Preview.Source = image;
+                    }
+                }, DispatcherPriority.Background, token).Task.ConfigureAwait(false);
+            }
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested) { }
+        finally
+        {
+            try
+            {
+                await Dispatcher.InvokeAsync(() =>
+                {
+                    if (ReferenceEquals(wallpaperPoster, request)) wallpaperPoster = null;
+                    if (ReferenceEquals(wallpaperTiles, request)) wallpaperTiles = null;
+                }, DispatcherPriority.Background).Task.ConfigureAwait(false);
+            }
+            catch (OperationCanceledException) when (Dispatcher.HasShutdownStarted) { }
+            finally { request.Dispose(); }
+        }
+    }
 
     private void QueueWallpaperPreview(InstalledWallpaper? item)
     {
@@ -31,15 +102,18 @@ public partial class WallpaperEnginePicker
         var item = pendingWallpaperPreview;
         pendingWallpaperPreview = null;
         if (item is null) return;
-        if (item.AnimatedPreview is { } animation && TryWallpaperPreview(animation, item.Video)) return;
-        if (item.Video is { } video && video != item.AnimatedPreview) TryWallpaperPreview(video, fallback: null);
+        if ((item.AnimatedPreview ?? item.Video) is { } path)
+            StartPreview(path, item.Video == path ? null : item.Video);
     }
 
-    private bool TryWallpaperPreview(string path, string? fallback)
+    private void StartPreview(string path, string? fallback)
     {
-        if (!File.Exists(path)) return false;
         if (Path.GetExtension(path).Equals(".gif", StringComparison.OrdinalIgnoreCase))
-            return StartWallpaperGif(path);
+        {
+            var request = wallpaperGifRequest = new CancellationTokenSource();
+            _ = PlayWallpaperGif(path, fallback, request);
+            return;
+        }
 
         var movie = new MediaElement
         {
@@ -58,47 +132,52 @@ public partial class WallpaperEnginePicker
         {
             if (wallpaperPreviewMovie != movie) return;
             StopWallpaperPreview();
-            if (fallback is not null && fallback != path) TryWallpaperPreview(fallback, fallback: null);
+            if (fallback is not null) StartPreview(fallback, fallback: null);
         };
         PreviewStage.Children.Add(movie);
         movie.Play();
-        return true;
     }
 
-    private bool StartWallpaperGif(string path)
+    private async Task PlayWallpaperGif(string path, string? fallback, CancellationTokenSource request)
     {
+        var token = request.Token;
         try
         {
-            var gif = wallpaperPreviewGif = System.Drawing.Image.FromFile(path);
-            var frameCount = gif.GetFrameCount(FrameDimension.Time);
-            if (frameCount <= 1) { StopWallpaperPreview(); return false; }
-            var delays = gif.PropertyIdList.Contains(0x5100) ? gif.GetPropertyItem(0x5100)?.Value : null;
-            var frame = 0;
-            void DrawFrame()
+            await Task.Run(async () =>
             {
-                gif.SelectActiveFrame(FrameDimension.Time, frame);
-                Preview.Source = WallpaperGifFrame(gif, 640);
-
-                var delay = delays is not null && delays.Length >= (frame + 1) * 4 ? BitConverter.ToInt32(delays, frame * 4) : 10;
-                wallpaperGifTimer.Interval = TimeSpan.FromMilliseconds(delay <= 1 ? 100 : delay * 10d);
-                frame = (frame + 1) % frameCount;
-            }
-
-            DrawFrame();
-            wallpaperGifTick = (_, _) =>
-            {
-                try { DrawFrame(); }
-                catch (ExternalException) { StopWallpaperPreview(); }
-            };
-            wallpaperGifTimer.Tick += wallpaperGifTick;
-            wallpaperGifTimer.Start();
-            return true;
+                using var gif = System.Drawing.Image.FromFile(path);
+                var frameCount = gif.GetFrameCount(FrameDimension.Time);
+                if (frameCount <= 1) return;
+                var delays = gif.PropertyIdList.Contains(0x5100) ? gif.GetPropertyItem(0x5100)?.Value : null;
+                for (var frame = 0; ; frame = (frame + 1) % frameCount)
+                {
+                    token.ThrowIfCancellationRequested();
+                    gif.SelectActiveFrame(FrameDimension.Time, frame);
+                    var image = WallpaperGifFrame(gif, 640);
+                    await Dispatcher.InvokeAsync(() =>
+                    {
+                        wallpaperGifShowing = true;
+                        Preview.Source = image;
+                    }, DispatcherPriority.Background, token).Task.ConfigureAwait(false);
+                    var delay = delays is not null && delays.Length >= (frame + 1) * 4 ? BitConverter.ToInt32(delays, frame * 4) : 10;
+                    await Task.Delay(TimeSpan.FromMilliseconds(delay <= 1 ? 100 : delay * 10d), token).ConfigureAwait(false);
+                }
+            }, token);
         }
+        catch (OperationCanceledException) when (token.IsCancellationRequested) { }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or ExternalException)
         {
-            StopWallpaperPreview();
             log.Write($"Could not animate wallpaper preview: {ex.Message}");
-            return false;
+        }
+        finally
+        {
+            if (ReferenceEquals(wallpaperGifRequest, request))
+            {
+                wallpaperGifRequest = null;
+                wallpaperGifShowing = false;
+                if (fallback is not null && !token.IsCancellationRequested) StartPreview(fallback, fallback: null);
+            }
+            request.Dispose();
         }
     }
 
@@ -119,6 +198,18 @@ public partial class WallpaperEnginePicker
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or ExternalException) { }
         return ThemeAssets.Image(path, size);
+    }
+
+    private static BitmapSource? CachedWallpaperThumbnail(string path, int width)
+    {
+        long stamp;
+        try { stamp = File.GetLastWriteTimeUtc(path).Ticks; }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return null; }
+        var key = (path, width, stamp);
+        var image = wallpaperImages.GetOrAdd(key, key => WallpaperThumbnail(key.Path, key.Width));
+        if (image is not null) wallpaperImages.SetCost(key, image, (long)image.PixelWidth * image.PixelHeight * 4);
+        else wallpaperImages.Remove(key, null);
+        return image;
     }
 
     private static bool HasVisibleGifContent(System.Drawing.Image gif)
@@ -151,17 +242,14 @@ public partial class WallpaperEnginePicker
         finally { DeleteObject(handle); }
     }
 
-    private EventHandler? wallpaperGifTick;
-
     private void StopWallpaperPreview()
     {
         wallpaperPreviewTimer.Stop();
         pendingWallpaperPreview = null;
-        wallpaperGifTimer.Stop();
-        if (wallpaperGifTick is { } tick) wallpaperGifTimer.Tick -= tick;
-        wallpaperGifTick = null;
-        wallpaperPreviewGif?.Dispose();
-        wallpaperPreviewGif = null;
+        var gif = wallpaperGifRequest;
+        wallpaperGifRequest = null;
+        wallpaperGifShowing = false;
+        gif?.Cancel();
         if (wallpaperPreviewMovie is not { } movie) return;
         wallpaperPreviewMovie = null;
         movie.Close();

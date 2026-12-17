@@ -11,7 +11,18 @@ namespace FakeSteam.Presentation;
 public partial class WallpaperEnginePicker : Window
 {
     private enum WallpaperFilter { All, Video, Live }
-    private sealed record Tile(InstalledWallpaper Wallpaper, ImageSource? Image);
+    private sealed class Tile(InstalledWallpaper wallpaper) : INotifyPropertyChanged
+    {
+        public InstalledWallpaper Wallpaper { get; } = wallpaper;
+        public ImageSource? Image { get; private set; }
+        public event PropertyChangedEventHandler? PropertyChanged;
+
+        public void SetImage(ImageSource? image)
+        {
+            Image = image;
+            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(Image)));
+        }
+    }
     private const int Columns = 3, PageSize = 3 * Columns;
     private readonly WallpaperEngineLibrary library;
     private readonly WallpaperImport importer;
@@ -24,7 +35,6 @@ public partial class WallpaperEnginePicker : Window
     private WallpaperFilter filter;
     private int page = -1;
     private bool importing;
-    private bool recordInstead;
     public string? ResultPath { get; private set; }
     internal LiveWallpaperSelection? ResultScene { get; private set; }
 
@@ -62,6 +72,7 @@ public partial class WallpaperEnginePicker : Window
         Closed += (_, _) =>
         {
             input.Stop();
+            CancelWallpaperImages();
             StopWallpaperPreview();
             cancellation.Cancel();
             cancellation.Dispose();
@@ -85,7 +96,8 @@ public partial class WallpaperEnginePicker : Window
     {
         var query = SearchBox.Text.Trim();
         matches = library.Wallpapers.Where(item => item.Title.Contains(query, StringComparison.CurrentCultureIgnoreCase)
-            && (filter == WallpaperFilter.All || (filter == WallpaperFilter.Video) == (item.Video is not null))).ToArray();
+            && (filter == WallpaperFilter.All || filter == WallpaperFilter.Video && item.Video is not null ||
+                filter == WallpaperFilter.Live && item.IsLive)).ToArray();
         page = -1;
         Select(0);
     }
@@ -99,6 +111,7 @@ public partial class WallpaperEnginePicker : Window
     {
         if (matches.Length == 0)
         {
+            LoadWallpaperTiles([]);
             Wallpapers.ItemsSource = null;
             UpdateSelection();
             return;
@@ -108,8 +121,9 @@ public partial class WallpaperEnginePicker : Window
         if (page != nextPage)
         {
             page = nextPage;
-            Wallpapers.ItemsSource = matches.Skip(page * PageSize).Take(PageSize)
-                .Select(item => new Tile(item, WallpaperThumbnail(item.Thumbnail, 400))).ToArray();
+            var tiles = matches.Skip(page * PageSize).Take(PageSize).Select(item => new Tile(item)).ToArray();
+            Wallpapers.ItemsSource = tiles;
+            LoadWallpaperTiles(tiles);
         }
         Wallpapers.SelectedIndex = index % PageSize;
     }
@@ -120,7 +134,6 @@ public partial class WallpaperEnginePicker : Window
         if(colorPicker?.HexFocused==true && e.Key is not (Key.Escape or Key.Enter or Key.Up or Key.Down or Key.F1))return;
         if (optionsFocused && propertyEditors[optionIndex].Control is TextBox field &&
             field.IsKeyboardFocusWithin && e.Key is not (Key.Escape or Key.Up or Key.Down or Key.F1)) return;
-        if (Duration.IsDropDownOpen) return;
         if (SearchBox.IsKeyboardFocusWithin && e.Key is not (Key.Escape or Key.Down or Key.Enter)) return;
         if (SearchBox.IsKeyboardFocusWithin && e.Key is (Key.Down or Key.Enter))
         {
@@ -136,7 +149,6 @@ public partial class WallpaperEnginePicker : Window
             Key.Down => PadAction.Down,
             Key.Enter => PadAction.Play,
             Key.Escape => PadAction.Exit,
-            Key.X when !e.IsRepeat => PadAction.X,
             Key.Y when !e.IsRepeat => PadAction.Steam,
             Key.F1 when !e.IsRepeat => PadAction.Details,
             _ => null
@@ -158,16 +170,9 @@ public partial class WallpaperEnginePicker : Window
             case PadAction.Up: MoveSelection(-Columns); break;
             case PadAction.Down: MoveSelection(Columns); break;
             case PadAction.Play: _ = Import(); break;
-            case PadAction.X: ChangeDuration(); break;
             case PadAction.Steam: ChangeFilter(); break;
             case PadAction.Details: ShowWallpaperOptions(); break;
         }
-    }
-
-    private void ChangeDuration()
-    {
-        if (!importing && DurationRow.IsVisible)
-            Duration.SelectedIndex = (Duration.SelectedIndex + 1) % Duration.Items.Count;
     }
 
     private void ChangeFilter()
@@ -181,7 +186,7 @@ public partial class WallpaperEnginePicker : Window
         };
         FilterButton.Content = filter switch
         {
-            WallpaperFilter.Video => "Videos",
+            WallpaperFilter.Video => "MP4 videos",
             WallpaperFilter.Live => "Live wallpapers",
             _ => "All wallpapers"
         };
@@ -190,8 +195,7 @@ public partial class WallpaperEnginePicker : Window
 
     private void SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
-        recordInstead = false;
-        LoadWallpaperOptions();
+        optionsTile = null;
         UpdateSelection();
     }
 
@@ -199,28 +203,28 @@ public partial class WallpaperEnginePicker : Window
     {
         var tile = Wallpapers.SelectedItem as Tile;
         var item = tile?.Wallpaper;
-        DurationButton.Visibility = DurationRow.Visibility = Visibility.Collapsed;
-        Preview.Source = WallpaperThumbnail(item?.Thumbnail, 900) ?? tile?.Image;
+        LoadWallpaperPoster(tile);
         QueueWallpaperPreview(item);
         SelectionTitle.Text = item?.Title ?? "";
         SelectionFormat.Text = item?.Format ?? "";
         Counter.Text = item is null ? "" : $"{page * PageSize + Wallpapers.SelectedIndex + 1} of {matches.Length}";
-        ImportButton.IsEnabled = item is not null && (item.Video is not null || library.Executable is not null);
+        WallpaperOptionsPrompt.Visibility = item?.IsLive == true ? Visibility.Visible : Visibility.Collapsed;
+        ImportButton.IsEnabled = item is not null && (item.IsLive ? library.Executable is not null : item.Video is not null);
         ImportButton.Content = item switch
         {
             { Kind: WallpaperKind.Scene } => "Use live scene",
             { Kind: WallpaperKind.Web } => "Use live wallpaper",
-            { Video: { } path } when !Path.GetExtension(path).Equals(".mp4", StringComparison.OrdinalIgnoreCase) => "Convert to MP4",
-            _ => "Import MP4"
+            { Video: not null } => "Import MP4",
+            _ => "Apply wallpaper"
         };
         Message.Text = item switch
         {
-            null when library.Wallpapers.Count == 0 => "No installed Wallpaper Engine wallpapers found in Steam.",
+            null when library.Wallpapers.Count == 0 => "No installed MP4 or live wallpapers found in Steam.",
             null => "No wallpapers match the current filter.",
             { Kind: WallpaperKind.Scene } when library.Executable is null => "Install Wallpaper Engine to play this scene.",
             { Kind: WallpaperKind.Scene } => "Wallpaper Engine runs this scene live in SteamBoy.",
-            { Video: null } when library.Executable is null => "Install Wallpaper Engine to play this wallpaper.",
-            { Video: null } => "Wallpaper Engine runs this wallpaper live in SteamBoy.",
+            { IsLive: true } when library.Executable is null => "Install Wallpaper Engine to play this wallpaper.",
+            { IsLive: true } => "Wallpaper Engine runs this wallpaper live in SteamBoy.",
             _ => ""
         };
     }
@@ -230,7 +234,6 @@ public partial class WallpaperEnginePicker : Window
         if (optionsFocused) NavigateWallpaperOptions(PadAction.Play);
         else await Import();
     }
-    private void DurationClicked(object sender, RoutedEventArgs e) => ChangeDuration();
     private void FilterClicked(object sender, RoutedEventArgs e) => ChangeFilter();
     private void BackClicked(object sender, RoutedEventArgs e)
     {
@@ -241,44 +244,30 @@ public partial class WallpaperEnginePicker : Window
     private async Task Import()
     {
         if (importing || !ImportButton.IsEnabled || Wallpapers.SelectedItem is not Tile { Wallpaper: var item }) return;
-        if (item.Kind is WallpaperKind.Scene or WallpaperKind.Web)
+        if (item.IsLive)
         {
+            EnsureWallpaperOptions();
             ResultScene = new(item.Project, item.Title, item.Thumbnail, WallpaperPropertyValues());
             SaveWallpaperOptions(item.Project);
             DialogResult = true;
             return;
         }
+        if (item.Video is not { } source) return;
         importing = true;
         StopWallpaperPreview();
-        Wallpapers.IsEnabled = SearchBox.IsEnabled = Duration.IsEnabled = ImportButton.IsEnabled =
-            DurationButton.IsEnabled = FilterButton.IsEnabled = false;
+        Wallpapers.IsEnabled = SearchBox.IsEnabled = ImportButton.IsEnabled = FilterButton.IsEnabled = false;
+        Message.Text = "Importing MP4…";
         var token = cancellation.Token;
-        var progress = new Progress<string>(value => { if (!token.IsCancellationRequested) Message.Text = value; });
         try
         {
-            ResultPath = await importer.Run(recordInstead ? item with { Video = null } : item,
-                library.Executable, 10 * (Duration.SelectedIndex + 1), progress, token, WallpaperPropertyValues());
-            SaveWallpaperOptions(item.Project);
+            ResultPath = await Task.Run(() => importer.ImportVideo(source, token), token);
             if (!token.IsCancellationRequested) DialogResult = true;
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested) { }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or Win32Exception or TimeoutException or
-            InvalidOperationException or System.Runtime.InteropServices.COMException or BadImageFormatException)
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
             log.Write($"Wallpaper Engine import of {item.Title} failed: {ex}");
-            if (!token.IsCancellationRequested)
-            {
-                if (!recordInstead && item.Video is { } file && library.Executable is not null &&
-                    !Path.GetExtension(file).Equals(".mp4", StringComparison.OrdinalIgnoreCase) &&
-                    ex is IOException or System.Runtime.InteropServices.COMException)
-                {
-                    recordInstead = true;
-                    DurationButton.Visibility = DurationRow.Visibility = Visibility.Visible;
-                    ImportButton.Content = "Record MP4";
-                    Message.Text = "Direct conversion failed. You can record the video as it plays in Wallpaper Engine.";
-                }
-                else Message.Text = ex.Message;
-            }
+            if (!token.IsCancellationRequested) Message.Text = ex.Message;
         }
         finally
         {
@@ -286,8 +275,7 @@ public partial class WallpaperEnginePicker : Window
             {
                 importing = false;
                 QueueWallpaperPreview(item);
-                Wallpapers.IsEnabled = SearchBox.IsEnabled = Duration.IsEnabled = ImportButton.IsEnabled =
-                    DurationButton.IsEnabled = FilterButton.IsEnabled = true;
+                Wallpapers.IsEnabled = SearchBox.IsEnabled = ImportButton.IsEnabled = FilterButton.IsEnabled = true;
             }
         }
     }

@@ -31,6 +31,7 @@ public sealed class OnScreenKeyboard : Border
     private double preferredX = .5;
 
     internal event Action? Accepted;
+    internal event Action? Dismissed;
 
     public OnScreenKeyboard()
     {
@@ -52,6 +53,12 @@ public sealed class OnScreenKeyboard : Border
 
     internal void Navigate(PadAction action)
     {
+        switch (action)
+        {
+            case PadAction.X: Erase(); return;
+            case PadAction.Search: Accepted?.Invoke(); return;
+            case PadAction.Exit: Dismissed?.Invoke(); return;
+        }
         if (action == PadAction.Play) { Press(); return; }
         if (action is PadAction.Previous or PadAction.Next)
         {
@@ -154,6 +161,18 @@ public sealed class OnScreenKeyboard : Border
                 bar.Children.Add(button);
             }
         }
+        var shortcuts = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Center };
+        foreach (var (label, action) in new[] { ("X Backspace", PadAction.X), ("Menu Done", PadAction.Search), ("B Close", PadAction.Exit) })
+        {
+            var prompt = new Button
+            {
+                Content = label, Focusable = false, Foreground = Ink, Background = ActionFill, Template = KeyTemplate,
+                Width = 126, Height = 28, FontSize = 14, Margin = new Thickness(5, 4, 5, 0)
+            };
+            prompt.Click += (_, _) => Navigate(action);
+            shortcuts.Children.Add(prompt);
+        }
+        board.Children.Add(shortcuts);
         columnIndex = Math.Min(columnIndex, rows[rowIndex].Count - 1);
         Paint();
     }

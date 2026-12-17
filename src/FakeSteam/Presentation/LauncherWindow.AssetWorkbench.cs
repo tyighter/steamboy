@@ -69,8 +69,14 @@ public partial class LauncherWindow
         var savedMediaCrop = assets.MediaCropFor(game);
         var mediaCrop = savedMediaCrop;
         string? mediaImageDraft = null;
-        var hasDefaultMediaArtwork = new Lazy<bool>(() => assets.MediaImageFor(game) is not null || assets.SteamArt(game, SteamArtworkSlot.Wide) is not null);
-        bool HasMediaArtwork() => mediaImageDraft is not null || hasDefaultMediaArtwork.Value;
+        var savedSquare = assets.UsesSquareMedia(game);
+        var useSquare = savedSquare;
+        string? alternateDraft = null;
+        var alternateCrop = MediaCrop.Centered;
+        var wideArt = new Lazy<string?>(() => assets.MediaArtworkFor(game, false));
+        var squareArt = new Lazy<string?>(() => assets.MediaArtworkFor(game, true));
+        string? MediaPath() => mediaImageDraft ?? (useSquare ? squareArt : wideArt).Value;
+        bool HasMediaArtwork() => MediaPath() is not null;
         var cropTimer = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromMilliseconds(60) };
         var cropButtonTemplate = SettingsButtonTemplate(ThemeIndex, sheet.Palette.Selection, sheet.Palette.Ink);
         var iconButtonTemplate = new ControlTemplate(typeof(Button)) { VisualTree = new FrameworkElementFactory(typeof(ContentPresenter)) };
@@ -142,7 +148,7 @@ public partial class LauncherWindow
             sheet.PromptButtons["LB"].Content = "Previous tab";
             sheet.PromptButtons["RB"].Content = "Next tab";
             sheet.Status.Text = mediaMode
-                ? mediaImageDraft is not null ? "Saving this image also updates the horizontal cover in Steam."
+                ? mediaImageDraft is not null ? useSquare ? "Saving also updates the square cover in SteamBoy." : "Saving this image also updates the horizontal cover in Steam."
                     : HasMediaArtwork() ? "Use the D-pad to move and A to select. Drag or scroll the preview with a mouse."
                     : "Choose an image to start cropping."
                 : "Use the D-pad to move and A to select. Use Left and Right to adjust View angle.";
@@ -150,7 +156,8 @@ public partial class LauncherWindow
         List<ListBoxItem> CropRows()
         {
             var choose = CropAction("Choose image", mediaMode ? "art-image" : "face-image");
-            if (mediaMode && !HasMediaArtwork()) return [choose];
+            ListBoxItem SquareToggle() => CropAction($"Use square art: {(useSquare ? "On" : "Off")}", "square-art");
+            if (mediaMode && !HasMediaArtwork()) return [choose, SquareToggle(), CropAction("Save settings", "save")];
             List<ListBoxItem> rows =
             [
                 choose,
@@ -162,8 +169,9 @@ public partial class LauncherWindow
             ];
             if (!mediaMode)
                 rows.Add(CropGroup("rotate", "Rotate", 2, [("rotate", 0, "Rotate clockwise", 0, 1, 0, 0, 0)]));
+            else rows.Add(SquareToggle());
             rows.Add(CropAction("Reset crop", "art-reset"));
-            rows.Add(CropAction(mediaMode ? mediaImageDraft is null ? "Save crop" : "Save image to Steam" : "Save", "save"));
+            rows.Add(CropAction(mediaMode ? mediaImageDraft is null ? "Save crop and settings" : useSquare ? "Save square image" : "Save image to Steam" : "Save", "save"));
             return rows;
         }
         ListBoxItem AngleRow()
@@ -404,7 +412,7 @@ public partial class LauncherWindow
                 if (media)
                 {
                     updated = CartridgeVisual.CreateWithSurface(game, assets, groups, null,
-                        new CartridgeVisual.MediaPreview(mediaCrop, mediaImageDraft));
+                        new CartridgeVisual.MediaPreview(mediaCrop, MediaPath()));
                 }
                 else
                 {
@@ -598,6 +606,14 @@ public partial class LauncherWindow
                 if (await ChooseArtwork(game, SteamArtworkSlot.Logo, "game logo", logoSource == 0, sheet) is { } logoDraft)
                     logo = await CacheSteamArtwork(logoDraft.Bytes, logoDraft.Format, closing.Token);
                 Rows();Preview();break;
+            case "square-art":
+                useSquare = !useSquare;
+                (mediaImageDraft, alternateDraft) = (alternateDraft, mediaImageDraft);
+                (mediaCrop, alternateCrop) = (alternateCrop, mediaCrop);
+                Rows();
+                sheet.Rows.SelectedIndex = ids.IndexOf("square-art");
+                Preview();
+                break;
             case "art-image":
                 var mediaSource = ChooseWorkbenchImageSource(sheet, "Choose disc or cartridge artwork",
                     new("SteamGridDB", "steamgrid"), new("Local files", "local-files"));
@@ -605,7 +621,7 @@ public partial class LauncherWindow
                 sheet.Working = true;
                 try
                 {
-                    var replacement = await ChooseArtwork(game, SteamArtworkSlot.Wide, "disc or cartridge artwork", mediaSource == 0, sheet, mediaArtwork: true);
+                    var replacement = await ChooseArtwork(game, useSquare ? SteamArtworkSlot.Square : SteamArtworkSlot.Wide, "disc or cartridge artwork", mediaSource == 0, sheet, mediaArtwork: true);
                     if (replacement is not { } mediaArt) break;
                     mediaImageDraft = await CacheSteamArtwork(mediaArt.Bytes, mediaArt.Format, sheet.Lifetime.Token);
                 }
@@ -621,7 +637,7 @@ public partial class LauncherWindow
                 break;
             case "reset":ResetDraft();Rows();Preview();break;
             case "save":
-                if (mediaMode && mediaCrop == savedMediaCrop && mediaImageDraft is null) { sheet.Close(); break; }
+                if (mediaMode && useSquare == savedSquare && mediaCrop == savedMediaCrop && mediaImageDraft is null) { sheet.Close(); break; }
                 sheet.Working = true;
                 if (angleSlider is not null) angleSlider.IsEnabled = false;
                 previewRequest?.Cancel();
@@ -635,10 +651,11 @@ public partial class LauncherWindow
                     if (mediaImageDraft is { } draft)
                     {
                         var bytes = await File.ReadAllBytesAsync(draft, closing.Token);
-                        await SaveSteamArtwork(game, SteamArtworkSlot.Wide, bytes, Path.GetExtension(draft)[1..], closing.Token);
+                        if (useSquare) await SaveSquareArtwork(game, bytes, closing.Token);
+                        else await SaveSteamArtwork(game, SteamArtworkSlot.Wide, bytes, Path.GetExtension(draft)[1..], closing.Token);
                     }
-                    if (mediaCrop != savedMediaCrop)
-                        await Task.Run(() => assets.SaveMediaCrop(game, mediaCrop), closing.Token);
+                    if (useSquare != savedSquare || mediaCrop != savedMediaCrop)
+                        await Task.Run(() => assets.SaveMediaSettings(game, mediaCrop, useSquare), closing.Token);
                 }
                 else
                 {

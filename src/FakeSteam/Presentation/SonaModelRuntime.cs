@@ -16,8 +16,11 @@ internal static class SonaModelRuntime
     private static readonly Regex ExportLook = new(
         "(?<options>\\bname:\"360sona-avatar\",[^{}]{0,500}?\\blook:)[a-zA-Z_$][\\w$]*\\?\"baked\":\"lit\"(?=,cube:)",
         RegexOptions.CultureInvariant);
+    private static readonly Regex ExportAvatar = new(
+        @"(?<build>[\w$]+)\((?<state>[\w$]+)\.avatar,(?<options>\{library:[\w$]+,faceSize:512\})\)",
+        RegexOptions.CultureInvariant);
 
-    internal static async Task<string?> PreparePlainModelExport(CoreWebView2 web, CoreWebView2Environment environment,
+    internal static async Task<(string? Page, string? Hash)> PreparePlainModelExport(CoreWebView2 web, CoreWebView2Environment environment,
         LauncherLog log, CancellationToken token)
     {
         try
@@ -26,9 +29,12 @@ internal static class SonaModelRuntime
             if (ExportLook.Matches(html).Count != 1)
             {
                 log.Write("360sona model export: the runtime's export option could not be identified.");
-                return null;
+                return default;
             }
-            var page = Encoding.UTF8.GetBytes(ExportLook.Replace(html, "${options}\"lit\"", 1));
+            html = ExportLook.Replace(html, "${options}\"lit\"", 1);
+            if (ExportAvatar.Matches(html).Count == 1)
+                html = ExportAvatar.Replace(html, "${build}(${state}.face?{...${state}.avatar,posing:{expression:${state}.face}}:${state}.avatar,${options})", 1);
+            var page = Encoding.UTF8.GetBytes(html);
             token.ThrowIfCancellationRequested();
             // Use a separate path outside 360sona's /runtime service-worker scope. Existing editor
             // profiles can otherwise serve the previously cached, baked exporter before WebView2 sees it.
@@ -41,12 +47,12 @@ internal static class SonaModelRuntime
                     "Content-Type: text/html; charset=utf-8\r\nX-Content-Type-Options: nosniff\r\n" +
                     "Referrer-Policy: strict-origin-when-cross-origin\r\nCache-Control: no-store");
             };
-            return ExportPage;
+            return (ExportPage, Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(page)));
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested) { }
         catch (Exception ex) when (ex is HttpRequestException or IOException or OperationCanceledException or
             InvalidOperationException or System.Runtime.InteropServices.COMException)
         { log.Write($"360sona model export: {ex.Message}"); }
-        return null;
+        return default;
     }
 }

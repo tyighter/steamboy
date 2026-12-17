@@ -1,6 +1,7 @@
 using System.ComponentModel;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
+using System.Threading.Channels;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
@@ -99,37 +100,73 @@ internal static class AnimatedArtwork
         return source;
     }
 
-    private static Frame[] DecodeLoop(Source source, CancellationToken token)
+    private static async Task ProduceFrames(Source source, ChannelWriter<Frame> output, CancellationToken token)
     {
+        try
+        {
+            var cached = await DecodeFrames(source, output, token).ConfigureAwait(false);
+            if (cached is null) return;
+            while (true)
+                foreach (var frame in cached)
+                    await output.WriteAsync(frame, token).ConfigureAwait(false);
+        }
+        finally { output.TryComplete(); }
+    }
+
+    private static async Task<List<Frame>?> DecodeFrames(Source source, ChannelWriter<Frame> output, CancellationToken token)
+    {
+        token.ThrowIfCancellationRequested();
         using var stream = source.Open();
         using var codec = OpenCodec(stream);
         var count = codec.FrameCount;
-        if (count is < 2 or > 2400) return [];
+        if (count is < 2 or > 2400) return null;
         var timings = codec.FrameInfo;
         var step = Math.Max(1, (count + 119) / 120);
         var slots = (count + step - 1) / step;
         var info = codec.Info;
-        var scale = Math.Min(1, Math.Sqrt(source.FrameBudget / (4d * slots * source.Width * source.Height)));
+        // Long animations stream frames instead of shrinking every frame to fit a loop cache.
+        // Bound even a single frame for exceptionally large source images.
+        var scale = Math.Min(1, Math.Sqrt(source.FrameBudget / (16d * source.Width * source.Height)));
         var width = Math.Max(1, (int)(source.Width * scale));
         var height = Math.Max(1, (int)(source.Height * scale));
         var decodeScale = source.PrepareComposition is null ? (double)width / info.Width
             : Math.Max((double)width / info.Width, (double)height / info.Height);
         var size = DecodeSize(codec, Math.Min(1, decodeScale));
-        if (source.PrepareComposition is null && (long)size.Width * size.Height * slots * 4 > source.FrameBudget * 2L) return [];
-        var compose = source.PrepareComposition?.Invoke(width, height);
-        using var canvas = new SKBitmap(size);
-        var frames = new List<Frame>(slots);
-        var previous = -1;
-        for (var i = 0; i < count; i += step)
+        var frameBytes = 4L * Math.Max((long)size.Width * size.Height, (long)width * height);
+        var cached = frameBytes * slots <= source.FrameBudget ? new List<Frame>(slots) : null;
+        Func<BitmapSource, BitmapSource>? compose = null;
+        if (source.PrepareComposition is { } prepare)
         {
-            token.ThrowIfCancellationRequested();
-            var duration = 0;
-            for (var j = i; j < Math.Min(count, i + step); j++) duration += Math.Clamp(timings[j].Duration, 20, 10_000);
-            var decoded = DecodeFrame(codec, canvas, i, timings[i].RequiredFrame == previous ? previous : -1);
-            frames.Add(new(compose?.Invoke(decoded) ?? decoded, duration));
-            previous = i;
+            await DecodeSlots.WaitAsync(token).ConfigureAwait(false);
+            try { compose = prepare(width, height); }
+            finally { DecodeSlots.Release(); }
         }
-        return frames.ToArray();
+        using var canvas = new SKBitmap(size);
+        do
+        {
+            var previous = -1;
+            for (var i = 0; i < count; i += step)
+            {
+                if (!await output.WaitToWriteAsync(token).ConfigureAwait(false)) return null;
+                var duration = 0;
+                for (var j = i; j < Math.Min(count, i + step); j++)
+                    duration += Math.Clamp(timings[j].Duration, 20, 10_000);
+
+                Frame frame;
+                await DecodeSlots.WaitAsync(token).ConfigureAwait(false);
+                try
+                {
+                    var decoded = DecodeFrame(codec, canvas, i, timings[i].RequiredFrame == previous ? previous : -1);
+                    frame = new(compose?.Invoke(decoded) ?? decoded, duration);
+                }
+                finally { DecodeSlots.Release(); }
+                cached?.Add(frame);
+                await output.WriteAsync(frame, token).ConfigureAwait(false);
+                previous = i;
+            }
+        } while (cached is null);
+
+        return cached;
     }
 
     internal static bool HasAnimation(BitmapSource? image) => image is not null && Sources.TryGetValue(image, out _);
@@ -209,10 +246,9 @@ internal static class AnimatedArtwork
         private readonly Source source;
         private readonly BitmapSource first;
         private readonly Action<BitmapSource> show;
-        private readonly DispatcherTimer timer = new(DispatcherPriority.Background);
         private CancellationTokenSource? loading;
-        private Frame[]? frames;
-        private int frame;
+        private bool showingFrames;
+        private bool unavailable;
         private Window? window;
 
         internal Playback(FrameworkElement host, Source source, BitmapSource first, Action<BitmapSource> show)
@@ -221,7 +257,6 @@ internal static class AnimatedArtwork
             this.source = source;
             this.first = first;
             this.show = show;
-            timer.Tick += (_, _) => ShowNextFrame();
             host.Loaded += Loaded;
             host.Unloaded += Unloaded;
             host.IsVisibleChanged += VisibilityChanged;
@@ -245,41 +280,60 @@ internal static class AnimatedArtwork
         private async void Update()
         {
             if (!host.IsLoaded || !host.IsVisible || window?.IsActive != true) { Stop(restore: true); return; }
-            if (loading is not null || frames is not null) return;
+            if (loading is not null || unavailable) return;
             using var request = new CancellationTokenSource();
             loading = request;
             try
             {
-                await DecodeSlots.WaitAsync(request.Token);
-                Frame[] result;
-                try { result = await Task.Run(() => DecodeLoop(source, request.Token), request.Token); }
-                finally { DecodeSlots.Release(); }
-                if (request.IsCancellationRequested) return;
-                frames = result;
-                if (frames.Length < 2) return;
-                frame = 0;
-                timer.Interval = TimeSpan.FromMilliseconds(frames[0].Milliseconds);
-                timer.Start();
+                await PlayFrames(request);
+                if (ReferenceEquals(loading, request)) unavailable = true;
             }
             catch (OperationCanceledException) when (request.IsCancellationRequested) { }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or ExternalException or InvalidOperationException)
-            { if (!request.IsCancellationRequested) frames = []; }
+            {
+                if (ReferenceEquals(loading, request))
+                {
+                    unavailable = true;
+                    if (showingFrames) show(first);
+                    showingFrames = false;
+                }
+            }
             finally { if (ReferenceEquals(loading, request)) loading = null; }
         }
-        private void ShowNextFrame()
+        private async Task PlayFrames(CancellationTokenSource request)
         {
-            if (frames is not { Length: > 1 } loop) return;
-            frame = (frame + 1) % loop.Length;
-            show(loop[frame].Bitmap);
-            timer.Interval = TimeSpan.FromMilliseconds(loop[frame].Milliseconds);
+            var token = request.Token;
+            var queue = Channel.CreateBounded<Frame>(new BoundedChannelOptions(1)
+                { SingleReader = true, SingleWriter = true });
+            var producer = Task.Run(() => ProduceFrames(source, queue.Writer, token));
+            try
+            {
+                var firstFrame = true;
+                await foreach (var frame in queue.Reader.ReadAllAsync(token).ConfigureAwait(false))
+                {
+                    if (!firstFrame)
+                        await host.Dispatcher.InvokeAsync(() =>
+                        {
+                            showingFrames = true;
+                            show(frame.Bitmap);
+                        }, DispatcherPriority.Background, token).Task.ConfigureAwait(false);
+                    firstFrame = false;
+                    await Task.Delay(frame.Milliseconds, token).ConfigureAwait(false);
+                }
+            }
+            finally
+            {
+                request.Cancel();
+                await producer.ConfigureAwait(false);
+            }
         }
         private void Stop(bool restore)
         {
-            timer.Stop();
             loading?.Cancel();
             loading = null;
-            if (frames is { Length: > 1 } && restore) show(first);
-            frames = null;
+            if (showingFrames && restore) show(first);
+            showingFrames = false;
+            unavailable = false;
         }
         internal void Dispose(bool restore)
         {

@@ -3,6 +3,7 @@ using System.Diagnostics;
 using System.Runtime.InteropServices;
 using System.Text;
 using System.Windows.Threading;
+using FakeSteam.Windows;
 
 namespace FakeSteam;
 
@@ -17,6 +18,7 @@ internal sealed class CrashDiagnostics : IDisposable
     private readonly string file;
     private readonly DateTimeOffset started = DateTimeOffset.UtcNow;
     private readonly int uiThread = Environment.CurrentManagedThreadId;
+    private readonly uint nativeUiThread = ThreadWaitChain.GetCurrentThreadId();
     private long lastPulse = Stopwatch.GetTimestamp();
     private long lastReportedPulse;
     private bool fatal;
@@ -103,7 +105,8 @@ internal sealed class CrashDiagnostics : IDisposable
                 if (error is not null)
                     report.AppendLine().AppendLine("Exception and stack trace").AppendLine(error.ToString());
                 else
-                    report.AppendLine().AppendLine("The UI was blocked. The last recorded stages and events are listed below.");
+                    report.AppendLine().AppendLine("The UI was blocked. The last recorded stages and events are listed below.")
+                        .AppendLine($"UI wait chain: {ThreadWaitChain.Read(nativeUiThread)}");
                 report.AppendLine().AppendLine("Recent events");
                 foreach (var line in recent.ToArray()) report.AppendLine(line);
                 File.WriteAllText(temporary, report.ToString());

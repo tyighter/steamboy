@@ -13,9 +13,16 @@ public partial class WallpaperEnginePicker
     private readonly List<Border> optionRows = [];
     private readonly List<string> optionConditions=[];
     private WallpaperColorPicker? colorPicker;
+    private Tile? optionsTile;
+
+    private void EnsureWallpaperOptions()
+    {
+        if (!ReferenceEquals(optionsTile, Wallpapers.SelectedItem)) LoadWallpaperOptions();
+    }
 
     private void LoadWallpaperOptions()
     {
+        optionsTile = Wallpapers.SelectedItem as Tile;
         propertyEditors.Clear();
         optionRows.Clear();
         optionConditions.Clear();
@@ -23,7 +30,7 @@ public partial class WallpaperEnginePicker
         optionsFocused = false;
         CloseColorPicker();
         WallpaperOptionsPanel.Visibility = Visibility.Collapsed;
-        if (Wallpapers.SelectedItem is not Tile tile) return;
+        if (Wallpapers.SelectedItem is not Tile { Wallpaper.IsLive: true } tile) return;
         try
         {
             var saved=ReadWallpaperOptions(tile.Wallpaper.Project);
@@ -133,13 +140,14 @@ public partial class WallpaperEnginePicker
     private void ShowWallpaperOptions()
     {
         if (importing) return;
+        EnsureWallpaperOptions();
         if (propertyEditors.Count == 0) { Message.Text = "This wallpaper has no editable options."; return; }
         optionsFocused = true;
         optionIndex = optionRows.FindIndex(r=>r.Visibility==Visibility.Visible);
         if(optionIndex<0){optionsFocused=false;Message.Text="No options are available for the current wallpaper mode.";return;}
         WallpaperOptionsPanel.Visibility = Visibility.Visible;
         ImportButton.Content = "Adjust";
-        DurationButton.IsEnabled = FilterButton.IsEnabled = false;
+        FilterButton.IsEnabled = false;
         UpdateOptionFocus();
     }
 
@@ -150,7 +158,7 @@ public partial class WallpaperEnginePicker
         {
             optionsFocused = false;
             WallpaperOptionsPanel.Visibility = Visibility.Collapsed;
-            DurationButton.IsEnabled = FilterButton.IsEnabled = true;
+            FilterButton.IsEnabled = true;
             UpdateSelection();
             Wallpapers.Focus();
             return;

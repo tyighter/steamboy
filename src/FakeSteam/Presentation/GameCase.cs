@@ -7,6 +7,8 @@ using System.Windows.Media.Imaging;
 
 namespace FakeSteam.Presentation;
 
+internal sealed record PreparedCover(GameCase.CaseKey Key, Func<CarouselVisual> Create);
+
 internal sealed record CarouselVisual(FrameworkElement Element, Action<double, bool, bool> Pose,
     Func<Visual, bool, Rect>? CoverBounds = null, Action<bool>? SetOutline = null,
     double FeaturedCenter = .5, double FeaturedRadius = 0, double FeaturedTop = 0, int RestMilliseconds=650, Func<Task>? MotionReady=null,Func<Task>? StopMotion=null, Action? HideFloor=null)
@@ -150,6 +152,15 @@ internal static partial class GameCase
 
     internal static CarouselVisual CreateFromKey(CaseKey key) => CreateVisual(Prepared(key), key.Depth, null);
     internal static void PrepareKey(CaseKey key) => _ = Prepared(key);
+
+    internal static PreparedCover PrepareVisual(CaseKey key)
+    {
+        // Keep the frozen model alive until the dispatcher creates its viewport.
+        // Looking up the key again can decode images or rebuild an evicted model.
+        var model = Prepared(key);
+        var depth = key.Depth;
+        return new(key, () => CreateVisual(model, depth, null));
+    }
 
     private static CarouselVisual CreateVisual(PreparedCase prepared, double depth, Face? flatFace)
     {

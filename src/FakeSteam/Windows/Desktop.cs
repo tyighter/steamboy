@@ -55,13 +55,22 @@ internal static class Desktop
         SetWindowPos(new WindowInteropHelper(window).Handle, IntPtr.Zero, bounds.X, bounds.Y, bounds.Width, bounds.Height,
             SwpNoZOrder | SwpNoActivate);
 
+    internal static void QueueWindowLayer(IntPtr window, bool topmost, bool sendToBack)
+    {
+        if (WindowProcessId(window) != Environment.ProcessId) return;
+        const uint keepBounds = 0x0001 | 0x0002, noChangingMessage = 0x0400, asyncWindowPos = 0x4000;
+        var layer = sendToBack ? 1 : topmost ? -1 : -2; // HWND_BOTTOM, HWND_TOPMOST, HWND_NOTOPMOST
+        SetWindowPos(window, new IntPtr(layer), 0, 0, 0, 0,
+            keepBounds | SwpNoActivate | noChangingMessage | asyncWindowPos);
+    }
+
     public static bool Activate(Window window)
     {
         var handle = new WindowInteropHelper(window).Handle;
         if (handle == IntPtr.Zero) return false;
         if (GetForegroundWindow() == handle) return true;
-        window.Activate();
-        return Activate(handle);
+        // Joining another application's input queue can block the WPF dispatcher.
+        return window.Activate();
     }
 
     public static bool ActivateGame(Window launcher,IntPtr game)
@@ -78,26 +87,51 @@ internal static class Desktop
         SetWindowPos(handle,game,0,0,0,0,placement);
     }
 
-    public static bool Activate(IntPtr handle)
+    public static bool Activate(IntPtr handle) => Activate(handle, null);
+
+    internal static bool Activate(IntPtr handle, IntPtr? expectedForeground, uint? expectedInput = null,
+        Action<string>? trace = null)
     {
+        bool Interrupted() => expectedForeground.HasValue && (GetForegroundWindow() != expectedForeground ||
+            AltDown() || expectedInput.HasValue && LastInputTime() != expectedInput);
+        if (Interrupted()) return false;
         if(IsIconic(handle)) ShowWindowAsync(handle,9); // SW_RESTORE
         if (GetForegroundWindow() == handle) return true;
-        SetForegroundWindow(handle);
-        if (GetForegroundWindow() == handle) return true;
+        if (TryActivate()) return true;
 
-        var foregroundThread = GetWindowThreadProcessId(GetForegroundWindow(), out _);
+        var foreground = GetForegroundWindow();
+        if (Interrupted()) return false;
+        var foregroundThread = GetWindowThreadProcessId(foreground, out _);
         var currentThread = GetCurrentThreadId();
+        // A pool thread need not have a message queue yet.
+        if (expectedForeground.HasValue) PeekMessage(out _, IntPtr.Zero, 0, 0, 0);
         var attached = foregroundThread != 0 && currentThread != foregroundThread &&
             AttachThreadInput(currentThread, foregroundThread, true);
         try
         {
-            if (!attached) return false;
-            SetForegroundWindow(handle);
-            return GetForegroundWindow() == handle;
+            if (!attached)
+            {
+                trace?.Invoke($"Game return: input queue unavailable (Win32 {Marshal.GetLastWin32Error()}).");
+                return false;
+            }
+            if (Interrupted()) return false;
+            return TryActivate();
         }
         finally
         {
             if (attached) AttachThreadInput(currentThread, foregroundThread, false);
+        }
+
+        bool TryActivate()
+        {
+            var accepted = SetForegroundWindow(handle);
+            if (expectedForeground.HasValue && accepted && GetForegroundWindow() != handle)
+            {
+                // Activation on the launcher dispatcher is asynchronous. Wait for
+                // that queue to process it before releasing the worker's attachment.
+                SendMessageTimeout(handle, 0, IntPtr.Zero, IntPtr.Zero, 0x0002, 150, out _);
+            }
+            return GetForegroundWindow() == handle;
         }
     }
 
@@ -128,32 +162,50 @@ internal static class Desktop
         return bounds;
     }
 
-    internal static void PlaceBackgroundWindow(IntPtr window, System.Drawing.Rectangle bounds)
+    internal static async Task PlaceBackgroundWindow(IntPtr window, System.Drawing.Rectangle bounds, CancellationToken token)
     {
-        const int extendedStyle = -20, toolWindow = 0x80, appWindow = 0x40000, noActivate = 0x08000000;
-        var style = GetWindowLong(window, extendedStyle);
-        var backgroundStyle = (style | toolWindow | noActivate) & ~appWindow;
-        if (style != backgroundStyle) SetWindowLong(window, extendedStyle, backgroundStyle);
-        BlockWallpaperInput(window);
-        const uint frameChanged = 0x0020, asyncWindowPos = 0x4000;
-        if (!SetWindowPos(window, new IntPtr(1), bounds.X, bounds.Y, bounds.Width, bounds.Height,
-            SwpNoActivate | asyncWindowPos | frameChanged))
-            throw new IOException("Could not move the Wallpaper Engine window off the display.");
+        // Wallpaper Engine may apply its own placement after creating the window.
+        // Keep it behind the launcher, without attaching to the renderer's input queue.
+        const uint asyncWindowPos = 0x4000;
+        long nextPlacement = 0;
+        var deadline = Environment.TickCount64 + 5000;
+        var desktop = SystemInformation.VirtualScreen;
+        var hideRequested = false;
+        var showRequested = false;
+        do
+        {
+            token.ThrowIfCancellationRequested();
+            if (!GetWindowRect(window, out var rect))
+                throw new IOException("The Wallpaper Engine window closed during setup.");
+            if (Environment.TickCount64 >= nextPlacement && (nextPlacement == 0 || rect.Right > desktop.Left))
+            {
+                if (!SetWindowPos(window, new IntPtr(1), bounds.X, bounds.Y, bounds.Width, bounds.Height,
+                    SwpNoActivate | asyncWindowPos)) // HWND_BOTTOM
+                    throw new IOException("Could not move the Wallpaper Engine window off the display.");
+                nextPlacement = Environment.TickCount64 + 200;
+            }
+            if (rect.Right <= desktop.Left)
+            {
+                var visible = IsWindowVisible(window);
+                var foreground = GetForegroundWindow() == window;
+                if (visible && !foreground && (!hideRequested || showRequested)) return;
+                // A window opened by Wallpaper Engine can keep focus after being moved off-screen.
+                // Make it relinquish focus, then show it again before creating the capture session.
+                if (foreground && !hideRequested)
+                {
+                    if (!ShowWindowAsync(window, 0)) throw new IOException("Could not release the wallpaper window's focus.");
+                    hideRequested = true;
+                }
+                else if (hideRequested && !showRequested && !visible && !foreground)
+                {
+                    if (!ShowWindowAsync(window, 8)) throw new IOException("Could not show the wallpaper window in the background.");
+                    showRequested = true;
+                }
+            }
+            await Task.Delay(50, token).ConfigureAwait(false);
+        } while (Environment.TickCount64 < deadline);
+        throw new TimeoutException("Wallpaper Engine did not move its window off the display.");
     }
-
-    internal static void BlockWallpaperInput(IntPtr window)
-    {
-        EnableWindow(window, false);
-        if (IsWindowEnabled(window)) throw new IOException("Could not disable input to the Wallpaper Engine window.");
-    }
-
-    [DllImport("user32.dll")]
-    [return: MarshalAs(UnmanagedType.Bool)]
-    private static extern bool EnableWindow(IntPtr window, [MarshalAs(UnmanagedType.Bool)] bool enabled);
-
-    [DllImport("user32.dll")]
-    [return: MarshalAs(UnmanagedType.Bool)]
-    private static extern bool IsWindowEnabled(IntPtr window);
 
     public static bool SteamBigPictureOpen() => FindBigPicture() != IntPtr.Zero;
     internal static bool SteamBigPictureVisible() => IsReadyWindow(FindBigPicture(),true);
@@ -170,10 +222,109 @@ internal static class Desktop
             ShowWindowAsync(handle, 7); // SW_SHOWMINNOACTIVE
     }
 
-    internal static bool MinimizeWithoutActivation(Window window) =>
-        ShowWindowAsync(new WindowInteropHelper(window).Handle, 7); // SW_SHOWMINNOACTIVE
-
     public static bool SteamHasFocus() => IsSteamWindow(GetForegroundWindow());
+
+    internal static bool IsDesktopWindow(IntPtr foreground)
+    {
+        if (foreground == IntPtr.Zero) return true;
+        var name = new StringBuilder(64);
+        GetClassName(foreground, name, name.Capacity);
+        return name.ToString() is "Progman" or "WorkerW" or "Shell_TrayWnd" or "Shell_SecondaryTrayWnd";
+    }
+
+    // Steam can create its regular SDL window after the Big Picture window has gone.
+    // Never minimize a chat, sign-in prompt, overlay or another application's SDL window.
+    internal static bool IsSteamReturnSurface(string windowClass, string title) =>
+        windowClass == "SDL_app" && title is "Steam" or "Steam Big Picture Mode" or "Steam Big Picture";
+
+    internal static bool IsSteamReturnWindow(IntPtr window)
+    {
+        if (window == IntPtr.Zero || !IsSteamWindow(window)) return false;
+        var name = new StringBuilder(96);
+        var title = new StringBuilder(128);
+        GetClassName(window, name, name.Capacity);
+        GetWindowText(window, title, title.Capacity);
+        return IsSteamReturnSurface(name.ToString(), title.ToString());
+    }
+
+    // GetForegroundWindow is global to the input desktop. On a background desktop
+    // the launcher can own its own keyboard queue while another app owns the screen.
+    // An activation request must never affect that other desktop.
+    internal static bool OnInputDesktop()
+    {
+        const int UoiIo = 6;
+        return GetUserObjectInformation(GetThreadDesktop(GetCurrentThreadId()), UoiIo,
+            out var active, sizeof(int), out _) && active != 0;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct LastInputInfo { public uint Size, Time; }
+
+    [DllImport("user32.dll")]
+    private static extern bool GetLastInputInfo(ref LastInputInfo input);
+
+    internal static uint? LastInputTime()
+    {
+        var input = new LastInputInfo { Size = (uint)Marshal.SizeOf<LastInputInfo>() };
+        return GetLastInputInfo(ref input) ? input.Time : null;
+    }
+
+    internal static bool IsCloaked(Window window) =>
+        DwmGetWindowAttribute(new WindowInteropHelper(window).Handle, 14, out var cloaked, sizeof(int)) == 0 && cloaked != 0;
+
+    [DllImport("user32.dll")]
+    private static extern bool LockSetForegroundWindow(uint command);
+
+    // Closing Big Picture can activate the regular Steam client several hundred
+    // milliseconds later. Protect only the foreground we already own. Windows
+    // also releases this protection on Alt or a click into another window.
+    internal static async Task ProtectGameReturn(Window launcher, CancellationToken closing)
+    {
+        const uint lockForeground = 1, unlockForeground = 2;
+        if (closing.IsCancellationRequested || AltDown() || !OnInputDesktop() || IsCloaked(launcher) ||
+            !ForegroundIs(launcher) || !LockSetForegroundWindow(lockForeground)) return;
+        try { await Task.Delay(1250, closing).ConfigureAwait(false); }
+        catch (OperationCanceledException) when (closing.IsCancellationRequested) { }
+        finally { LockSetForegroundWindow(unlockForeground); }
+    }
+
+    internal static bool ReleaseSteamForeground(Window launcher, IntPtr window)
+    {
+        if (!OnInputDesktop() || IsCloaked(launcher) || !IsSteamReturnWindow(window) || !IsWindowVisible(window) ||
+            IsIconic(window) || AltDown() || !ForegroundIs(window)) return false;
+        // Put the launcher first in Z order before SW_MINIMIZE transfers activation.
+        // SW_SHOWMINNOACTIVE would leave the minimized Steam window active.
+        var handle = new WindowInteropHelper(launcher).Handle;
+        const uint keepBounds = 0x0001 | 0x0002;
+        return SetWindowPos(handle, launcher.Topmost ? new IntPtr(-1) : IntPtr.Zero, 0, 0, 0, 0,
+                   keepBounds | SwpNoActivate) && ForegroundIs(window) && ShowWindowAsync(window, 6);
+    }
+
+    internal static string ForegroundStatus()
+    {
+        var foreground = GetForegroundWindow();
+        if (foreground == IntPtr.Zero) return "no foreground window";
+        var pid = WindowProcessId(foreground);
+        var name = new StringBuilder(96);
+        GetClassName(foreground, name, name.Capacity);
+        try
+        {
+            using var process = Process.GetProcessById(pid);
+            return $"{process.ProcessName} (PID {pid}, class {name}, visible={IsWindowVisible(foreground)}, minimized={IsIconic(foreground)})";
+        }
+        catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or System.ComponentModel.Win32Exception)
+        { return $"PID {pid}, class {name}"; }
+    }
+
+    [DllImport("user32.dll")]
+    private static extern IntPtr GetFocus();
+
+    // Called on the launcher dispatcher. GetFocus describes this input queue,
+    // whereas GetForegroundWindow may describe a different desktop.
+    internal static bool HasKeyboardFocus(Window window) =>
+        GetFocus() == new WindowInteropHelper(window).Handle;
+
+    internal static bool ForegroundIs(IntPtr handle) => handle != IntPtr.Zero && handle == GetForegroundWindow();
 
     public static bool ForegroundIs(Window window) => GetForegroundWindow()==new WindowInteropHelper(window).Handle;
 
@@ -209,12 +360,15 @@ internal static class Desktop
         var title = new StringBuilder(128);
         EnumWindows((handle, _) =>
         {
+            // GetWindowText sends a synchronous message to windows in this process.
+            // Skip our own windows, and only open a process for a matching caption.
+            if (WindowProcessId(handle) == Environment.ProcessId) return true;
             // Steam can hide the Big Picture window without leaving Big Picture mode.
             if (GetWindowText(handle, title, title.Capacity) == 0 ||
-                !title.ToString().StartsWith("Steam Big Picture", StringComparison.OrdinalIgnoreCase))
+                !title.ToString().StartsWith("Steam Big Picture", StringComparison.OrdinalIgnoreCase) ||
+                !IsSteamWindow(handle))
                 return true;
 
-            if (!IsSteamWindow(handle)) return true;
             found = handle;
             return false;
         }, IntPtr.Zero);
@@ -223,10 +377,11 @@ internal static class Desktop
 
     private static bool IsSteamWindow(IntPtr handle)
     {
-        if (handle == IntPtr.Zero) return false;
+        var pid = WindowProcessId(handle);
+        if (pid == 0 || pid == Environment.ProcessId) return false;
         try
         {
-            using var process = Process.GetProcessById(WindowProcessId(handle));
+            using var process = Process.GetProcessById(pid);
             return process.ProcessName.ToLowerInvariant() is "steamwebhelper" or "steam";
         }
         catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or System.ComponentModel.Win32Exception)
@@ -353,11 +508,9 @@ internal static class Desktop
     [DllImport("user32.dll")]
     private static extern bool ClientToScreen(IntPtr window, ref ClientPoint point);
 
-    [DllImport("user32.dll", EntryPoint = "GetWindowLongW")]
-    private static extern int GetWindowLong(IntPtr window, int index);
-
-    [DllImport("user32.dll", EntryPoint = "SetWindowLongW")]
-    private static extern int SetWindowLong(IntPtr window, int index, int value);
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool GetWindowRect(IntPtr window, out ClientRect rect);
 
     [DllImport("user32.dll")]
     private static extern IntPtr GetWindow(IntPtr window, uint command);
@@ -372,19 +525,33 @@ internal static class Desktop
     private static extern int GetClassName(IntPtr window, StringBuilder className, int maxCount);
 
     [DllImport("user32.dll")]
-    private static extern IntPtr GetForegroundWindow();
+    internal static extern IntPtr GetForegroundWindow();
 
     [DllImport("user32.dll")]
     private static extern bool SetForegroundWindow(IntPtr window);
 
-    [DllImport("user32.dll")]
+    [DllImport("user32.dll", SetLastError = true)]
     private static extern bool AttachThreadInput(uint fromThread, uint toThread, bool attach);
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    private static extern bool PeekMessage(out MSG message, IntPtr window, uint min, uint max, uint remove);
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    private static extern IntPtr SendMessageTimeout(IntPtr window, uint message, IntPtr wParam, IntPtr lParam,
+        uint flags, uint timeout, out IntPtr result);
 
     [DllImport("user32.dll")]
     private static extern uint GetWindowThreadProcessId(IntPtr window, out uint processId);
 
     [DllImport("kernel32.dll")]
     private static extern uint GetCurrentThreadId();
+
+    [DllImport("user32.dll")]
+    private static extern IntPtr GetThreadDesktop(uint thread);
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    private static extern bool GetUserObjectInformation(IntPtr handle, int index,
+        out int information, int length, out int needed);
 
     [DllImport("user32.dll")]
     private static extern bool SetWindowPos(IntPtr window, IntPtr after, int x, int y, int width, int height, uint flags);

@@ -39,6 +39,8 @@ public partial class LauncherWindow
         }
         HomeScroll.Visibility = HomeTitleHost.Visibility = HoverLayer.Visibility = Visibility.Hidden;
         if (settingsOpen) return;
+        PromptInput.SetKeyLabel(XmbAvatarButton, "X");
+        XmbAvatarButton.IsEnabled = !busy;
         SceneSurface.Effect = null;
         var gridOpen = xmbGridCollection is not null;
         PreviousCollectionButton.Visibility = NextCollectionButton.Visibility = gridOpen ? Visibility.Collapsed : Visibility.Visible;
@@ -116,6 +118,9 @@ public partial class LauncherWindow
         var inGrid = xmbGridCollection is not null;
         switch (action)
         {
+            case PadAction.X:
+                if (EditHorizonAvatar(this)) Render(false);
+                return true;
             case PadAction.Steam: JumpXmbLetter(1); return true;
             case PadAction.Refresh: JumpXmbLetter(-1); return true;
             case PadAction.Previous: if (inGrid) MoveXmbGame(-1); else SelectXmbColumn(xmbColumn - 1); return true;
@@ -136,4 +141,6 @@ public partial class LauncherWindow
             default: return false;
         }
     }
+
+    private void XmbAvatarClicked(object sender, RoutedEventArgs e) => Execute(PadAction.X);
 }

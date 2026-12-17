@@ -75,6 +75,30 @@ class Check {
     Require((string)((Button)Get("DetailPlayButton")).Content=="Resume"&&(string)((Button)Get("XButton")).Content=="Resume","Details and controller prompt show Resume");
     Set("busy",true);Require((bool)launcher.GetType().GetMethod("ResumeRunningGame",Hidden)!.Invoke(launcher,null)!,"Resume activates the existing window while session tracking is busy");
     Require((bool)Get("busy")&&!launcher.Topmost,"Resume retains existing session and releases launcher foreground priority");
+    Set("busy",false);
+    Set("detailsOpen",true);
+    var avatarGame=game with { Key="shortcut:avatar-update", Name="Super Mario 64", IsShortcut=true };
+    Set("detailGame",avatarGame);
+    var jobs=(System.Collections.IDictionary)Get("avatarModJobs");
+    var jobType=launcher.GetType().GetNestedType("AvatarModJob",Hidden)!;
+    var job=Activator.CreateInstance(jobType,nonPublic:true)!;
+    jobType.GetField("Running",Hidden)!.SetValue(job,true);
+    jobType.GetField("Message",Hidden)!.SetValue(job,"Updating avatar mods…");
+    jobs.Add("sm64",job);
+    var refresh=launcher.GetType().GetMethod("UpdatePrimaryActionLabels",Hidden)!;
+    refresh.Invoke(launcher,null);
+    var play=(Button)Get("DetailPlayButton");
+    Require(!play.IsEnabled && Equals(play.Content,"Updating mods") &&
+        ((FrameworkElement)Get("AvatarModStatusPanel")).Visibility==Visibility.Visible &&
+        ((ProgressBar)Get("AvatarModProgress")).Visibility==Visibility.Visible,
+        "An affected game's details show avatar mod progress and disable launch");
+    var block=launcher.GetType().GetMethod("BlockAvatarModLaunch",Hidden)!;
+    Require((bool)block.Invoke(launcher,[avatarGame])! && !(bool)block.Invoke(launcher,[game])!,
+        "The avatar update guard blocks only the affected game");
+    jobs.Clear();
+    refresh.Invoke(launcher,null);
+    Require(play.IsEnabled && ((FrameworkElement)Get("AvatarModStatusPanel")).Visibility==Visibility.Collapsed,
+        "A completed avatar update clears progress and restores launch");
     Set("ExitResident",true);launcher.Close();
    }finally{stub.Close();}
       var snapshotType=assembly.GetType("FakeSteam.Steam.SteamDownloadSnapshot")!;

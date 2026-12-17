@@ -57,7 +57,7 @@ public sealed partial class ThemeAssets
     internal bool CartridgeMediaEnabled { get; set; } = true;
     internal int CoverRevision { get; set; }
     internal int CollectionRevision { get; set; }
-    private readonly BoundedCache<(string Path,int Width,long Stamp),Lazy<BitmapSource?>> boxImages=new(96,128L*1024*1024);
+    private readonly BoundedCache<(string Path,int Width,long Stamp),Lazy<BitmapSource?>> boxImages;
     internal long CachedArtworkBytes=>boxImages.Bytes;
     private readonly JsonElement metadata;
     private readonly JsonElement spineSources;
@@ -82,7 +82,13 @@ public sealed partial class ThemeAssets
     }
 
     public ThemeAssets(Settings settings, SteamLibrary library, LauncherLog log)
+        : this(settings, library, log, null) { }
+
+    internal ThemeAssets(Settings settings, SteamLibrary library, LauncherLog log, ThemeAssets? previous)
     {
+        // A return scan updates the catalog while the details page is still on
+        // screen. Path, decode width and file timestamp already identify edits.
+        boxImages = previous?.boxImages ?? new(96, 128L * 1024 * 1024);
         this.settings = settings;Roles=new CollectionRoles(settings);
         TryRead(MediaCropPath, text => mediaCrops = JsonSerializer.Deserialize<Dictionary<string, MediaAppearance>>(text) ?? new());
         var consolePreferences = ConsolePreferences.Load(settings, library.UserDirectory);

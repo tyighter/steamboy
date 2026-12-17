@@ -26,7 +26,8 @@ internal readonly record struct MediaCrop(double X, double Y, double Zoom)
 public sealed partial class ThemeAssets
 {
     private sealed record MediaAppearance(double X, double Y, double Zoom,
-        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Image);
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Image,
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool Square = false);
 
     private volatile Dictionary<string, MediaAppearance> mediaCrops = new();
     private string MediaCropPath => Path.Combine(settings.BaseDirectory, "game-media-crops.json");
@@ -40,20 +41,29 @@ public sealed partial class ThemeAssets
         return File.Exists(path) ? path : null;
     }
 
+    internal bool UsesSquareMedia(Game game) => mediaCrops.GetValueOrDefault(game.Key)?.Square == true;
+
+    internal string? MediaArtworkFor(Game game, bool square) => square
+        ? SteamArt(game, SteamArtworkSlot.Square)
+        : MediaImageFor(game) ?? SteamArt(game, SteamArtworkSlot.Wide);
+
+    internal void SaveMediaSettings(Game game, MediaCrop crop, bool square) =>
+        SaveMediaAppearance(game, crop, mediaCrops.GetValueOrDefault(game.Key)?.Image, square);
+
     internal void SaveMediaCrop(Game game, MediaCrop crop) =>
-        SaveMediaAppearance(game, crop, mediaCrops.GetValueOrDefault(game.Key)?.Image);
+        SaveMediaSettings(game, crop, UsesSquareMedia(game));
 
     internal void ClearStandaloneMediaImage(Game game)
     {
         if (mediaCrops.GetValueOrDefault(game.Key)?.Image is not null)
-            SaveMediaAppearance(game, MediaCropFor(game), null);
+            SaveMediaAppearance(game, MediaCropFor(game), null, UsesSquareMedia(game));
     }
 
-    private void SaveMediaAppearance(Game game, MediaCrop crop, string? image)
+    private void SaveMediaAppearance(Game game, MediaCrop crop, string? image, bool square)
     {
         var updated = new Dictionary<string, MediaAppearance>(mediaCrops);
-        if (crop == MediaCrop.Centered && image is null) updated.Remove(game.Key);
-        else updated[game.Key] = new(crop.X, crop.Y, crop.Zoom, image);
+        if (crop == MediaCrop.Centered && image is null && !square) updated.Remove(game.Key);
+        else updated[game.Key] = new(crop.X, crop.Y, crop.Zoom, image, square);
         Directory.CreateDirectory(settings.BaseDirectory);
         var temporary = MediaCropPath + ".pending";
         File.WriteAllText(temporary, JsonSerializer.Serialize(updated));

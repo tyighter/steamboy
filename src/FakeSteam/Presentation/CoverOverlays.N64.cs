@@ -162,6 +162,9 @@ internal sealed partial class CoverOverlays
             for (var x = 0; x < image.PixelWidth; x++)
                 if (pixels[(y * image.PixelWidth + x) * 4 + 3] > 8)
                     bounds = Include(bounds, x, y);
-        return bounds.IsEmpty ? null : new CroppedBitmap(image, bounds);
+        if (bounds.IsEmpty) return null;
+        var badge = new CroppedBitmap(image, bounds);
+        badge.Freeze();
+        return badge;
     }
 }

@@ -32,7 +32,7 @@
   .range { grid-template-columns: 1fr auto }
   .range input { grid-column: 1 / -1; width: 100%; margin: 0; accent-color: var(--lime) }
   button, select, input { font: inherit; color: inherit; min-width: 0 }
-  button, select, input[type="search"] { border: 1px solid var(--line); border-radius: 6px; background: #364337; padding: .52rem .7rem }
+  button, select, input[type="search"], input[type="text"] { border: 1px solid var(--line); border-radius: 6px; background: #364337; padding: .52rem .7rem }
   button, select, input[type="color"], input[type="range"] { cursor: pointer }
   button:hover, #tabs button:hover { background: #495c42; color: #fff }
   button:disabled { opacity: .46; cursor: default }
@@ -66,14 +66,27 @@
   #account p { color: #d6e1d3; line-height: 1.48 }
   #account-status { color: #def2bd !important }
   #saved { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: .45rem }
+  #outfit-list { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: .45rem; margin-bottom: .6rem }
+  #outfit-list button { overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
+  #outfit-dialog, #outfit-menu { width: min(90vw,28rem); margin: 13vh auto auto; padding: 1rem; border: 1px solid var(--line);
+    border-radius: 9px; color: inherit; background: #29362a; box-shadow: 0 .3rem 1.1rem #0008 }
+  #outfit-dialog::backdrop, #outfit-menu::backdrop { background: #121912b8 }
+  #outfit-menu-buttons { display: grid; gap: .35rem }
+  #outfit-menu-buttons button { text-align: left }
+  #outfit-form { display: grid; gap: .65rem }
+  #outfit-form .page { justify-content: flex-end; margin: 0 }
   .saved { text-align: left; font-weight: 600 }
   footer { min-height: clamp(53px,8.5vh,113px); border-top: 1px solid var(--line); flex-wrap: wrap; align-content: center }
+  body.saving #status::before { content: ""; display: inline-block; vertical-align: -.12em; width: .86em; height: .86em; margin-right: .5em; border: .14em solid var(--line); border-top-color: var(--lime); border-radius: 50%; animation: saving .85s linear infinite }
+  @keyframes saving { to { transform: rotate(360deg) } }
+  @media (prefers-reduced-motion: reduce) { body.saving #status::before { animation: none } }
   #status { flex: 1; min-width: 6rem; font-size: .84rem }
   .credit { color: var(--muted); font-size: .75rem; text-underline-offset: .19em }
   .actions { display: flex; gap: .35rem }
   .actions button { padding: .29rem .48rem; background: transparent; border-color: transparent; white-space: nowrap }
   .glyph, kbd { display: inline-grid; place-items: center; min-width: 1.35em; height: 1.35em; border-radius: 50%; background: #c8dfb4; color: #263322; font: 700 .78rem "Segoe UI",sans-serif }
   .glyph-b { background: #f3a9a1 } .glyph-x { background: #a4cef0 }
+  .keyboard-mode [data-keycap] { border-radius: .3em; padding: 0 .32em; background: #ecefeb; color: #29312c; white-space: nowrap }
   kbd { border-radius: 4px; padding-inline: .22em }
   [data-mode="adjust"] .select-label::after { content: " · Left / Right" }
   @media (max-width: 840px) { :root { --edge: 16px } main { grid-template-columns: minmax(0,.62fr) minmax(0,1fr) } .colour { padding: .45rem; gap: .25rem } .swatches { gap: .18rem } }
@@ -109,12 +122,13 @@
   </section>
   <section id="editor" aria-label="Editor controls">
     <nav id="tabs" role="tablist" aria-label="Editor tabs">
-      <kbd aria-hidden="true">LB</kbd>
+      <kbd data-keycap="PgUp" aria-hidden="true">LB</kbd>
       <button id="tab-appearance" role="tab" aria-controls="appearance" aria-selected="true">Appearance</button>
       <button id="tab-body-parts" role="tab" aria-controls="body-parts" aria-selected="false">Body</button>
       <button id="tab-wardrobe" role="tab" aria-controls="wardrobe" aria-selected="false">Wardrobe</button>
+      <button id="tab-outfits" role="tab" aria-controls="outfits" aria-selected="false">Outfits</button>
       <button id="tab-account" role="tab" aria-controls="account" aria-selected="false">360sona</button>
-      <kbd aria-hidden="true">RB</kbd>
+      <kbd data-keycap="PgDn" aria-hidden="true">RB</kbd>
     </nav>
     <section id="appearance" class="panel" role="tabpanel" aria-labelledby="tab-appearance" inert>
       <div class="row">
@@ -123,6 +137,7 @@
         <div class="field range"><label for="height">Height</label><output id="height-value" for="height"></output><input id="height" data-row="1" type="range" min="-1" max="1" step=".01" value="0"></div>
         <div class="field range"><label for="weight">Build</label><output id="weight-value" for="weight"></output><input id="weight" data-row="1" type="range" min="-1" max="1" step=".01" value="0"></div>
       </div>
+      <div class="field"><label for="avatar-name">Avatar name</label><input id="avatar-name" data-row="2" type="text" maxlength="48"></div>
       <div id="colours"></div>
     </section>
     <section id="body-parts" class="panel" role="tabpanel" aria-labelledby="tab-body-parts" hidden inert>
@@ -143,7 +158,7 @@
         <div class="field"><label for="query">Search items</label><input id="query" data-row="1" type="search" maxlength="80" placeholder="Type and press Enter"></div>
       </form>
       <div class="page" id="item-pages">
-        <button id="previous" data-row="2" disabled>LT · Previous</button><button id="more" data-row="2" disabled>RT · Next</button>
+        <button id="previous" data-row="2" disabled><kbd data-keycap="F8">LT</kbd> Previous</button><button id="more" data-row="2" disabled><kbd data-keycap="F9">RT</kbd> Next</button>
         <button id="sort" data-row="2">Sort · Recently worn</button>
         <button id="favourites" data-row="2" aria-pressed="false">Favourites</button>
         <button id="open-body-colours" data-row="2" hidden>Hair and eye colour</button>
@@ -157,11 +172,23 @@
         </div>
         <div class="page">
           <button id="collection-all" data-row="1">All collections</button>
-          <button id="collection-prev" data-row="1">LT · Previous</button><button id="collection-next" data-row="1">RT · Next</button>
+          <button id="collection-prev" data-row="1"><kbd data-keycap="F8">LT</kbd> Previous</button><button id="collection-next" data-row="1"><kbd data-keycap="F9">RT</kbd> Next</button>
           <span id="collection-pages" aria-live="polite"></span>
         </div>
         <div id="collection-items" aria-label="Available collections"></div>
       </div>
+      </div>
+    </section>
+    <section id="outfits" class="panel" role="tabpanel" aria-labelledby="tab-outfits" hidden inert>
+      <div class="page">
+        <button id="outfit-save" data-row="0"><span class="glyph" data-keycap="F6">Y</span> <span id="outfit-save-label">Save current outfit</span></button>
+        <button id="outfit-cancel-edit" data-row="0" hidden>Cancel edit</button>
+        <span id="outfit-position"></span>
+      </div>
+      <div id="outfit-list" aria-label="Saved outfits"></div>
+      <div class="page" id="outfit-pages" hidden>
+        <button id="outfit-prev" data-row="4"><kbd data-keycap="F8">LT</kbd> Previous</button>
+        <button id="outfit-next" data-row="4"><kbd data-keycap="F9">RT</kbd> Next</button>
       </div>
     </section>
     <section id="account" class="panel" role="tabpanel" aria-labelledby="tab-account" hidden>
@@ -177,8 +204,8 @@
       </div>
       <p id="account-status" role="status"></p>
       <div id="saved-pages" class="page" hidden>
-        <button id="saved-prev" data-row="1">LT · Previous</button>
-        <button id="saved-next" data-row="1">RT · Next</button>
+        <button id="saved-prev" data-row="1"><kbd data-keycap="F8">LT</kbd> Previous</button>
+        <button id="saved-next" data-row="1"><kbd data-keycap="F9">RT</kbd> Next</button>
         <span id="saved-position" aria-live="polite"></span>
       </div>
       <div id="saved" aria-label="Saved avatars"></div>
@@ -186,23 +213,46 @@
   </section>
 </main>
 <div id="select-popover" role="listbox" hidden></div>
+<dialog id="outfit-menu" aria-labelledby="outfit-menu-title">
+  <h2 id="outfit-menu-title"></h2>
+  <div id="outfit-menu-buttons"></div>
+</dialog>
+<dialog id="outfit-dialog" aria-labelledby="outfit-dialog-title">
+  <form id="outfit-form">
+    <h2 id="outfit-dialog-title"></h2>
+    <label for="outfit-name" id="outfit-name-label">Outfit name</label>
+    <input id="outfit-name" data-row="0" type="text" maxlength="48" autocomplete="off">
+    <div class="page">
+      <button id="outfit-cancel" data-row="1" type="button">Cancel</button>
+      <button id="outfit-ok" data-row="1" type="submit">OK</button>
+    </div>
+  </form>
+</dialog>
 <footer>
   <p id="status" role="status">Connecting to 360sona…</p>
   <button id="retry" hidden>Retry</button>
   <a class="credit" href="https://360sona.com/" target="_blank" rel="noopener">Powered by 360sona</a>
   <div class="actions">
-    <button id="keyboard"><span class="glyph glyph-x">X</span> Keyboard</button>
-    <button id="favourite" hidden disabled><span class="glyph">Y</span> <span id="favourite-label">Favourite</span></button>
-    <button id="select" aria-label="Select"><span class="glyph">A</span> <span class="select-label">Select</span></button>
-    <button id="back"><span class="glyph glyph-b">B</span> Back</button>
-    <button id="save" disabled><kbd>Start</kbd> Save to Horizon</button>
+    <button id="select-profile"><kbd data-keycap="F7">View</kbd> Select Avatar</button>
+    <button id="keyboard"><span class="glyph glyph-x" data-keycap="F3">X</span> Keyboard</button>
+    <button id="favourite" hidden disabled><span class="glyph" data-keycap="F4">Y</span> <span id="favourite-label">Favourite</span></button>
+    <button id="select" aria-label="Select"><span class="glyph" data-keycap="Enter">A</span> <span class="select-label">Select</span></button>
+    <button id="back"><span class="glyph glyph-b" data-keycap="Esc">B</span> Back</button>
+    <button id="save" disabled><kbd data-keycap="F5">Start</kbd> <span id="save-label">Save avatar</span></button>
   </div>
 </footer>
 <script>
 
   const get = id => document.getElementById(id);
+  const keycaps = Array.from(document.querySelectorAll('[data-keycap]'), element => ({ element, controller: element.textContent }));
+  function setKeyboardPrompts(keyboard) {
+    if (document.body.classList.contains('keyboard-mode') === keyboard) return;
+    document.body.classList.toggle('keyboard-mode', keyboard);
+    for (const { element, controller } of keycaps) element.textContent = keyboard ? element.dataset.keycap : controller;
+    get('preview-tip').textContent = keyboard ? 'Drag to turn' : 'Right stick or drag to turn';
+  }
   const host = window.chrome.webview;
-  const tabs = ['appearance', 'body-parts', 'wardrobe', 'account'];
+  const tabs = ['appearance', 'body-parts', 'wardrobe', 'outfits', 'account'];
   const wideEditor = matchMedia('(min-aspect-ratio: 17/10)');
   const palette = {
     skin: ['#f5d8bc','#eebb91','#d9a477','#c68a62','#a8694a','#895036','#683d2d','#4b2c22'],
@@ -224,7 +274,8 @@
   const clothingLabels = new Map(clothingPriority.map(slot => [slot, slot]));
   clothingLabels.set('hat', 'headwear');
   const sortLabels = ['Recently worn','Favourites first','Catalog order'];
-  let favourites = loadItems('favourites'), recentlyWorn = loadItems('recently-worn');
+  let storageKey = '';
+  let favourites = [], recentlyWorn = [];
   let sortMode = 0, favouritesOnly = false, sortRevision = 0, ordered, highlightNext;
   let filtersBeforeFavourites;
   let bodyColoursOpen = false, bodyBrowser = false, clothingSlot = 'shirt', bodySlot = 'hair';
@@ -234,23 +285,298 @@
   const thumbnailCache = new Map();
   let thumbnailJobs = [], thumbnailWorkers = 0, thumbnailTimer;
   let runtime, ready = false, busy = false, connecting = false, saving = false;
-  let modelBytes;
-  let exportModel = false;
+  const modelExports = new Map();
+  const outfitDesignations = {
+    totk_starter: 'TotK Archaic', totk_climb: 'TotK Climbing',
+    totk_hot: 'TotK Warm', totk_mid: 'TotK Reg', totk_cold: 'TotK Cold', totk_wet: 'TotK Wet'
+  };
+  let assignedOutfits = {}, pendingDesignations;
+  let exportModel = false, continueSave;
   let plainModelExport = false;
   let previewingProp = false;
   let tab = 'appearance', adjusting = null, lastFocus = null, page = 0, pageKey = '', chosenWorn = '';
   let filter = '', collection = '', collectionPage = 0, totalPages = 0, catalogGames, browseRequest, worn, wornRevision = 0;
   let openSelect, keyboardField;
+  let initialManifest, initialName, profilePickerFocus;
+  let profilePickerOpen = false;
+  const outfitKey = () => 'horizon-' + storageKey + 'saved-outfits';
+  const outfitPageSize = 6;
+  // The first field of a 360sona item ID is its slot mask. Multi-slot items can have slot:null.
+  const outfitSlotMask = 0x0ff8;
+  const clothingMeshes = new Set([...clothingPriority.filter(slot => slot !== 'carryable'), 'hat']);
+  let outfits = [], outfitPage = 0, outfitId = null, outfitDialog, outfitMenu;
+  let outfitEdit = null;
+
+  function readOutfits() {
+    try {
+      const list = JSON.parse(localStorage.getItem(outfitKey()));
+      return Array.isArray(list) ? list.filter(outfit => outfit?.id && typeof outfit.name === 'string'
+        && Array.isArray(outfit.items) && outfit.items.every(id => typeof id === 'string')) : [];
+    } catch { return []; }
+  }
+
+  function outfitItems(state) {
+    return (state.worn ?? []).filter(item => item.id
+      && (clothingPriority.includes(item.slot) ? item.slot !== 'carryable'
+        : !item.slot && (parseInt(item.id.slice(0, 8), 16) & outfitSlotMask)));
+  }
+
+  function writeOutfits(items) {
+    localStorage.setItem(outfitKey(), JSON.stringify(items));
+    outfits = items;
+  }
+
+  function restoreDesignations(assignments) {
+    const saved = outfits.slice();
+    for (const [slot, assignment] of Object.entries(assignments)) {
+      if (!assignment) continue;
+      const match = assignment.id
+        ? saved.find(outfit => outfit.id === assignment.id)
+        : saved.find(outfit => outfit.items.length === assignment.items.length
+          && outfit.items.every(item => assignment.items.includes(item)));
+      const outfit = match ?? { id:assignment.id ?? crypto.randomUUID(),
+        name:assignment.name ?? outfitDesignations[slot], items:assignment.items };
+      if (!match) saved.push(outfit);
+      assignments[slot] = outfit;
+    }
+    if (saved.length !== outfits.length) writeOutfits(saved);
+    assignedOutfits = assignments;
+  }
+
+  async function saveDesignations(assignments) {
+    await new Promise((resolve, reject) => {
+      pendingDesignations = { resolve, reject };
+      host.postMessage({ action:'designate-outfits', assignments });
+    });
+    assignedOutfits = assignments;
+  }
+
+  function drawOutfits(index = outfitPage) {
+    const count = Math.ceil(outfits.length / outfitPageSize);
+    outfitPage = Math.max(0, Math.min(index, count - 1));
+    const entries = outfits.slice(outfitPage * outfitPageSize, (outfitPage + 1) * outfitPageSize);
+    if (!entries.some(outfit => outfit.id === outfitId)) outfitId = entries[0]?.id ?? null;
+    const list = get('outfit-list');
+    list.replaceChildren(...entries.map((outfit, offset) => {
+      const button = document.createElement('button');
+      button.className = 'saved';
+      button.dataset.row = String(1 + Math.floor(offset / 2));
+      button.dataset.outfit = outfit.id;
+      const labels = Object.entries(assignedOutfits).filter(([, assignment]) => assignment?.id === outfit.id)
+        .map(([slot]) => outfitDesignations[slot]);
+      button.title = outfit.name;
+      button.textContent = labels.length ? `${outfit.name} · ${labels.join(', ')}` : outfit.name;
+      button.setAttribute('aria-haspopup', 'dialog');
+      button.onclick = () => {
+        if (!ready || busy || connecting || outfitDialog || outfitMenu) return;
+        if (outfitEdit) {
+          get('status').textContent = 'Save or cancel the current outfit edit first.';
+          focus(get('outfit-save'));
+          return;
+        }
+        outfitId = outfit.id;
+        outfitMenu = { outfit, button, designating:false };
+        drawOutfitMenu();
+        get('outfit-menu').showModal();
+        focus(get('outfit-menu-buttons').firstElementChild);
+      };
+      return button;
+    }));
+    get('outfit-position').textContent = count ? `${outfitPage + 1} / ${count}` : 'No saved outfits';
+    get('outfit-pages').hidden = count < 2;
+    get('outfit-prev').disabled = outfitPage === 0;
+    get('outfit-next').disabled = outfitPage + 1 >= count;
+  }
+
+  function pageOutfits(direction) {
+    const page = outfitPage + direction;
+    if (page < 0 || page * outfitPageSize >= outfits.length) return;
+    drawOutfits(page);
+    focus(get('outfit-list').firstElementChild);
+  }
+
+  function closeOutfitMenu() {
+    const { button } = outfitMenu;
+    outfitMenu = null;
+    get('outfit-menu').close();
+    focus(button);
+  }
+
+  function drawOutfitMenu(designating = false) {
+    const { outfit } = outfitMenu;
+    outfitMenu.designating = designating;
+    get('outfit-menu-title').textContent = designating ? 'Designate as' : outfit.name;
+    function designate(slot) {
+      closeOutfitMenu();
+      void run(async () => {
+        const assignments = { ...assignedOutfits };
+        if (slot) assignments[slot] = outfit;
+        else for (const key of Object.keys(assignments)) {
+          if (assignments[key]?.id === outfit.id) delete assignments[key];
+        }
+        await saveDesignations(assignments);
+        drawOutfits();
+        focus(Array.from(get('outfit-list').children).find(button => button.dataset.outfit === outfit.id));
+        return slot ? `“${outfit.name}” designated as ${outfitDesignations[slot]}.` : 'Designations cleared.';
+      });
+    }
+    const actions = designating ? Object.entries(outfitDesignations).map(([slot, label]) => {
+      const assigned = assignedOutfits[slot];
+      return [assigned ? `${label} · ${assigned.name}` : label, () => designate(slot)];
+    }) : [
+      ['Wear', () => {
+        closeOutfitMenu();
+        void run(async () => {
+          const original = await timeout(runtime.manifest());
+          try { await applyOutfit(outfit); }
+          catch (error) { await timeout(runtime.avatar(original)); throw error; }
+          void updateWorn();
+          return `Wearing “${outfit.name}”.`;
+        });
+      }],
+      ['Edit', () => { closeOutfitMenu(); void beginOutfitEdit(outfit); }],
+      ['Duplicate', () => { closeOutfitMenu(); openOutfitDialog('duplicate', outfit); }],
+      ['Delete', () => { closeOutfitMenu(); openOutfitDialog('delete', outfit); }],
+      ['Designate as…', () => drawOutfitMenu(true)]
+    ];
+    if (designating && Object.values(assignedOutfits).some(assignment => assignment?.id === outfit.id))
+      actions.push(['Clear designations', () => designate(null)]);
+    const list = get('outfit-menu-buttons');
+    list.replaceChildren(...actions.map(([label, action], row) => {
+      const button = document.createElement('button');
+      button.dataset.row = String(row);
+      button.textContent = label;
+      button.onclick = action;
+      return button;
+    }));
+    if (get('outfit-menu').open)
+      focus(designating ? list.firstElementChild : list.lastElementChild);
+  }
+
+  async function beginOutfitEdit(outfit, slot = null) {
+    if (outfitEdit) { selectTab('outfits'); return; }
+    await run(async () => {
+      const original = await timeout(runtime.manifest());
+      try { if (outfit) await applyOutfit(outfit); }
+      catch (error) { await timeout(runtime.avatar(original)); throw error; }
+      outfitEdit = { outfit, slot, original };
+      get('outfit-save-label').textContent = outfit ? 'Save outfit changes' : 'Save new outfit';
+      get('save-label').textContent = 'Save outfit';
+      get('outfit-cancel-edit').hidden = false;
+      selectTab('wardrobe');
+      await updateWorn();
+      return outfit ? `Editing “${outfit.name}”. Save changes in Outfits.` :
+        `Choose clothes for ${outfitDesignations[slot]}, then save in Outfits.`;
+    });
+  }
+
+  async function finishOutfitEdit(edit) {
+    outfitEdit = null;
+    get('outfit-save-label').textContent = 'Save current outfit';
+    get('save-label').textContent = 'Save avatar';
+    get('outfit-cancel-edit').hidden = true;
+    await timeout(runtime.avatar(edit.original));
+    await updateWorn();
+  }
+
+  function openOutfitDialog(action, outfit) {
+    if (!ready || busy || connecting || outfitDialog || outfitMenu || keyboardField || (action !== 'save' && !outfit)) return;
+    if (openSelect) closeSelect();
+    outfitDialog = { action, outfit, previous:document.activeElement };
+    const deleting = action === 'delete';
+    const name = get('outfit-name');
+    name.hidden = get('outfit-name-label').hidden = deleting;
+    name.value = action === 'duplicate' ? outfit.name.slice(0, 43) + ' copy' :
+      action === 'save' ? outfitEdit?.outfit?.name ?? outfitDesignations[outfitEdit?.slot] ?? '' : '';
+    get('outfit-dialog-title').textContent = deleting ? `Delete “${outfit.name}”?` :
+      action === 'duplicate' ? 'Duplicate outfit' : outfitEdit ? 'Save outfit changes' : 'Save current outfit';
+    get('outfit-dialog').showModal();
+    if (deleting) focus(get('outfit-cancel'));
+    else {
+      focus(name);
+      name.select();
+      openFieldKeyboard(name);
+    }
+  }
+
+  function closeOutfitDialog(refocus = true) {
+    const previous = outfitDialog?.previous;
+    outfitDialog = null;
+    get('outfit-dialog').close();
+    if (refocus && previous?.isConnected) focus(previous);
+  }
+
+  get('outfit-save').onclick = () => openOutfitDialog('save');
+  get('outfit-cancel-edit').onclick = () => void run(async () => {
+    if (outfitEdit) await finishOutfitEdit(outfitEdit);
+    focus(get('outfit-save'));
+    return 'Outfit edit canceled.';
+  });
+  get('outfit-cancel').onclick = () => closeOutfitDialog();
+  get('outfit-prev').onclick = () => pageOutfits(-1);
+  get('outfit-next').onclick = () => pageOutfits(1);
+  get('outfit-dialog').oncancel = event => { event.preventDefault(); window.steamboyPad('back'); };
+  get('outfit-menu').oncancel = get('outfit-dialog').oncancel;
+  get('outfit-form').onsubmit = event => {
+    event.preventDefault();
+    if (keyboardField || !outfitDialog) return;
+    const { action, outfit } = outfitDialog;
+    const name = get('outfit-name').value.trim();
+    if (action !== 'delete' && !name) { openFieldKeyboard(get('outfit-name')); return; }
+    closeOutfitDialog(false);
+    selectTab('outfits');
+    void run(async () => {
+      if (action === 'delete') {
+        const assignments = Object.fromEntries(Object.entries(assignedOutfits)
+          .filter(([, assignment]) => assignment?.id !== outfit.id));
+        if (Object.keys(assignments).length !== Object.keys(assignedOutfits).length)
+          await saveDesignations(assignments);
+        writeOutfits(outfits.filter(candidate => candidate.id !== outfit.id));
+        drawOutfits();
+        focus(get('outfit-list').firstElementChild ?? get('outfit-save'));
+        return `Deleted “${outfit.name}”.`;
+      }
+      const items = action === 'duplicate' ? outfit.items.slice()
+        : outfitItems(await timeout(runtime.worn())).map(item => item.id);
+      const edit = action === 'save' ? outfitEdit : null;
+      const existing = edit?.outfit;
+      outfitId = existing?.id ?? crypto.randomUUID();
+      const saved = { id:outfitId, name, items };
+      if (edit) {
+        const assignments = { ...assignedOutfits };
+        const slots = Object.keys(assignments).filter(slot => assignments[slot]?.id === outfitId);
+        if (edit.slot && !slots.includes(edit.slot)) slots.push(edit.slot);
+        for (const slot of slots) assignments[slot] = saved;
+        if (slots.length) await saveDesignations(assignments);
+      }
+      writeOutfits(existing ? outfits.map(candidate => candidate.id === outfitId ? saved : candidate) :
+        [saved, ...outfits]);
+      drawOutfits(Math.floor(outfits.findIndex(candidate => candidate.id === outfitId) / outfitPageSize));
+      if (edit) await finishOutfitEdit(edit);
+      focus(Array.from(get('outfit-list').children).find(button => button.dataset.outfit === outfitId));
+      return `Saved “${name}”.`;
+    });
+  };
+
+  async function applyOutfit(outfit) {
+    const before = outfitItems(await timeout(runtime.worn())).map(item => item.id);
+    // Items with more than one slot (such as a hoodie covering wristwear) must be removed by ID.
+    for (const id of before) if (!outfit.items.includes(id)) await timeout(runtime.remove(id));
+    for (const id of outfit.items) if (!before.includes(id)) await timeout(runtime.wear(id));
+    const after = new Set(outfitItems(await timeout(runtime.worn())).map(item => item.id));
+    if (after.size !== outfit.items.length || outfit.items.some(id => !after.has(id)))
+      throw new Error('Some items could not be worn on this avatar.');
+  }
 
   function loadItems(key) {
     try {
-      const stored = JSON.parse(localStorage.getItem('horizon-' + key));
+      const stored = JSON.parse(localStorage.getItem('horizon-' + storageKey + key));
       return Array.isArray(stored) ? stored.filter(item => item?.id && Array.isArray(item.slots)) : [];
     } catch { return []; }
   }
 
   function saveItems(key, items) {
-    try { localStorage.setItem('horizon-' + key, JSON.stringify(items)); }
+    try { localStorage.setItem('horizon-' + storageKey + key, JSON.stringify(items)); }
     catch { /* The current editor session can still use the list. */ }
   }
 
@@ -308,9 +634,16 @@
     return response.json();
   }
 
+  function setSaving(value) {
+    saving = value;
+    setBusy(value);
+    document.body.classList.toggle('saving', value);
+  }
+
   function setBusy(value) {
     busy = value;
     get('save').disabled = !ready || busy || connecting;
+    get('select-profile').disabled = busy || connecting;
     get('editor').setAttribute('aria-busy', String(busy));
   }
 
@@ -353,7 +686,7 @@
     const bounds = select.getBoundingClientRect();
     openSelect = select;
     select.setAttribute('aria-expanded', 'true');
-    const label = select.labels[0]?.textContent ?? 'Options';
+    const label = select.labels[0]?.textContent ?? select.getAttribute('aria-label') ?? 'Options';
     popover.setAttribute('aria-label', label);
     const optionColumns = wideEditor.matches ? Math.ceil(select.options.length / 9) : 1;
     const width = Math.min(innerWidth - 24, Math.max(bounds.width, 165 * optionColumns));
@@ -398,6 +731,7 @@
       get('tab-' + id).setAttribute('aria-selected', String(id === name));
     }
     showBrowser();
+    if (name === 'outfits') drawOutfits();
     focus(controls()[0]);
   }
 
@@ -420,13 +754,43 @@
   }
 
   window.steamboyPad = command => {
+    if (profilePickerOpen) return;
     if (keyboardField) {
       if (command === 'back' || command === 'keyboard') closeSearchKeyboard();
-      else if (command === 'save') closeSearchKeyboard(true);
+      else if (command === 'save') closeSearchKeyboard(!outfitDialog);
       return;
     }
+    if (outfitMenu) {
+      if (command === 'back') {
+        if (outfitMenu.designating) drawOutfitMenu();
+        else closeOutfitMenu();
+      } else if (command === 'select') document.activeElement.click();
+      else if (command === 'up' || command === 'down')
+        move(command, document.activeElement, Array.from(get('outfit-menu-buttons').children));
+      return;
+    }
+    if (outfitDialog) {
+      const dialog = get('outfit-dialog');
+      const active = document.activeElement;
+      if (command === 'back') closeOutfitDialog();
+      else if (command === 'keyboard' && !get('outfit-name').hidden) openFieldKeyboard(get('outfit-name'));
+      else if (command === 'save') get('outfit-form').requestSubmit();
+      else if (command === 'select') {
+        if (active === get('outfit-name')) openFieldKeyboard(active);
+        else if (dialog.contains(active)) active.click();
+      } else if (['up','down','left','right'].includes(command)) {
+        move(command, active, Array.from(dialog.querySelectorAll('[data-row]')).filter(control => !control.hidden));
+      }
+      return;
+    }
+    if (command === 'outfit-save') { openOutfitDialog('save'); return; }
+    if (command === 'select-profile') { selectProfile(); return; }
     if (command === 'save') { get('save').click(); return; }
-    if (command === 'keyboard') { openSearchKeyboard(); return; }
+    if (command === 'keyboard') {
+      if (document.activeElement === get('avatar-name')) openFieldKeyboard(get('avatar-name'));
+      else openSearchKeyboard();
+      return;
+    }
     if (openSelect) {
       if (command === 'back') closeSelect();
       else if (command === 'select') document.activeElement.click();
@@ -444,14 +808,19 @@
       else if (!saving) host.postMessage({ action: 'cancel' });
       return;
     }
-    if (command === 'favourite') { toggleFavourite(); return; }
+    if (command === 'favourite') {
+      if (tab === 'outfits') openOutfitDialog('save');
+      else toggleFavourite();
+      return;
+    }
     if (busy) return;
     if (command === 'page-left' || command === 'page-right') {
       const left = command === 'page-left';
       if (browsing()) {
         const picking = !get('collection-picker').hidden;
         get(picking ? (left ? 'collection-prev' : 'collection-next') : (left ? 'previous' : 'more')).click();
-      } else if (tab === 'account' && !get('saved-pages').hidden) get(left ? 'saved-prev' : 'saved-next').click();
+      } else if (tab === 'outfits') pageOutfits(left ? -1 : 1);
+      else if (tab === 'account' && !get('saved-pages').hidden) get(left ? 'saved-prev' : 'saved-next').click();
       return;
     }
     if (command === 'tab-left' || command === 'tab-right') {
@@ -464,6 +833,7 @@
       choices.includes(lastFocus) ? lastFocus : null;
     if (command === 'select') {
       if (!active) focus(choices[0]);
+      else if (active === get('avatar-name')) openFieldKeyboard(active);
       else if (active.matches('input[type="search"]')) openSearchKeyboard(active);
       else if (active.matches('select')) showSelect(active);
       else if (!active.matches('input[type="range"]')) active.click();
@@ -492,6 +862,7 @@
     updateFavourite();
   });
   document.addEventListener('keydown', event => {
+    setKeyboardPrompts(true);
     if (keyboardField && event.key === 'Enter') {
       event.preventDefault();
       closeSearchKeyboard();
@@ -503,7 +874,9 @@
       showSelect(event.target);
       return;
     }
-    const command = { Escape:'back', PageUp:'tab-left', PageDown:'tab-right', F3:'keyboard', F5:'save',
+    if (event.key === 'Enter' && event.target.matches('button, input:not([type="range"]), textarea, select, a')) return;
+    const command = { Enter:'select', Escape:'back', PageUp:'tab-left', PageDown:'tab-right', F3:'keyboard', F4:'favourite', F5:'save',
+      F6:'outfit-save', F7:'select-profile', F8:'page-left', F9:'page-right',
       ArrowUp:'up', ArrowDown:'down', ArrowLeft:'left', ArrowRight:'right' }[event.key];
     if (!command || (!adjusting && event.key.startsWith('Arrow') && event.target.matches('input, select'))) return;
     event.preventDefault();
@@ -523,6 +896,21 @@
   get('retry').onclick = () => location.reload();
   get('keyboard').onpointerdown = event => event.preventDefault();
   get('keyboard').onclick = () => window.steamboyPad('keyboard');
+  get('select-profile').onpointerdown = event => event.preventDefault();
+  get('select-profile').onclick = () => window.steamboyPad('select-profile');
+
+  async function selectProfile() {
+    if (busy || connecting || openSelect || adjusting) return;
+    profilePickerFocus = document.activeElement;
+    profilePickerOpen = true;
+    setBusy(true);
+    let unsaved = false;
+    if (ready) {
+      const current = await timeout(runtime.manifest(), 3000).catch(() => null);
+      unsaved = !current || current !== initialManifest || get('avatar-name').value.trim() !== initialName;
+    }
+    host.postMessage({ action:'select-profile', unsaved });
+  }
 
   function openSearchKeyboard(input) {
     if (!ready || busy || keyboardField || connecting) return;
@@ -533,6 +921,11 @@
       else selectTab('wardrobe');
     }
     const selected = input || get(get('collection-picker').hidden ? 'query' : 'collection-query');
+    openFieldKeyboard(selected);
+  }
+
+  function openFieldKeyboard(selected) {
+    if (keyboardField) return;
     const alreadyFocused = document.activeElement === selected;
     focus(selected);
     if (!wideEditor.matches) selected.scrollIntoView({ block:'start' });
@@ -1043,10 +1436,251 @@
     get('privacy-toggle').setAttribute('aria-expanded', String(!policy.hidden));
     drawSavedPage(savedPage);
   };
+
+  function modelData(bytes) {
+    const raw = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
+    const view = new DataView(raw.buffer, raw.byteOffset, raw.byteLength);
+    if (view.getUint32(0, true) !== 0x46546c67 || view.getUint32(4, true) !== 2)
+      throw new Error('360sona returned an invalid model.');
+    const length = view.getUint32(12, true);
+    const doc = JSON.parse(new TextDecoder().decode(raw.subarray(20, 20 + length)));
+    if (doc.buffers.length !== 1 || doc.buffers[0].uri) throw new Error('The model uses an unsupported buffer layout.');
+    return { doc, bin:raw.subarray(28 + length), chunks:[], size:0 };
+  }
+
+  function encodeModel(model) {
+    const aligned = size => Math.ceil(size / 4) * 4;
+    const binStart = aligned(model.bin.length);
+    const byteLength = aligned(binStart + model.size);
+    model.doc.buffers[0].byteLength = byteLength;
+    const metadata = new TextEncoder().encode(JSON.stringify(model.doc));
+    const jsonLength = aligned(metadata.length);
+    const bytes = new Uint8Array(28 + jsonLength + byteLength);
+    const view = new DataView(bytes.buffer);
+    [0x46546c67, 2, bytes.length, jsonLength, 0x4e4f534a].forEach((value, i) => view.setUint32(4*i, value, true));
+    bytes.fill(32, 20, 20 + jsonLength);
+    bytes.set(metadata, 20);
+    view.setUint32(20 + jsonLength, byteLength, true);
+    view.setUint32(24 + jsonLength, 0x004e4942, true);
+    const start = 28 + jsonLength;
+    bytes.set(model.bin, start);
+    for (const [offset, buffer] of model.chunks) bytes.set(buffer, start + binStart + offset);
+    return bytes;
+  }
+
+  function copyModelResources(source, target) {
+    const cache = new Map();
+    function copy(table, index, remap = () => {}) {
+      if (index === undefined) return undefined;
+      const key = `${table}:${index}`;
+      if (cache.has(key)) return cache.get(key);
+      const record = structuredClone(source.doc[table][index]);
+      remap(record);
+      const dest = (target.doc[table] ??= []);
+      const result = dest.push(record) - 1;
+      cache.set(key, result);
+      return result;
+    }
+    const bufferView = index => copy('bufferViews', index, record => {
+      const start = record.byteOffset ?? 0;
+      const offset = target.size;
+      target.chunks.push([offset, source.bin.subarray(start, start + record.byteLength)]);
+      target.size += Math.ceil(record.byteLength / 4) * 4;
+      record.byteOffset = Math.ceil(target.bin.length / 4) * 4 + offset;
+    });
+    const accessor = index => copy('accessors', index, record => {
+      record.bufferView = bufferView(record.bufferView);
+      if (record.sparse) for (const field of ['indices','values'])
+        record.sparse[field].bufferView = bufferView(record.sparse[field].bufferView);
+    });
+    const texture = index => copy('textures', index, record => {
+      record.sampler = copy('samplers', record.sampler);
+      const image = index => copy('images', index, record => { record.bufferView = bufferView(record.bufferView); });
+      record.source = image(record.source);
+      for (const extension of Object.values(record.extensions ?? {}))
+        if (extension.source !== undefined) extension.source = image(extension.source);
+    });
+    const material = index => copy('materials', index, record => {
+      function mapTextures(entry) {
+        for (const [key, value] of Object.entries(entry)) {
+          if (!value || typeof value !== 'object') continue;
+          if (key.endsWith('Texture') && Number.isInteger(value.index)) value.index = texture(value.index);
+          else mapTextures(value);
+        }
+      }
+      mapTextures(record);
+    });
+    const attributes = entry => {
+      for (const key of Object.keys(entry)) entry[key] = accessor(entry[key]);
+    };
+    const mesh = index => copy('meshes', index, record => {
+      for (const primitive of record.primitives) {
+        attributes(primitive.attributes);
+        for (const morph of primitive.targets ?? []) attributes(morph);
+        primitive.indices = accessor(primitive.indices);
+        primitive.material = material(primitive.material);
+      }
+    });
+    return { accessor, material, mesh };
+  }
+
+  function outfitModel(source, items, avatar) {
+    const doc = structuredClone(source.doc);
+    for (const table of ['meshes','materials','images','textures','samplers','accessors','bufferViews','animations'])
+      delete doc[table];
+    const target = { doc, bin:new Uint8Array(), chunks:[], size:0 };
+    const copy = copyModelResources(source, target);
+    for (const node of doc.nodes) {
+      if (node.mesh === undefined) continue;
+      if (clothingMeshes.has(source.doc.meshes[node.mesh].name.toLowerCase())) node.mesh = copy.mesh(node.mesh);
+      else { delete node.mesh; delete node.skin; }
+    }
+    if (!doc.meshes?.length) throw new Error('This outfit has no clothing to export.');
+    // Keep the editor's exact head and fitted hair available to the mod builder.
+    // Unreferenced meshes leave the visible GLB scene clothing-only.
+    const helmetHead = source.doc.meshes.findIndex(mesh => mesh.name === 'head');
+    const hair = source.doc.meshes.findIndex(mesh => mesh.name === 'hair');
+    if (hair !== -1) copy.mesh(hair);
+    const neutral = doc.meshes[copy.mesh(helmetHead)].primitives;
+    const original = avatar.doc.meshes.find(mesh => mesh.name === 'head').primitives;
+    if (neutral.length !== original.length) throw new Error('The outfit changed the avatar’s face materials.');
+    const extras = doc.extras ??= {};
+    extras.steamboyOutfitItems = items;
+    extras.steamboyOutfitHead = true;
+    const face = copyModelResources(avatar, target);
+    extras.steamboyFaceExpressions = Object.fromEntries(
+      Object.entries(avatar.doc.extras?.steamboyFaceExpressions ?? {}).map(([expression, materials]) =>
+        [expression, Object.fromEntries(neutral.map((primitive, index) =>
+          [primitive.material, face.material(materials[original[index].material])]))]));
+    for (const skin of doc.skins) skin.inverseBindMatrices = copy.accessor(skin.inverseBindMatrices);
+    return encodeModel(target);
+  }
+
+  async function getModel(manifest) {
+    if (!plainModelExport) throw new Error('The plain-colour exporter is unavailable.');
+    const model = await timeout(runtime.glb(), 45000);
+    if (model.manifest !== manifest || !model.glb?.byteLength) throw new Error('360sona returned an invalid model.');
+    return model.glb instanceof Uint8Array ? model.glb : new Uint8Array(model.glb);
+  }
+
+  async function addUncoveredAppearance(target, manifest) {
+    if (!target.doc.meshes.some(mesh => mesh.name === 'headwear')) return;
+    try {
+      await timeout(runtime.remove('headwear'));
+      const uncovered = modelData(await getModel(await timeout(runtime.manifest())));
+      const joints = ({doc}) => doc.skins[0].joints.map(index => doc.nodes[index].name).join('|');
+      if (joints(target) !== joints(uncovered)) throw new Error('The uncovered head uses a different rig.');
+      const copy = copyModelResources(uncovered, target);
+      for (const name of ['hair','glasses']) {
+        const mesh = uncovered.doc.meshes.findIndex(mesh => mesh.name === name);
+        // Keep the uncovered meshes available to mods without drawing them over the hat.
+        if (mesh !== -1) target.doc.meshes[copy.mesh(mesh)].name = name + '_uncovered';
+      }
+      const extras = target.doc.extras ??= {};
+      extras.steamboyUncoveredHair = true;
+      extras.steamboyUncoveredGlasses = true;
+    } finally {
+      await timeout(runtime.avatar(manifest));
+    }
+  }
+
+  async function addFaceTextures(target, manifest) {
+    const presets = {
+      happy: { brow:'RAISED', eye:'HAPPY', mouth:'LAUGHING' },
+      focused: { brow:'NEUTRAL', eye:'NEUTRAL', mouth:'SAD' },
+      surprised: { brow:'RAISED', eye:'SHOCKED', mouth:'SHOCKED' },
+      overheated: { brow:'CONFUSED', eye:'YAWNING', mouth:'PHONETIC_O' },
+      shivering: { brow:'SAD', eye:'SAD', mouth:'ANGRY' }
+    };
+    const faceMaterials = model => model.doc.meshes.find(mesh => mesh.name === 'head')
+      ?.primitives.map(primitive => primitive.material) ?? [];
+    const image = (model, material) => {
+      const texture = model.doc.materials[material].pbrMetallicRoughness.baseColorTexture.index;
+      const source = model.doc.textures[texture].source;
+      const view = model.doc.bufferViews[model.doc.images[source].bufferView];
+      const start = view.byteOffset ?? 0;
+      return model.bin.subarray(start, start + view.byteLength);
+    };
+    const original = faceMaterials(target);
+    if (!original.length) return;
+    const neutral = image(target, original[0]);
+    const expressions = {};
+    try {
+      const catalog = await timeout(runtime.faces(), 5000);
+      let index = 0;
+      for (const [name, face] of Object.entries(presets)) {
+        get('status').textContent = 'Exporting expression ' + (++index) + ' of ' + Object.keys(presets).length;
+        const indices = Object.fromEntries(Object.entries(face).map(([part, value]) => [part, catalog[part].indexOf(value)]));
+        if (Object.values(indices).includes(-1)) continue;
+        await timeout(runtime.face(indices), 5000);
+        const posed = modelData(await getModel(manifest));
+        const materials = faceMaterials(posed);
+        if (materials.length !== original.length) continue;
+        const changed = image(posed, materials[0]);
+        if (neutral.length === changed.length && neutral.every((value, index) => value === changed[index])) break;
+        const copy = copyModelResources(posed, target);
+        expressions[name] = Object.fromEntries(original.map((material, index) => [material,copy.material(materials[index])]));
+      }
+    } catch {
+      // A failed optional expression export must not discard the neutral avatar.
+    } finally {
+      try { await timeout(runtime.face(null), 5000); } catch { /* The editor is closing. */ }
+    }
+    if (Object.keys(expressions).length) (target.doc.extras ??= {}).steamboyFaceExpressions = expressions;
+  }
+
+  async function exportAvatarModels(manifest) {
+    modelExports.clear();
+    get('status').textContent = 'Exporting avatar model…';
+    const target = modelData(await getModel(manifest));
+    await addUncoveredAppearance(target, manifest);
+    get('status').textContent = 'Exporting facial expressions…';
+    await addFaceTextures(target, manifest);
+    const avatarBytes = encodeModel(target);
+    const assigned = Object.entries(assignedOutfits).filter(([, outfit]) => outfit);
+    if (assigned.length) {
+      const avatar = modelData(avatarBytes);
+      const exported = new Map();
+      try {
+        // applyOutfit reconciles the current items and verifies the result. Restore
+        // the original preview once, even if a later outfit fails.
+        for (const [slot, outfit] of assigned) {
+          const label = outfitDesignations[slot];
+          get('status').textContent = 'Refreshing ' + label + '…';
+          const key = JSON.stringify(outfit.items);
+          try {
+            if (!exported.has(key)) {
+              await applyOutfit(outfit);
+              const source = modelData(await getModel(await timeout(runtime.manifest())));
+              exported.set(key, outfitModel(source, outfit.items, avatar));
+            }
+            modelExports.set(slot, exported.get(key));
+          } catch (error) { throw new Error(label + ' — ' + error.message); }
+        }
+      } finally {
+        await timeout(runtime.avatar(manifest));
+        if (previewingProp) await timeout(runtime.play('Prop'));
+      }
+    }
+    get('status').textContent = 'Writing model files…';
+    modelExports.set('horizon-avatar', avatarBytes);
+    return Object.fromEntries(Array.from(modelExports, ([slot, bytes]) => [slot, bytes.byteLength]));
+  }
+
+  async function exportForMods() {
+    setSaving(true);
+    try {
+      const modelSizes = await exportAvatarModels(await timeout(runtime.manifest()));
+      host.postMessage({ action:'export-models', modelSizes });
+    } catch (error) {
+      host.postMessage({ action:'export-models', modelError:error.message });
+    }
+  }
+
   get('save').onclick = async () => {
     if (!ready || busy || connecting) return;
-    setBusy(true);
-    saving = true;
+    if (outfitEdit) { selectTab('outfits'); openOutfitDialog('save'); return; }
+    setSaving(true);
     get('status').textContent = 'Saving avatar…';
     try {
       // Keep the home screen's standing portrait independent of the preview pose.
@@ -1054,32 +1688,55 @@
         await timeout(runtime.play('idle'));
         previewingProp = false;
       }
-      await timeout(runtime.shot('full'));
       const manifest = await timeout(runtime.manifest());
+      const name = get('avatar-name').value.trim();
+      // Use the actual recipes selected by restoreDesignations, including local edits.
+      const recipes = Object.keys(outfitDesignations).map(slot => assignedOutfits[slot]?.items ?? null);
+      if (exportModel && plainModelExport && manifest === initialManifest && name === initialName) {
+        await timeout(new Promise(resolve => {
+          continueSave = resolve;
+          host.postMessage({ action:'check-save', manifest, name, recipes });
+        })).finally(() => { continueSave = null; });
+      }
+      await timeout(runtime.shot('full'));
       const image = await timeout(runtime.snapshot());
+      await timeout(runtime.shot('face'));
+      const portrait = await timeout(runtime.snapshot());
+      await timeout(runtime.shot(get('camera').value));
       if (!exportModel) {
-        host.postMessage({ action:'save', manifest, image });
+        host.postMessage({ action:'save', manifest, image, portrait, name });
         return;
       }
-      modelBytes = null;
-      let modelError;
-      get('status').textContent = 'Exporting avatar model…';
+      let modelSizes = {}, modelError;
       try {
-        if (!plainModelExport) throw new Error('The plain-colour exporter is unavailable.');
-        const model = await timeout(runtime.glb(), 45000);
-        if (model.manifest !== manifest || !model.glb?.byteLength) throw new Error('360sona returned an invalid model.');
-        modelBytes = model.glb instanceof Uint8Array ? model.glb : new Uint8Array(model.glb);
-      } catch (error) { modelError = error.message; }
-      host.postMessage({ action:'save', manifest, image, modelSize:modelBytes?.byteLength ?? 0, modelError });
+        modelSizes = await exportAvatarModels(manifest);
+      } catch (error) {
+        modelError = error.message;
+        modelExports.clear();
+      }
+      host.postMessage({ action:'save', manifest, image, portrait, name, recipes, modelSizes, modelError });
     } catch (error) {
       get('status').textContent = error.message;
-      saving = false;
-      setBusy(false);
+      setSaving(false);
     }
   };
 
-  window.steamboyModelChunk = (offset, length) => {
-    const bytes = modelBytes.subarray(offset, offset + length);
+  host.addEventListener('sharedbufferreceived', event => {
+    const buffer = event.getBuffer();
+    const { id, name } = event.additionalData;
+    try {
+      const model = modelExports.get(name);
+      if (!model || model.byteLength !== buffer.byteLength) return;
+      new Uint8Array(buffer).set(model);
+      modelExports.delete(name);
+    } finally {
+      host.releaseBuffer(buffer);
+    }
+    host.postMessage('model-ready:' + id);
+  });
+
+  window.steamboyModelChunk = (slot, offset, length) => {
+    const bytes = modelExports.get(slot).subarray(offset, offset + length);
     if (typeof bytes.toBase64 === 'function') return bytes.toBase64();
     let binary = '';
     for (let i = 0; i < bytes.length; i += 16384) binary += String.fromCharCode(...bytes.subarray(i, i + 16384));
@@ -1129,6 +1786,14 @@
     try {
       plainModelExport = Boolean(data.runtimePage);
       exportModel = data.exportModel === true;
+      storageKey = data.storageKey ?? '';
+      get('avatar-name').value = data.name ?? '';
+      get('avatar-name').placeholder = data.defaultName;
+      favourites = loadItems('favourites');
+      recentlyWorn = loadItems('recently-worn');
+      outfits = readOutfits();
+      restoreDesignations(data.assignedOutfits ?? {});
+      drawOutfits();
       // Set the renderer address before connecting the iframe so it never opens the cached default page.
       runtime = new SonaRuntime(document.createElement('div'));
       if (plainModelExport) runtime.frame.src = data.runtimePage;
@@ -1140,23 +1805,37 @@
       } else syncAppearance(await timeout(runtime.starter(1)));
       await timeout(runtime.shot('full'));
       await timeout(runtime.drag(true));
+      initialManifest = await timeout(runtime.manifest(), 3000).catch(() => null);
+      initialName = get('avatar-name').value.trim();
       ready = true;
       void updateWorn();
-      get('appearance').inert = get('body-parts').inert = get('wardrobe').inert = false;
+      get('appearance').inert = get('body-parts').inert = get('wardrobe').inert = get('outfits').inert = false;
       setBusy(false);
       get('status').textContent = '';
       if (browsing()) firstPage();
+      if (data.exportOnly) { await exportForMods(); return; }
+      if (data.outfitSlot && Object.hasOwn(outfitDesignations, data.outfitSlot)) {
+        await beginOutfitEdit(assignedOutfits[data.outfitSlot], data.outfitSlot);
+        return;
+      }
       if (document.activeElement === document.body || document.activeElement.tagName === 'IFRAME') focus(controls()[0]);
     } catch (error) {
+      if (data.exportOnly) { host.postMessage({ action:'export-models', modelError:error.message }); return; }
       get('status').textContent = error.message || 'The 360sona editor could not start.';
       get('retry').hidden = false;
     }
   }
   host.addEventListener('message', async ({ data }) => {
-    if (data.pad) { window.steamboyPad(data.pad); return; }
+    if (data.pad) { setKeyboardPrompts(false); window.steamboyPad(data.pad); return; }
     switch (data.kind) {
-      case 'start': await initialize(data); break;
+      case 'start': setKeyboardPrompts(Boolean(data.keyboard)); await initialize(data); break;
       case 'slots': showSlots(data.slots); break;
+      case 'profile-picker-closed':
+        profilePickerOpen = false;
+        setBusy(false);
+        focus(profilePickerFocus);
+        profilePickerFocus = null;
+        break;
       case 'keyboard-key':
         if (keyboardField?.id === data.field) typeSearchKey(keyboardField, data.key);
         break;
@@ -1164,7 +1843,7 @@
         const field = keyboardField;
         keyboardField = null;
         if (field?.id === data.field && field.getClientRects().length) {
-          focus(field);
+          focus(data.submit && field.id === 'outfit-name' && field.value.trim() ? get('outfit-ok') : field);
           if (data.submit && field.id === 'query' && filter !== field.value.trim()) get('search').requestSubmit();
         }
         if (data.saveAvatar) get('save').click();
@@ -1189,10 +1868,16 @@
           return 'Press Start to save to Horizon.';
         });
         break;
+      case 'export-required': continueSave?.(); break;
       case 'save-error':
+        modelExports.clear();
         get('status').textContent = data.error;
-        saving = false;
-        setBusy(false);
+        setSaving(false);
+        break;
+      case 'outfits-designated':
+        if (data.error) pendingDesignations?.reject(new Error(data.error));
+        else pendingDesignations?.resolve();
+        pendingDesignations = null;
         break;
     }
   });

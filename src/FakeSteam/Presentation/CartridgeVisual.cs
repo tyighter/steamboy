@@ -168,8 +168,7 @@ internal static class CartridgeVisual
         if(layout.CenterOffset is {Length:2} offset)layout=layout with{Pivot=[layout.Pivot[0]+offset[0],layout.Pivot[1]+offset[1]]};
         layout=layout with{DiscDiameter=layout.DiscDiameter*Math.Clamp(layout.DiameterScale,.6,1.4)};
         var crop = preview?.Crop ?? theme.MediaCropFor(game);
-        var customPath = preview?.ImagePath ?? theme.MediaImageFor(game);
-        var sourcePath = customPath ?? theme.SteamArt(game, SteamArtworkSlot.Wide);
+        var sourcePath = preview is { } draft ? draft.ImagePath : theme.MediaArtworkFor(game, theme.UsesSquareMedia(game));
         var sourceImage = theme.BoxImage(sourcePath, 900);
         var label = sourceImage ?? (key == "nonsteam" ? HandwrittenTitle(game.Name) : null);
         if (label is null && (layout.GreenLabel || key is "default" or EpicLibrary.Key)) label = DefaultTitle(game.Name);

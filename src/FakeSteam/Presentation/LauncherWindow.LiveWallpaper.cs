@@ -1,5 +1,4 @@
 using System.ComponentModel;
-using System.Globalization;
 using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Media.Imaging;
@@ -17,31 +16,39 @@ public partial class LauncherWindow
     {
         public CancellationTokenSource Cancellation { get; } = new();
         public Task? CancellationCompletion { get; set; }
+        public TaskCompletionSource Closed { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
     }
 
     private LiveWallpaperSelection? liveWallpaper;
     private LiveWallpaperSelection? pendingScene;
     private LiveWallpaperSelection? failedLiveScene;
     private volatile bool wallpaperPickerOpen;
+    private bool WallpaperFramesDeferred => wallpaperPickerOpen || screenSnipYielding || yieldedForAppSwitch || avatarEditorOpen;
     private LiveWallpaperRequest? liveWallpaperRequest;
-    private IntPtr liveWallpaperWindow;
+    private Task reclaimWallpaperWindows = Task.CompletedTask;
+
+    internal void ReclaimWallpaperWindows() =>
+        reclaimWallpaperWindows = Task.Run(() => WallpaperImport.CloseAbandonedRenderers(log));
 
     private void StopLiveWallpaper(bool clearFrame = true)
     {
         var request = liveWallpaperRequest;
-        var window = liveWallpaperWindow;
-        liveWallpaperRequest = null;
-        liveWallpaperWindow = IntPtr.Zero;
-        if (request is not null) request.CancellationCompletion = request.Cancellation.CancelAsync();
-        if (window != IntPtr.Zero) PostMessage(window, 0x0010, IntPtr.Zero, IntPtr.Zero); // WM_CLOSE
-        if (request is not null) CrashDiagnostics.WallpaperStage("Stopped");
-        if (clearFrame) WallpaperScene.Source = null;
+        if (request is { CancellationCompletion: null })
+        {
+            request.CancellationCompletion = request.Cancellation.CancelAsync();
+            CrashDiagnostics.WallpaperStage("Stopping");
+        }
+        if (clearFrame)
+        {
+            WallpaperScene.Source = null;
+            CarouselMotion.Fade(WallpaperScene, 0, animate: false);
+        }
     }
 
     private void UpdateLiveWallpaper()
     {
         if (wallpaperAudioFade is not null) return;
-        if (!startupComplete || !WallpaperPlaybackVisible || wallpaperGameHandoff)
+        if (ExitResident || (!startupComplete && !preparingForegroundMedia) || !WallpaperPlaybackVisible || wallpaperGameHandoff)
         {
             StopLiveWallpaper(clearFrame: false);
             return;
@@ -59,7 +66,7 @@ public partial class LauncherWindow
         using var cancellation = request.Cancellation;
         liveWallpaperRequest = request;
         var token = cancellation.Token;
-        var title = "SteamBoy live wallpaper " + Guid.NewGuid().ToString("N")[..10];
+        const string title = WallpaperImport.RendererTitle;
         try
         {
             var bounds = Desktop.BackgroundWindowBounds(this);
@@ -67,6 +74,7 @@ public partial class LauncherWindow
             bounds.X = checked((int)SystemParameters.VirtualScreenLeft - 4096);
             var libraries = library.Libraries;
             var fallbackPoster = theme?.Poster;
+            await reclaimWallpaperWindows.WaitAsync(token);
             CrashDiagnostics.WallpaperStage($"Preparing {scene.Title}");
             await Task.Run(async () =>
             {
@@ -76,28 +84,22 @@ public partial class LauncherWindow
                 CrashDiagnostics.WallpaperStage($"Starting Wallpaper Engine for {scene.Title}");
                 await WallpaperImport.EnsureRendererRunning(executable, token).ConfigureAwait(false);
                 token.ThrowIfCancellationRequested();
-                WallpaperImport.Command(executable, "-control", "openWallpaper", "-file", scene.Project, "-playInWindow", title,
-                    "-width", bounds.Width.ToString(CultureInfo.InvariantCulture), "-height", bounds.Height.ToString(CultureInfo.InvariantCulture),
-                    "-borderless", "true", "-activate", "false", "-x", bounds.X.ToString(CultureInfo.InvariantCulture));
                 try
                 {
+                    await WallpaperImport.OpenRendererWindow(executable, scene.Project, bounds).ConfigureAwait(false);
                     var window = await WallpaperImport.FindRendererWindow(title, token).ConfigureAwait(false);
-                    CrashDiagnostics.WallpaperStage($"Disabling input to {scene.Title}");
-                    // Win32 window-style changes can wait on Wallpaper Engine's message thread.
-                    await Task.Run(() => Desktop.PlaceBackgroundWindow(window, bounds), token)
-                        .WaitAsync(TimeSpan.FromSeconds(5), token).ConfigureAwait(false);
-                    await Dispatcher.InvokeAsync(() =>
-                    {
-                        token.ThrowIfCancellationRequested();
-                        liveWallpaperWindow = window;
-                    }, DispatcherPriority.Background, token).Task.ConfigureAwait(false);
+                    CrashDiagnostics.WallpaperStage($"Moving {scene.Title} off the display");
+                    await Desktop.PlaceBackgroundWindow(window, bounds, token).ConfigureAwait(false);
                     if (scene.Properties.Count > 0)
+                    {
+                        CrashDiagnostics.WallpaperStage($"Applying options for {scene.Title}");
                         await WallpaperImport.ApplyProperties(executable, title, scene.Properties, token).ConfigureAwait(false);
+                    }
                     var poster = ReadWallpaperImage(scene.Thumbnail) ?? ThemeAssets.Image(fallbackPoster, 1920);
                     CrashDiagnostics.WallpaperStage($"Capturing first frame of {scene.Title}");
                     await CaptureLiveWallpaper(scene, window, poster, token).ConfigureAwait(false);
                 }
-                finally { WallpaperImport.CloseRendererWindow(executable, title, log); }
+                finally { await WallpaperImport.CloseRendererWindow(executable, title, log).ConfigureAwait(false); }
             }, token);
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested) { }
@@ -105,7 +107,6 @@ public partial class LauncherWindow
             TimeoutException or InvalidOperationException or ArgumentException or NotSupportedException)
         {
             if (token.IsCancellationRequested) return;
-            liveWallpaperWindow = IntPtr.Zero;
             failedLiveScene = scene;
             CrashDiagnostics.WallpaperStage($"Failed to render {scene.Title}");
             log.Write($"Live wallpaper {scene.Title} failed: {ex}");
@@ -121,8 +122,18 @@ public partial class LauncherWindow
         }
         finally
         {
-            if (ReferenceEquals(liveWallpaperRequest, request)) liveWallpaperRequest = null;
-            if (request.CancellationCompletion is { } completion) await completion;
+            if (request.CancellationCompletion is { } completion)
+            {
+                await completion;
+                if (ReferenceEquals(liveWallpaperRequest, request))
+                {
+                    liveWallpaperRequest = null;
+                    CrashDiagnostics.WallpaperStage("Stopped");
+                    UpdateLiveWallpaper();
+                }
+            }
+            else if (ReferenceEquals(liveWallpaperRequest, request)) liveWallpaperRequest = null;
+            request.Closed.TrySetResult();
         }
     }
 
@@ -137,7 +148,7 @@ public partial class LauncherWindow
         while (await cadence.WaitForNextTickAsync(token).ConfigureAwait(false))
         {
             if (!IsWindow(window)) throw new IOException("The Wallpaper Engine scene window closed.");
-            if (wallpaperPickerOpen)
+            if (WallpaperFramesDeferred)
             {
                 deadline = Environment.TickCount64 + 10000;
                 continue;
@@ -155,13 +166,14 @@ public partial class LauncherWindow
                 await Dispatcher.InvokeAsync(() =>
                 {
                     token.ThrowIfCancellationRequested();
-                    if (wallpaperPickerOpen) return;
+                    if (WallpaperFramesDeferred || Desktop.ScreenCaptureShortcutDown()) return;
                     if (!WallpaperWindowCapture.TryPresent(frame, ref image)) return;
                     if (!started)
                     {
                         started = true;
                         CrashDiagnostics.WallpaperStage($"Playing {scene.Title} ({frame.Width} × {frame.Height})");
                         log.Write($"Live wallpaper {scene.Title} supplied its first frame ({frame.Width} × {frame.Height}).");
+                        if (Environment.TickCount64 < returnFocusUntil) _ = VerifyWallpaperReturn(returnFocusUntil);
                         StopWallpaperVideo();
                         if (ReferenceEquals(pendingScene, scene))
                         {
@@ -174,8 +186,11 @@ public partial class LauncherWindow
                         }
                     }
                     if (WallpaperScene.Source == image) return;
+                    var firstVisibleFrame = WallpaperScene.Source is null;
+                    if (firstVisibleFrame) CarouselMotion.Fade(WallpaperScene, 0, animate: false);
                     WallpaperScene.Source = image;
                     FrameWallpaper();
+                    if (firstVisibleFrame) CarouselMotion.Fade(WallpaperScene, 1, animate: true);
                 }, DispatcherPriority.Background, token).Task.ConfigureAwait(false);
                 if (started) deadline = Environment.TickCount64 + 10000;
             }
@@ -199,7 +214,4 @@ public partial class LauncherWindow
     [return: MarshalAs(UnmanagedType.Bool)]
     private static extern bool IsWindow(IntPtr window);
 
-    [DllImport("user32.dll")]
-    [return: MarshalAs(UnmanagedType.Bool)]
-    private static extern bool PostMessage(IntPtr window, uint message, IntPtr wParam, IntPtr lParam);
 }

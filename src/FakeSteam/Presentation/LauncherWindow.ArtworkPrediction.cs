@@ -11,13 +11,17 @@ public partial class LauncherWindow
     private void SetupArtworkPrediction(){artworkIdle.Tick+=(_,_)=>{artworkIdle.Stop();_=WarmPredictedArtwork();};Closed+=(_,_)=>{artworkIdle.Stop();artworkPrediction?.Cancel();};}
     private void QueueArtworkPrediction(){
         if(theme is null||!startupComplete||busy||artworkActivities.Count>0||collectionOpening||settingsOpen||!IsActive||adventureEnabled||horizonEnabled||switchEnabled)return;
+        // Standard already prepares the collection window and both overscan edges.
+        if (ThemeIndex == 0 && !detailsOpen && shelf is Shelf.Collections or Shelf.Members)
+        {
+            artworkIdle.Stop();
+            artworkPrediction?.Cancel();
+            artworkPlan = "";
+            return;
+        }
         IReadOnlyList<Game> row=detailsOpen&&Selected is {} detail?[detail]:xmbEnabled?XmbGames:bladesEnabled?BladesGames:shelf==Shelf.Members?openCollection?.Games??[]:recent;
         var index=Selected is {} game?row.ToList().FindIndex(g=>g.Key==game.Key):0;
         var collections=Array.Empty<SteamCollection>();
-        if(shelf==Shelf.Collections&&!xmbEnabled&&!bladesEnabled){
-            var indices=StandardCollectionIndices;var ci=Math.Max(0,Array.IndexOf(indices,collectionIndex));
-            collections=indices.Skip(Math.Max(0,ci-1)).Take(ci==0?2:3).Select(i=>library.Collections[i]).ToArray();
-        }
         if(xmbEnabled||bladesEnabled){var center=xmbEnabled?xmbColumn-1:bladesPage==0?(bladesInCollection?bladesCollection:bladesFocus):-1;
             collections=(xmbEnabled ? XmbConsoles : BrowseCollections).Skip(Math.Max(0,center-1)).Take(center>=0?3:0).ToArray();}
         // Recents is bounded to 30 games. Prepare it in carousel order so quick repeats don't keep restarting the worker.

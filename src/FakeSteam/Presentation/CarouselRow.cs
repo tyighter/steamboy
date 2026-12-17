@@ -9,8 +9,10 @@ namespace FakeSteam.Presentation;
 
 internal sealed class CarouselRow : Canvas
 {
-    private sealed record Tile(Grid Root, CarouselVisual Visual, ScaleTransform Scale, TranslateTransform Offset, BitmapCache Cache);
+    private sealed record Tile(Grid Root, CarouselVisual Visual, ScaleTransform Scale, TranslateTransform Offset,
+        BitmapCache Cache, Border Hit, GameCase.CaseKey? Key);
     private readonly Dictionary<int, Tile> tiles = new();
+
     private Func<int, CarouselVisual>? create;
     private Func<int, string>? name;
     private Action<int>? clicked;
@@ -18,8 +20,9 @@ internal sealed class CarouselRow : Canvas
     private double featuredNeighborDepth;
     private int count;
     private int itemsVersion, windowStart, windowEnd;
-    private readonly HashSet<int> preparingTiles = [];
-    internal Func<int,Task>? PrepareEnteringTile { get; set; }
+    private readonly Dictionary<int, Task<PreparedCover?>> preparingTiles = [];
+    private Task nextTileFrame = Task.CompletedTask;
+    internal Func<int,Task<PreparedCover?>>? PrepareEnteringTile { get; set; }
 
     private int selected;
     private int first;
@@ -28,6 +31,9 @@ internal sealed class CarouselRow : Canvas
     private bool unfold;
     private bool folding;
     private bool ready;
+    private HomeAvatarFigure? standingAvatar;
+    private readonly TranslateTransform avatarOffset = new();
+    private bool avatarFitQueued;
     private double arrangedHeight;
     private int? previewIndex;
     private const double GameScale = 1.28, GameScaleOrigin = .738;
@@ -106,9 +112,8 @@ internal sealed class CarouselRow : Canvas
     public void SetItems(int length, bool squareTiles, Func<int, CarouselVisual> factory, Func<int, string> title,
         Action<int> onClick, bool animateEntry = false, CarouselVisual? firstFeatured = null, double firstCaseDepth = 0)
     {
-        folding=false;itemsVersion++;Children.Clear();
+        folding=false;CancelPrime();Children.Clear();
         tiles.Clear();
-        preparingTiles.Clear();
         previewIndex = null;
         create = factory;
         name = title;
@@ -128,6 +133,15 @@ internal sealed class CarouselRow : Canvas
         selected = index;
         focused = active;
         if (changed || !ready) ArrangeTiles(animate);
+    }
+
+    internal void SetStandingAvatar(HomeAvatarFigure? avatar)
+    {
+        if (ReferenceEquals(standingAvatar, avatar)) return;
+        if (standingAvatar is not null) Children.Remove(standingAvatar);
+        standingAvatar = avatar;
+        if (avatar is not null) avatar.RenderTransform = avatarOffset;
+        ready = false;
     }
 
     internal FrameworkElement? ArtworkElement(int index) => tiles.TryGetValue(index,out var tile)?tile.Visual.Element:null;
@@ -187,7 +201,7 @@ internal sealed class CarouselRow : Canvas
             tile.Visual.SetOutline?.Invoke(selectorVisible && !preview && focused && index == selected);
     }
 
-    private void ArrangeTiles(bool animate,int preparedIndex=-1)
+    private void ArrangeTiles(bool animate,int preparedIndex=-1,PreparedCover? prepared=null)
     {
         if (folding || DeferRendering || create is null || name is null || ActualWidth <= 0 || ActualHeight <= 0 || count == 0) return;
         var layoutHeight=square?Height:ActualHeight;
@@ -203,6 +217,8 @@ internal sealed class CarouselRow : Canvas
         var selectedEdge = flatHalf * ScaleFor(selected);
         var extra = 0.0;
         var featuredX = 0.0;
+        var avatarGap = standingAvatar is null ? 0 : Math.Clamp(layoutHeight * .46, 170, 300);
+        var avatarLeft = leadingInset + width * .85;
         if (featured is not null)
         {
             var caseLeft = ActualWidth;
@@ -217,8 +233,15 @@ internal sealed class CarouselRow : Canvas
                 extra = Math.Max(0, 2 * clearance - caseLeft);
             }
             featuredX = (caseLeft + extra) * .5 - width * featured.FeaturedCenter;
+            avatarLeft = count > 1 ? caseLeft + extra :
+                featuredX + width * (featured.FeaturedCenter + featured.FeaturedRadius * ScaleFor(0));
         }
-        var visible=Math.Max(1,(int)Math.Floor((ActualWidth-extra-width-16)/step)+1);
+        else if (count > 1)
+        {
+            avatarLeft = leadingInset + step + Math.Sign(1 - selected) * neighborSpread +
+                width * (.5 - GameCase.LeftExtent(0, CoverAngle(1), outlined: false, square: square) * ScaleFor(1));
+        }
+        var visible=Math.Max(1,(int)Math.Floor((ActualWidth-extra-avatarGap-width-16)/step)+1);
         var anchor=Math.Min(2,visible-1);
         // The selector stays in slot three while the row travels in either direction.
         // At the ends it can move freely through the remaining visible items.
@@ -237,13 +260,13 @@ internal sealed class CarouselRow : Canvas
         var expanding = unfold && CarouselMotion.Enabled;
         var newTiles=new HashSet<int>();
         for(var index=start;index<end;index++){
-            if(tiles.ContainsKey(index)||Progressive||preparingTiles.Contains(index))continue;
-            if(index!=preparedIndex&&(index!=0||featured is null)&&ready&&PrepareEnteringTile is { } prepare)
+            if (tiles.ContainsKey(index) || (index != preparedIndex && (Progressive || preparingTiles.ContainsKey(index)))) continue;
+            if(index!=preparedIndex&&(index!=0||featured is null)&&PrepareEnteringTile is { } prepare)
             {
                 _=LoadEnteringTile(index,prepare);
                 continue;
             }
-            EnsureTile(index);
+            EnsureTile(index,index==preparedIndex?prepared:null);
             newTiles.Add(index);
         }
         double? entryScrollOffset = null;
@@ -256,10 +279,19 @@ internal sealed class CarouselRow : Canvas
         }
         for(var index=start;index<end;index++){
             if(!tiles.TryGetValue(index,out var tile))continue;var isNew=newTiles.Contains(index);
+            // A completed background load changes only its own slot. Selection,
+            // geometry and presentation changes still arrange the entire row.
+            if (preparedIndex >= 0 && ready && !isNew) continue;
             var current = tile!;current.Root.Visibility=Visibility.Visible;current.Root.Opacity=1;
             var chosen = index == selected;
             var active = focused && chosen;
-            current.Visual.Element.CacheMode=active?null:current.Cache;
+            // New compact collection tiles never need a full-size 570 DIP texture.
+            // Keep existing full-size caches for the shrink animation and grow a
+            // compact cache before expanding the row again.
+            if (square && (isNew || layoutHeight > arrangedHeight))
+                current.Cache.RenderAtScale = 1.5 * Math.Min(1, layoutHeight / 570);
+            var cache = active ? null : current.Cache;
+            if (current.Visual.Element.CacheMode != cache) current.Visual.Element.CacheMode = cache;
             current.Root.Width = square?TileWidth(570):width;
             current.Root.Height = square?570:ActualHeight;
             var x = TargetX(index);
@@ -287,18 +319,22 @@ internal sealed class CarouselRow : Canvas
 
             // Limit pointer hit testing to the painted center so overlapping cells are still clickable.
             var hitWidth = width * .62;
-            current.Root.Background = null;
-            var hit = current.Root.Children.OfType<Border>().FirstOrDefault();
-            if (hit is null)
-            {
-                hit = new Border { Background = Brushes.Transparent, HorizontalAlignment = HorizontalAlignment.Center,
-                    VerticalAlignment = VerticalAlignment.Center };
-                current.Root.Children.Add(hit);
-                current.Visual.Element.IsHitTestVisible = false;
-            }
+            var hit = current.Hit;
             hit.Width = hitWidth;
             hit.Height = layoutHeight * .75;
             if(square){hit.VerticalAlignment=VerticalAlignment.Top;hit.Margin=new Thickness(0,(570-layoutHeight)*.23+layoutHeight*.125,0,0);}
+        }
+        if (standingAvatar is { } avatar)
+        {
+            if (!Children.Contains(avatar)) Children.Add(avatar);
+            SetZIndex(avatar, count + 2);
+            var existingClearance = Math.Clamp(layoutHeight * .14, 32, 80);
+            avatar.Width = avatarGap + existingClearance;
+            FitStandingAvatar(avatar, layoutHeight);
+            var x = avatarLeft - first * step - existingClearance;
+            CarouselMotion.To(avatarOffset, TranslateTransform.XProperty, x, animate && ready);
+            avatar.Visibility = !FeaturedLaunching && x + avatar.Width > 0 && x < ActualWidth
+                ? Visibility.Visible : Visibility.Collapsed;
         }
         unfold = false;
         arrangedHeight = layoutHeight;
@@ -316,35 +352,112 @@ internal sealed class CarouselRow : Canvas
                 var touchingX = leadingInset + selected * step + direction * span * width + extra;
                 x = touchingX + (x - touchingX) * spacedBlend;
             }
-            return x - first * step + (square ? (width - TileWidth(570)) / 2 : 0);
+            return x + (index > 0 ? avatarGap : 0) - first * step + (square ? (width - TileWidth(570)) / 2 : 0);
         }
 
         double ScaleFor(int index) => index != selected ? 1 : !focused ? 1.05 : FocusedScale;
     }
 
-    private async Task LoadEnteringTile(int index,Func<int,Task> prepare)
+    private void FitStandingAvatar(HomeAvatarFigure avatar, double rowHeight)
+    {
+        Rect CaseBounds() => tiles.TryGetValue(1, out var next) ?
+            next.Visual.CoverBounds?.Invoke(next.Visual.Element, false) ?? Rect.Empty : Rect.Empty;
+
+        var bounds = CaseBounds();
+        if (!bounds.IsEmpty)
+        {
+            Fit(bounds);
+            return;
+        }
+        avatar.Height = rowHeight * .60;
+        SetTop(avatar, rowHeight * .14);
+        if (avatarFitQueued) return;
+        avatarFitQueued = true;
+        Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Loaded, new Action(() =>
+        {
+            avatarFitQueued = false;
+            if (ReferenceEquals(avatar, standingAvatar) && CaseBounds() is { IsEmpty: false } measured)
+                Fit(measured);
+        }));
+
+        void Fit(Rect measured)
+        {
+            avatar.Height = measured.Height / .98;
+            SetTop(avatar, measured.Bottom - avatar.Height);
+        }
+    }
+
+    // Rendering can fire several times within a display interval as new WPF
+    // viewports invalidate layout. Pace uploads by elapsed time instead.
+    private Task WaitForTileFrame()
+    {
+        var current = nextTileFrame;
+        nextTileFrame = NextFrame(current);
+        return current;
+
+        static async Task NextFrame(Task previous)
+        {
+            await previous;
+            await Task.Delay(1000 / CarouselMotion.TargetFramesPerSecond);
+            await System.Windows.Threading.Dispatcher.Yield(System.Windows.Threading.DispatcherPriority.Background);
+        }
+    }
+
+    internal void RefreshCovers(CarouselVisual? firstFeatured = null, double firstCaseDepth = 0)
+    {
+        CancelPrime();
+        if (featured != firstFeatured && tiles.Remove(0, out var firstTile))
+            Children.Remove(firstTile.Root);
+        featured = firstFeatured;
+        featuredNeighborDepth = firstCaseDepth;
+        ready = false;
+        if (PrepareEnteringTile is not { } prepare || DeferRendering) return;
+        // Leave the last good image in place during a catalog or artwork refresh.
+        foreach (var (index, tile) in tiles.OrderBy(pair => Math.Abs(pair.Key - selected)))
+            if (index != 0 || featured is null) _ = LoadEnteringTile(index, prepare, tile);
+    }
+
+    private async Task LoadEnteringTile(int index,Func<int,Task<PreparedCover?>> prepare, Tile? replacing = null)
     {
         var version=itemsVersion;
-        preparingTiles.Add(index);
-        try { await prepare(index); await System.Windows.Threading.Dispatcher.Yield(System.Windows.Threading.DispatcherPriority.Background); }
+        var job = preparingTiles[index] = prepare(index);
+        PreparedCover? prepared;
+        try
+        {
+            prepared = await job;
+            if (version != itemsVersion || Progressive || index < windowStart || index >= windowEnd) return;
+            if (replacing is not null && tiles.ContainsKey(index) && (prepared is null || replacing.Key == prepared.Key)) return;
+            await WaitForTileFrame();
+        }
         catch (OperationCanceledException) { return; }
         finally { if(version==itemsVersion)preparingTiles.Remove(index); }
-        if(version!=itemsVersion||DeferRendering||folding||!IsVisible)return;
+        if(version!=itemsVersion||DeferRendering||Progressive||folding)return;
         // The load can finish after a quick reversal. Discard it outside the moving window.
         if(index<windowStart||index>=windowEnd)return;
-        ArrangeTiles(animate:true,preparedIndex:index);
+        if (tiles.TryGetValue(index, out var current))
+        {
+            if (!ReferenceEquals(current, replacing)) return;
+            Children.Remove(current.Root);
+            tiles.Remove(index);
+        }
+        ArrangeTiles(animate:true,preparedIndex:index,prepared:prepared);
     }
 
 
-    private Tile EnsureTile(int index){
+    private Tile EnsureTile(int index,PreparedCover? prepared){
         if(tiles.TryGetValue(index,out var existing))return existing;
-        var visual=index==0&&featured is not null?featured:create!(index);
+        var visual=index==0&&featured is not null?featured:prepared?.Create()??create!(index);
         var scale=new ScaleTransform();var offset=new TranslateTransform();
-        var root=new Grid{Background=Brushes.Transparent,Cursor=Cursors.Hand,RenderTransform=offset};
+        var root=new Grid{Cursor=Cursors.Hand,RenderTransform=offset};
         visual.Element.RenderTransformOrigin=new Point(.5,square?.23:GameScaleOrigin);visual.Element.RenderTransform=scale;root.Children.Add(visual.Element);
         AutomationProperties.SetName(root,name!(index));root.MouseLeftButtonDown+=(_,e)=>{e.Handled=true;clicked?.Invoke(index);};
-        var cache=new BitmapCache{RenderAtScale=1.5};visual.Element.CacheMode=cache;
-        var tile=new Tile(root,visual,scale,offset,cache);tiles[index]=tile;Children.Add(root);return tile;
+        var hit = new Border { Background = Brushes.Transparent, HorizontalAlignment = HorizontalAlignment.Center,
+            VerticalAlignment = VerticalAlignment.Center };
+        root.Children.Add(hit);
+        visual.Element.IsHitTestVisible = false;
+        var cache=new BitmapCache{RenderAtScale=1.5};
+        var tile=new Tile(root,visual,scale,offset,cache,hit,prepared?.Key);
+        tiles[index]=tile;Children.Add(root);return tile;
     }
     internal int[] VisibleIndices(int length,int index,double availableWidth,double height,bool fill=false){
         if(length==0)return [];
@@ -355,30 +468,53 @@ internal sealed class CarouselRow : Canvas
         var start=Math.Max(0,first-2);var end=Math.Min(length,first+visible+2);
         return Enumerable.Range(start,end-start).OrderBy(i=>Math.Abs(i-index)).ToArray();
     }
-    internal void CancelPrime(){itemsVersion++;preparingTiles.Clear();}
-    internal async Task PrimeAsync(int index,double targetHeight,bool fill,Func<int,Task> prepare,CancellationToken token,bool reveal=false,double entryY=0){
-        var version=itemsVersion;
-        foreach(var i in VisibleIndices(count,index,ActualWidth>0?ActualWidth:Width,targetHeight,fill)){
-            if(version!=itemsVersion)throw new OperationCanceledException();
-            token.ThrowIfCancellationRequested();if(tiles.TryGetValue(i,out var existing)&&existing.Root.Opacity>=1)continue;
-            await prepare(i);token.ThrowIfCancellationRequested();if(version!=itemsVersion)throw new OperationCanceledException();
-            var tile=EnsureTile(i);tile.Root.Visibility=Visibility.Visible;tile.Root.Opacity=.001;
-            tile.Root.Width=square?TileWidth(570):TileWidth(targetHeight);tile.Root.Height=square?570:targetHeight;
-            var chosen=i==selected;var active=focused&&chosen;
-            var magnification=(chosen?(active?(square?1.17:GameScale):1.05):1)*(square?targetHeight/570:1);
-            tile.Scale.ScaleX=tile.Scale.ScaleY=magnification;
-            tile.Visual.Pose(CoverAngle(i),active&&selectorVisible,false);
-            // A hidden viewport never uploads its textures. Draw a nearly invisible
-            // instance for a frame so WPF/GPU setup is also spread across frames.
-            var frame=new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-            EventHandler rendered=(_,_)=>frame.TrySetResult();CompositionTarget.Rendering+=rendered;
-            try{await Task.WhenAny(frame.Task,Task.Delay(50,token));token.ThrowIfCancellationRequested();}
-            finally{CompositionTarget.Rendering-=rendered;}
-            await System.Windows.Threading.Dispatcher.Yield(System.Windows.Threading.DispatcherPriority.Background);
-            if(reveal&&version==itemsVersion){
-                ArrangeTiles(true);var targetY=tile.Offset.Y;
-                tile.Root.Opacity=0;tile.Root.BeginAnimation(OpacityProperty,CarouselMotion.AtTargetFrameRate(new DoubleAnimation(0,1,CarouselMotion.Duration){EasingFunction=CarouselMotion.Ease,FillBehavior=FillBehavior.HoldEnd}));
-                if(entryY!=0)tile.Offset.BeginAnimation(TranslateTransform.YProperty,CarouselMotion.AtTargetFrameRate(new DoubleAnimation(targetY+entryY,targetY,CarouselMotion.Duration){EasingFunction=CarouselMotion.Ease,FillBehavior=FillBehavior.HoldEnd}));
+    internal bool HasTile(int index) => tiles.ContainsKey(index);
+    internal async Task PrepareLaunchTile(int index, Task<PreparedCover?>? staged, CancellationToken token)
+    {
+        if (HasTile(index) || (preparingTiles.GetValueOrDefault(index) ?? staged) is not { } job) return;
+        var version = itemsVersion;
+        PreparedCover? cover;
+        try { cover = await job.WaitAsync(TimeSpan.FromMilliseconds(350), token); }
+        catch (TimeoutException) { return; }
+        catch (OperationCanceledException) when (!token.IsCancellationRequested) { return; }
+        if (cover is not null && version == itemsVersion && index == selected && !HasTile(index))
+            ArrangeTiles(false, index, cover);
+    }
+    internal void CancelPrime(){itemsVersion++;preparingTiles.Clear();nextTileFrame=Task.CompletedTask;}
+    internal async Task PrimeAsync(int index, double targetHeight, bool fill,
+        Func<int, Task<PreparedCover?>> prepare, CancellationToken token, double entryY = 0)
+    {
+        var version = itemsVersion;
+        var visible = VisibleIndices(count, index, ActualWidth > 0 ? ActualWidth : Width, targetHeight, fill);
+        token.ThrowIfCancellationRequested();
+        var jobs = visible.Where(i => !tiles.ContainsKey(i))
+            .Select(i => (Index: i, Job: preparingTiles.GetValueOrDefault(i) ?? prepare(i))).ToArray();
+        foreach (var (i, job) in jobs)
+        {
+            token.ThrowIfCancellationRequested();
+            if (version != itemsVersion) throw new OperationCanceledException();
+            if (selected != index) return;
+            if (tiles.ContainsKey(i)) continue;
+            var prepared = await job.WaitAsync(token);
+            await WaitForTileFrame();
+            token.ThrowIfCancellationRequested();
+            if (version != itemsVersion) throw new OperationCanceledException();
+            if (selected != index) return;
+            if (tiles.ContainsKey(i)) continue;
+            ArrangeTiles(true, i, prepared);
+            if (!tiles.TryGetValue(i, out var tile)) continue;
+
+            // Fade from a drawing opacity so the first frame also uploads the texture.
+            if (CarouselMotion.Enabled)
+            {
+                tile.Root.BeginAnimation(OpacityProperty, CarouselMotion.AtTargetFrameRate(
+                    new DoubleAnimation(.001, 1, CarouselMotion.Duration) { EasingFunction = CarouselMotion.Ease, FillBehavior = FillBehavior.Stop }));
+                if (entryY != 0)
+                {
+                    var y = tile.Offset.Y;
+                    tile.Offset.BeginAnimation(TranslateTransform.YProperty, CarouselMotion.AtTargetFrameRate(
+                        new DoubleAnimation(y + entryY, y, CarouselMotion.Duration) { EasingFunction = CarouselMotion.Ease, FillBehavior = FillBehavior.Stop }));
+                }
             }
         }
     }

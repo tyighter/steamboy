@@ -69,6 +69,7 @@ public partial class LauncherWindow
             HorizonView.BackRequested += () => Execute(PadAction.Exit);
             HorizonView.SearchRequested += () => Execute(PadAction.Search);
             HorizonView.OptionsRequested += () => Execute(PadAction.Options);
+            HorizonView.SettingsRequested += () => Execute(PadAction.Settings);
             HorizonView.EditAvatarRequested += () => Execute(PadAction.X);
             HorizonView.TileChosen += index =>
             {
@@ -93,14 +94,18 @@ public partial class LauncherWindow
         var avatar = ReadHorizonAvatar();
         HorizonView.UpdateAvatar(avatar, horizonAvatarManifest, horizonSection == 0 && !HorizonInFolder && !settingsOpen,
             settings.BaseDirectory, log);
+        if (preparingForegroundMedia && !settingsOpen) HorizonView.WarmAvatar();
         UpdateHorizonAvatarActivity();
 
         HorizonView.UpdatePrompts(!settingsOpen, !busy, entries.ElementAtOrDefault(horizonIndex) is { Enabled: true },
             HorizonInFolder || horizonSection > 0, HorizonProfileSelected);
     }
 
-    private void UpdateHorizonAvatarActivity() =>
-        HorizonView.SetAvatarActive(HorizonHome && !settingsOpen && !busy && IsActive && WindowState != WindowState.Minimized);
+    private void UpdateHorizonAvatarActivity()
+    {
+        HorizonView.SetAvatarActive(HorizonHome && !settingsOpen && !busy && !avatarEditorOpen && IsVisible && WindowState != WindowState.Minimized);
+        UpdateOtherThemeAvatarActivity();
+    }
 
     private HorizonTile[] HorizonEntries()
     {
@@ -131,7 +136,7 @@ public partial class LauncherWindow
 
     private void SelectHorizonSection(int section)
     {
-        section = Math.Clamp(section, 0, 2);
+        section = (section % horizonSectionPositions.Length + horizonSectionPositions.Length) % horizonSectionPositions.Length;
         if (section == horizonSection || busy || settingsOpen) return;
         if (!HorizonInFolder) horizonSectionPositions[horizonSection] = horizonIndex;
         horizonShelf = HorizonShelf.Sections;
@@ -189,7 +194,7 @@ public partial class LauncherWindow
             return;
         }
         if (HorizonSelectedGame is not null) OpenGameDetails();
-        else if (horizonIndex == 1) OpenSteamFromLauncher();
+        else if (horizonIndex == 1) SelectHorizonAvatar(this, selectMain: true);
         else if (horizonIndex == HorizonHomeCount - 2) OpenHorizonFolder(HorizonShelf.AllGames);
         else if (horizonIndex == HorizonHomeCount - 1) Execute(PadAction.Settings);
     }
@@ -240,7 +245,8 @@ public partial class LauncherWindow
             WallpaperLayer.Clip = horizonSkyClip;
         }
         else WallpaperLayer.Clip = null;
-        WallpaperPoster.Opacity = !home || wallpaperOverride is { } path && !IsWallpaperVideo(path) ? 1 : 0;
+        WallpaperPoster.Opacity = !home || wallpaperOverride is not null || pendingVideoWallpaper is not null ||
+            wallpaperPlayback.VideoFolder is not null ? 1 : 0;
         WallpaperLayer.Opacity = !home || wallpaperOverride is not null || pendingVideoWallpaper is not null ||
             wallpaperPlayback.VideoFolder is not null ? 1 : 0;
     }

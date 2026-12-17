@@ -6,24 +6,23 @@ using Microsoft.Web.WebView2.Wpf;
 
 namespace FakeSteam.Presentation;
 
-internal sealed record HorizonAvatarMotion(BitmapSource[] Frames, int IdleCount, double Center, double Feet, double StandingHeight)
+internal sealed record HorizonAvatarMotion(BitmapSource[] Frames, double[] FrameStarts, double Duration,
+    double Center, double Feet, double StandingHeight)
 {
-    internal int IdleWait => ((HorizonLiveAvatar.IdleTicks + IdleCount - 1) / IdleCount) * IdleCount;
-    internal int CycleLength => IdleWait + Frames.Length - IdleCount;
-
-    internal int FrameIndex(int tick) => tick < IdleWait ? tick % IdleCount : IdleCount + tick - IdleWait;
-
-    internal int FrameIndexAt(TimeSpan elapsed) =>
-        FrameIndex((int)((elapsed.Ticks / HorizonLiveAvatar.FrameTime.Ticks) % CycleLength));
+    internal int FrameIndexAt(TimeSpan elapsed)
+    {
+        var index = Array.BinarySearch(FrameStarts, elapsed.TotalMilliseconds % Duration);
+        return index >= 0 ? index : Math.Max(0, ~index - 1);
+    }
 }
 
 internal static class HorizonLiveAvatar
 {
     private const string Location = "https://steamboy-avatar.invalid/idle.html";
     // The live surface follows the display refresh rate. The PNG compatibility path targets 30 fps.
-    private const int IdleCount = 160, GestureCount = 228, FrameCount = IdleCount + GestureCount;
+    private const int CaptureMilliseconds = 40_000, MaxCaptureFrames = 1250;
+    private sealed record CaptureTiming(double[] Starts, double Duration);
     internal static readonly TimeSpan FrameTime = TimeSpan.FromSeconds(1d / 30);
-    internal static readonly int IdleTicks = (int)(TimeSpan.FromSeconds(24) / FrameTime);
 
     internal static async Task<HorizonAvatarMotion> Capture(string manifest, string dataPath, CancellationToken cancellationToken)
     {
@@ -40,15 +39,18 @@ internal static class HorizonLiveAvatar
             WindowStyle = WindowStyle.None, ResizeMode = ResizeMode.NoResize,
             ShowActivated = false, ShowInTaskbar = false
         };
-        var encodedFrames = new string?[FrameCount];
+        string?[] encodedFrames = [];
         var received = 0;
+        var encodedSize = 0L;
         var result = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var anchor = new double[3];
+        CaptureTiming? timing = null;
         try
         {
             window.Show();
             var path = Path.Combine(dataPath, "webview", "avatar-motion");
-            var settings = new CoreWebView2EnvironmentOptions("--disable-backgrounding-occluded-windows");
+            var settings = new CoreWebView2EnvironmentOptions(
+                "--disable-backgrounding-occluded-windows --disable-background-timer-throttling");
             var environment = await CoreWebView2Environment.CreateAsync(userDataFolder: path, options: settings).WaitAsync(token);
             await browser.EnsureCoreWebView2Async(environment).WaitAsync(token);
             var web = browser.CoreWebView2;
@@ -61,7 +63,7 @@ internal static class HorizonLiveAvatar
                     var message = args.TryGetWebMessageAsString();
                     if (message == "ready") web.PostWebMessageAsJson(JsonSerializer.Serialize(new
                     {
-                        manifest, idleCount = IdleCount, gestureCount = GestureCount, frameTime = FrameTime.TotalMilliseconds
+                        manifest, captureTime = CaptureMilliseconds, frameTime = FrameTime.TotalMilliseconds
                     }));
                     else if (message.StartsWith("bounds:", StringComparison.Ordinal))
                     {
@@ -69,26 +71,38 @@ internal static class HorizonLiveAvatar
                         if (anchor.Length != 3 || anchor.Any(value => !double.IsFinite(value) || value <= 0))
                             throw new IOException("360sona returned invalid animation bounds.");
                     }
+                    else if (message.StartsWith("timing:", StringComparison.Ordinal))
+                    {
+                        var schedule = JsonSerializer.Deserialize<CaptureTiming>(message[7..]);
+                        if (timing is not null || schedule?.Starts is not { Length: >= 2 and <= MaxCaptureFrames } starts ||
+                            !double.IsFinite(schedule.Duration) || schedule.Duration > CaptureMilliseconds + 5_000 ||
+                            schedule.Duration <= starts[^1] || !double.IsFinite(starts[0]) || starts[0] < 0 ||
+                            starts.Skip(1).Where((start, index) => !double.IsFinite(start) || start <= starts[index]).Any())
+                            throw new IOException("360sona returned invalid animation timing.");
+                        timing = schedule;
+                        encodedFrames = new string?[starts.Length];
+                    }
                     else if (message.StartsWith("error:", StringComparison.Ordinal))
                         result.TrySetException(new IOException(message[6..]));
-                    else if (message.Length <= 4_000_000)
+                    else if (received < encodedFrames.Length && message.Length <= 4_000_000 &&
+                        (encodedSize += message.Length) <= 96_000_000)
                     {
                         encodedFrames[received++] = message;
-                        if (received == FrameCount) result.TrySetResult();
+                        if (received == encodedFrames.Length) result.TrySetResult();
                     }
                     else result.TrySetException(new IOException("An avatar frame exceeded the size limit."));
                 }
-                catch (Exception ex) when (ex is FormatException or InvalidOperationException or IOException
+                catch (Exception ex) when (ex is JsonException or FormatException or InvalidOperationException or IOException
                     or ArgumentException or NotSupportedException or System.Runtime.InteropServices.COMException)
                 { result.TrySetException(ex); }
             };
             web.ProcessFailed += (_, _) => result.TrySetException(new IOException("The 360sona preview process stopped."));
             web.Navigate(Location);
             await result.Task.WaitAsync(token);
-            if (anchor[2] <= 0) throw new IOException("360sona did not supply animation bounds.");
+            if (anchor[2] <= 0 || timing is null) throw new IOException("360sona did not supply animation bounds and timing.");
             return await Task.Run(() =>
             {
-                var frames = new BitmapSource[FrameCount];
+                var frames = new BitmapSource[encodedFrames.Length];
                 for (var index = 0; index < frames.Length; index++)
                 {
                     token.ThrowIfCancellationRequested();
@@ -100,7 +114,7 @@ internal static class HorizonLiveAvatar
                     frame.Freeze();
                     frames[index] = frame;
                 }
-                return new HorizonAvatarMotion(frames, IdleCount, anchor[0], anchor[1], anchor[2]);
+                return new HorizonAvatarMotion(frames, timing.Starts, timing.Duration, anchor[0], anchor[1], anchor[2]);
             }, token);
         }
         catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)

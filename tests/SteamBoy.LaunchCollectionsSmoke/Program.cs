@@ -67,7 +67,7 @@ Require((int)Field(win,"bladesFocus")==3&&Math.Abs(selector.X-right)<.1&&Math.Ab
 Console.WriteLine("PASS Recents navigation reuses the pane and poster visuals on every input");
 
 Set(win,"bladesFocus",6);Call(win,"Render",false);var launched=many[5];Call(win,"OpenGameDetails");await Task.Delay(100);Set(win,"recent",new[]{launched}.Concat(many.Where(g=>g.Key!=launched.Key)).ToArray());Call(win,"Render",false);Require(((Game)typeof(LauncherWindow).GetProperty("Selected",Hidden)!.GetValue(win)!).Key==launched.Key,"Open details remains on the launched game after recents reorder");Call(win,"RestoreBladesSelection",launched.Key,true);Call(win,"CloseDetails");Require(((Game)typeof(LauncherWindow).GetProperty("Selected",Hidden)!.GetValue(win)!).Key==launched.Key,"Closing details retains the same Blades selection after reorder");Set(win,"recent",recent);Call(win,"ApplyTheme",0);Call(win,"Render",false);
-var index=library.Collections.ToList().FindIndex(c=>c.Games.Count>=4);Require(index>=0,"A collection is available for responsiveness checks");var clock=Stopwatch.StartNew();Call(win,"OpenCollection",index);Require(!(bool)Field(win,"busy"),"Opening a collection does not lock navigation during preparation");Console.WriteLine("MEASURE collection open request "+clock.ElapsedMilliseconds+" ms");execute.Invoke(win,[Enum.Parse(padType,"Exit")]);await ((Task)Field(win,"collectionPreparation")).WaitAsync(TimeSpan.FromSeconds(20));await Task.Delay(50);Require(Field(win,"shelf").ToString()=="Collections","Backing out while preparing does not reopen the collection");clock.Restart();Call(win,"OpenCollection",index);await ((Task)Field(win,"collectionPreparation")).WaitAsync(TimeSpan.FromSeconds(20));for(var wait=0;wait<200&&(Field(win,"shelf").ToString()!="Members"||(bool)Field(win,"collectionOpening"));wait++)await Task.Delay(25);Require(Field(win,"shelf").ToString()=="Members"&&!(bool)Field(win,"collectionOpening"),"Prepared collection opens after staged visual creation");Console.WriteLine("MEASURE warm collection ready "+clock.ElapsedMilliseconds+" ms");Shot(win,".build/collections-responsive.png");
+var index=library.Collections.ToList().FindIndex(c=>c.Games.Count>=4);Require(index>=0,"A collection is available for responsiveness checks");var clock=Stopwatch.StartNew();Call(win,"OpenCollection",index);Require(!(bool)Field(win,"busy"),"Opening a collection does not lock navigation during preparation");Console.WriteLine("MEASURE collection open request "+clock.ElapsedMilliseconds+" ms");execute.Invoke(win,[Enum.Parse(padType,"Exit")]);for(var wait=0;wait<100&&(bool)Field(win,"collectionClosing");wait++)await Task.Delay(20);Require(Field(win,"shelf").ToString()=="Collections","Backing out while preparing does not reopen the collection");clock.Restart();Call(win,"OpenCollection",index);for(var wait=0;wait<800&&(Field(win,"shelf").ToString()!="Members"||(bool)Field(win,"collectionOpening"));wait++)await Task.Delay(25);Require(Field(win,"shelf").ToString()=="Members"&&!(bool)Field(win,"collectionOpening"),"Prepared collection opens after staged visual creation");Console.WriteLine("MEASURE warm collection ready "+clock.ElapsedMilliseconds+" ms");Shot(win,".build/collections-responsive.png");
 Call(win,"ReturnToCollections");
 if(SystemParameters.ClientAreaAnimation){Require((bool)Field(win,"collectionClosing")&&Field(win,"shelf").ToString()=="Members","Closing keeps members present while their reverse motion runs");await Task.Delay(150);Require((bool)Field(Field(win,"MembersRow"),"folding"),"Member row folds without being rearranged mid-animation");}
 for(var wait=0;wait<100&&(bool)Field(win,"collectionClosing");wait++)await Task.Delay(20);
@@ -88,8 +88,36 @@ bool GameAboveLauncher(){var launcherHandle=new System.Windows.Interop.WindowInt
 Require(GameAboveLauncher(),"The launcher is placed behind the game in native window order");if(!ownsFocus)Console.WriteLine("INFO Test process lacks foreground permission; verified native window ordering instead.");
 if(ownsFocus)Require((bool)desktop.GetMethod("IsForegroundGameWindow",Static)!.Invoke(null,[handle])!,"The game window is actually in the foreground after handoff");
 Require(Field(win,"launchMedia") is not null&&((UIElement)Field(win,"LaunchShield")).Visibility==Visibility.Visible&&Field(win,"launchVisualPhase").ToString()=="Ready","Physical media remains active during the running game");
-win.Topmost=true;win.Activate();Call(win,"VerifyGameHandoff");Require(GameAboveLauncher(),"A raised launcher is placed behind the game again");if(ownsFocus)Require((bool)desktop.GetMethod("IsForegroundGameWindow",Static)!.Invoke(null,[handle])!,"A stolen initial focus is handed back to the game");fixture.Close();win.WindowState=WindowState.Normal;win.Topmost=true;win.Activate();
+win.Topmost=true;win.Activate();Call(win,"VerifyGameHandoff");Require(GameAboveLauncher(),"A raised launcher is placed behind the game again");if(ownsFocus)Require((bool)desktop.GetMethod("IsForegroundGameWindow",Static)!.Invoke(null,[handle])!,"A stolen initial focus is handed back to the game");fixture.Close();
 Set(win,"busy",true);Call(win,"ReadyAfterGame");Require(!(bool)Field(win,"busy")&&Field(win,"launchMedia") is not null&&((UIElement)Field(win,"LaunchShield")).Visibility==Visibility.Visible,"Return keeps the media visible without an input lock");
+// Exercise the game-return path without sending a command to the user's Steam client.
+var closeRequests=0;
+await (Task)Call(win,"RestoreLauncher",(Action)(()=>closeRequests++))!;
+await Task.Delay(1450);
+Call(win,"KeepReturnFocus");
+Require(closeRequests==1,"Returning closes Big Picture once even after delayed focus checks");
+var onInputDesktop=(bool)desktop.GetMethod("OnInputDesktop",Static)!.Invoke(null,null)!;
+Console.WriteLine($"MEASURE input desktop {onInputDesktop}, foreground permission {ownsFocus}");
+if(ownsFocus && onInputDesktop)
+    Require((bool)desktop.GetMethod("ForegroundOwnedBy",Static)!.Invoke(null,[win])!,
+        "Closing the game restores the native launcher foreground");
+Require(!(bool)desktop.GetMethod("ReleaseSteamForeground",Static)!.Invoke(null,[win,new System.Windows.Interop.WindowInteropHelper(win).Handle])!,
+    "The Steam fallback ignores a non-Steam window");
+if(ownsFocus && onInputDesktop)
+{
+    var other = new Window { Title="Other selected window", Width=240, Height=120, ShowInTaskbar=false };
+    try
+    {
+        other.Show();
+        other.Activate();
+        await Task.Delay(180);
+        Call(win,"KeepReturnFocus");
+        Require((bool)desktop.GetMethod("ForegroundOwnedBy",Static)!.Invoke(null,[other])!,
+            "The return timer leaves a newly selected application window in front");
+    }
+    finally { other.Close(); }
+    win.Activate();
+}
 var coverReturn=(Task)Call(win,"FinishDetailsReturn")!;for(var i=0;i<400&&((UIElement)Field(win,"LaunchPosterHost")).Opacity<.05;i++)await Task.Delay(10);
 Require(((UIElement)Field(win,"LaunchPosterHost")).Opacity is >0 and <1&&Field(win,"launchMedia") is not null,"Only the cover fades back over the still-present media");await coverReturn;
 Require(((Grid)Field(win,"LaunchMediaHost")).Children.Count==0&&((UIElement)Field(win,"LaunchShield")).Visibility==Visibility.Collapsed,"Media is released only after the cover returns");

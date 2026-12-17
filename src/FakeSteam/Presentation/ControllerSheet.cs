@@ -152,6 +152,7 @@ internal sealed class ControllerSheet:Window
             KeyboardAccepted?.Invoke();
         };
 
+        keys.Dismissed += CloseKeyboard;
         PromptInput.Configure(this, button => (string?)button.Tag switch
         {
             "X" => "F3", "Y" => "Tab", "LB" => "PgUp", "RB" => "PgDn", "View" => "F2", "Menu" => "F5", _ => null
@@ -222,21 +223,16 @@ internal sealed class ControllerSheet:Window
 
     private void Navigate(PadAction action){
 
-        if(action==PadAction.Exit){if(keyboard){CloseKeyboard();}else if(HandleNavigation?.Invoke(action)!=true)Close();return;}
-
-        if(Working){Command?.Invoke(action);return;}
-
         if (keyboard)
         {
-            if (action == PadAction.X)
-            {
-                CloseKeyboard();
-            }
-            else if (argumentKeyboard && action is PadAction.AddTrailer or PadAction.Details)
+            if (argumentKeyboard && action is PadAction.AddTrailer or PadAction.Details)
                 Query.CaretIndex = Math.Clamp(Query.CaretIndex + (action == PadAction.AddTrailer ? -1 : 1), 0, Query.Text.Length);
             else keys.Navigate(action);
             return;
         }
+
+        if(action==PadAction.Exit){if(HandleNavigation?.Invoke(action)!=true)Close();return;}
+        if(Working){Command?.Invoke(action);return;}
 
         if (action == PadAction.X && Query.IsVisible)
         {
@@ -263,7 +259,7 @@ internal sealed class ControllerSheet:Window
         if (argumentKeyboard)
         {
             argumentKeyboardStatus = Status.Text;
-            Status.Text = "A Type   LB/RB Move cursor   B Finish typing";
+            Status.Text = "A Type   LB/RB Move cursor";
         }
     }
 
@@ -271,6 +267,7 @@ internal sealed class ControllerSheet:Window
     {
         keyboard = false;
         keys.Visibility = Visibility.Collapsed;
+        pad.Reset();
         Rows.Focus();
         if (argumentKeyboard) Status.Text = argumentKeyboardStatus ?? "";
     }

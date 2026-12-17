@@ -9,8 +9,13 @@ internal sealed record WallpaperCatalogKey(string Title, WallpaperKind Kind, str
 internal sealed record InstalledWallpaper(string Title, WallpaperKind Kind, string Project, string? Video, string? Thumbnail,
     string? AnimatedPreview = null, string? WorkshopId = null, WallpaperCatalogKey? CatalogKey = null)
 {
-    public string Format => Video is not { } file ? Kind == WallpaperKind.Web ? "Web wallpaper" : "Live scene" :
-        Path.GetExtension(file).TrimStart('.').ToUpperInvariant();
+    public bool IsLive => Kind is WallpaperKind.Scene or WallpaperKind.Web;
+    public string Format => Kind switch
+    {
+        WallpaperKind.Scene => "Live scene",
+        WallpaperKind.Web => "Web wallpaper",
+        _ => "MP4 video"
+    };
 }
 
 internal sealed record WallpaperEngineLibrary(string? Executable, IReadOnlyList<InstalledWallpaper> Wallpapers)
@@ -77,7 +82,9 @@ internal sealed record WallpaperEngineLibrary(string? Executable, IReadOnlyList<
             "web" => WallpaperKind.Web,
             _ => (WallpaperKind?)null
         };
-        if (kind is null || kind == WallpaperKind.Video && !File.Exists(media)) return null;
+        if (kind is null) return null;
+        if (kind == WallpaperKind.Video && (media is null ||
+            !Path.GetExtension(media).Equals(".mp4", StringComparison.OrdinalIgnoreCase))) return null;
         var preview = ProjectFile(Value("preview"));
         var animation = IsAnimatedPreview(preview) ? preview : new[] { ".gif", ".mp4", ".webm", ".wmv", ".m4v" }
             .Select(extension => ProjectFile("preview" + extension)).FirstOrDefault(path => path is not null);

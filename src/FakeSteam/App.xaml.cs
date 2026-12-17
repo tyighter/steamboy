@@ -68,6 +68,7 @@ public partial class App : Application
             CrashDiagnostics.Stage("Constructing launcher window and reading preferences");
             MainWindow = new Presentation.LauncherWindow(settings, log);
             var launcher = (Presentation.LauncherWindow)MainWindow;
+            launcher.ReclaimWallpaperWindows();
             launcher.Topmost = false;
             launcher.ShowActivated = false;
             if (resident) { launcher.Opacity = 0; launcher.ShowInTaskbar = false; }
@@ -121,6 +122,7 @@ public partial class App : Application
                     launcher.ShowInTaskbar = true;
                     launcher.ShowActivated = false;
                     launcher.Show();
+                    launcher.PrepareForegroundMedia();
                     await WaitForBoot(animation, log);
                     await launcher.TakeForeground();
                 }
@@ -137,6 +139,7 @@ public partial class App : Application
             tray.DoubleClick += (_, _) => FakeSteam.Windows.GuideLauncher.RequestShow();
             CrashDiagnostics.Stage("Showing launcher window");
             MainWindow.Show();
+            if (!resident) launcher.PrepareForegroundMedia();
         }
         catch (Exception ex)
         {

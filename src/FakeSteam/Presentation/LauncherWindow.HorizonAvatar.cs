@@ -9,12 +9,17 @@ namespace FakeSteam.Presentation;
 
 public partial class LauncherWindow
 {
-    private sealed record HorizonAvatarFile(byte[]? Png, string? Manifest = null);
+    private HorizonAvatarProfiles? avatarProfiles;
+    private HorizonAvatarProfiles AvatarProfiles => avatarProfiles ??= new(settings.BaseDirectory);
     private bool horizonAvatarLoaded;
     private bool exportHorizonAvatar;
     private BitmapSource? horizonAvatar;
+    private HomeAvatarFigure? homeAvatarFigure;
+    private volatile bool avatarEditorOpen;
+    private int avatarEditorSession;
+    private bool homeScreenAvatarEnabled = true;
+    private string HomeScreenAvatarPreference => Path.Combine(settings.BaseDirectory, "home-screen-avatar.json");
     private string? horizonAvatarManifest;
-    private string HorizonAvatarPath => Path.Combine(settings.BaseDirectory, "horizon-avatar.json");
     private string HorizonAvatarExportPath => Path.Combine(settings.BaseDirectory, "horizon-avatar-export.json");
 
     private void LoadHorizonAvatarExport()
@@ -58,18 +63,11 @@ public partial class LauncherWindow
         horizonAvatarManifest = null;
         try
         {
-            if (File.Exists(HorizonAvatarPath))
+            if (AvatarProfiles.Read(AvatarProfiles.Main) is { } saved)
             {
-                using var stream = File.OpenRead(HorizonAvatarPath);
-                if (stream.Length > SteamGridDb.MaxImageBytes * 2L) throw new IOException("Avatar file is too large.");
-                var saved = JsonSerializer.Deserialize<HorizonAvatarFile>(stream);
-                if (saved?.Png is { } png)
-                {
-                    horizonAvatar = PrepareHorizonAvatar(png);
-                    horizonAvatarManifest = saved.Manifest;
-                }
+                if (saved.Png is { } png) horizonAvatar = PrepareHorizonAvatar(png);
+                horizonAvatarManifest = saved.Manifest;
             }
-            else horizonAvatar = ThemeAssets.Image(Path.Combine(settings.BaseDirectory, "horizon-avatar.png"), 0, maxDimension: 1024);
         }
         catch (Exception ex) when (IsAvatarFileError(ex)) { log.Write($"Horizon avatar: {ex.Message}"); }
         return horizonAvatar;
@@ -80,11 +78,53 @@ public partial class LauncherWindow
 
     private void HorizonAvatarClicked(object sender, RoutedEventArgs e) => OpenHorizonAvatar();
 
-    private bool EditHorizonAvatar(Window owner, bool openAccount = false)
+    private bool EditHorizonAvatar(Window owner, bool openAccount = false, HorizonAvatarProfiles.Slot? profile = null,
+        string? outfitSlot = null)
     {
-        ReadHorizonAvatar();
-        var editor = new HorizonAvatarEditor(owner, settings, log, pad, horizonAvatarManifest, SaveSonaAvatar, openAccount, exportHorizonAvatar);
-        return editor.ShowDialog() == true;
+        var session = ++avatarEditorSession;
+        avatarEditorOpen = true;
+        try
+        {
+            UpdateHorizonAvatarActivity();
+            var slot = profile ?? AvatarProfiles.Main;
+            var changed = false;
+            while (true)
+            {
+                var editor = new HorizonAvatarEditor(owner, settings, log, pad, slot, AvatarProfiles.DirectoryFor(slot),
+                    AvatarProfiles.Read(slot), (avatar, token) => SaveHorizonAvatar(slot, avatar, token),
+                    () => QueueSavedAvatarMods(slot),
+                    (window, unsaved) =>
+                    {
+                        HorizonAvatarProfiles.Slot? next = null;
+                        changed |= SelectHorizonAvatar(window, slot, unsaved, selected => next = selected);
+                        return next;
+                    },
+                    openAccount, exportHorizonAvatar || (AvatarProfiles.Main == slot
+                        ? InstalledAvatarMods().Any() : SmashAvatarModEnabled()), outfitSlot);
+                if (editor.ShowDialog() == true) changed = true;
+                if (editor.NextProfile is not { } selected) return changed;
+                slot = selected;
+                openAccount = false;
+                outfitSlot = null;
+            }
+        }
+        catch (Exception ex) when (IsAvatarFileError(ex))
+        {
+            log.Write($"Horizon avatar: {ex.Message}");
+            Status.Text = "The avatar profile could not be opened.";
+            return false;
+        }
+        finally
+        {
+            // Return focus and finish the editor's window transition before resuming Home's live media.
+            _ = Dispatcher.InvokeAsync(() =>
+            {
+                if (session != avatarEditorSession || closing.IsCancellationRequested) return;
+                avatarEditorOpen = false;
+                CrashDiagnostics.Note("Avatar editor · resuming Home media");
+                UpdateHorizonAvatarActivity();
+            }, DispatcherPriority.ApplicationIdle);
+        }
     }
 
     private void OpenHorizonAvatar()
@@ -95,12 +135,21 @@ public partial class LauncherWindow
         {
             new(horizonAvatarManifest is null ? "Create with 360sona" : "Edit avatar", "avatar-edit"),
             new("Import from 360sona", "avatar-account"),
-            new(current is null ? "Import PNG" : "Replace with PNG", "images")
+            new(current is null ? "Import PNG" : "Replace with PNG", "images"),
+            new("Select Avatar", "avatar-select")
         };
-        if (current is not null) actions.Add(new("Remove avatar", "uninstall"));
         sheet.Height = Math.Min(sheet.Height, 464);
         sheet.Width = Math.Min(sheet.Width, current is null ? 560 : 720);
         ConfigureManagementTiles(sheet, [.. actions], useTilePalette: true);
+        var navigate = sheet.HandleNavigation;
+        sheet.HandleNavigation = action =>
+        {
+            if (action != FakeSteam.Windows.PadAction.X) return navigate?.Invoke(action) == true;
+            sheet.ChooseRow(3);
+            return true;
+        };
+        sheet.PromptButtons["X"].Content = "Select Avatar";
+        sheet.PromptButtons["X"].Visibility = Visibility.Visible;
         ScrollViewer.SetHorizontalScrollBarVisibility(sheet.Rows, ScrollBarVisibility.Disabled);
         if (current is not null)
         {
@@ -128,7 +177,7 @@ public partial class LauncherWindow
                     if (picker.ShowDialog() != true || picker.ResultPath is not { } path) return;
                     await ImportHorizonAvatar(path, sheet.Lifetime.Token);
                 }
-                else await SaveHorizonAvatar(null, null, sheet.Lifetime.Token);
+                else if (!SelectHorizonAvatar(sheet)) return;
                 sheet.Close();
                 ResetToHome();
             }
@@ -150,23 +199,94 @@ public partial class LauncherWindow
         if (stream.Length > SteamGridDb.MaxImageBytes) throw new IOException("Choose a PNG smaller than 32 MB.");
         var png = new byte[stream.Length];
         await stream.ReadExactlyAsync(png, token);
-        await SaveHorizonAvatar(png, null, token);
+        var slot = AvatarProfiles.Main;
+        await SaveHorizonAvatar(slot, new(png, Name: AvatarProfiles.Read(slot)?.Name), token);
     }
 
-    private Task SaveSonaAvatar(byte[] png, string manifest, CancellationToken token) =>
-        SaveHorizonAvatar(png, manifest, token);
-
-    private async Task SaveHorizonAvatar(byte[]? png, string? manifest, CancellationToken token)
+    private async Task SaveHorizonAvatar(HorizonAvatarProfiles.Slot slot, HorizonAvatarProfiles.Avatar avatar,
+        CancellationToken token)
     {
-        var image = png is null ? null : await Task.Run(() => PrepareHorizonAvatar(png), token);
-        await WriteLocalArtwork(JsonSerializer.SerializeToUtf8Bytes(new HorizonAvatarFile(png, manifest)), HorizonAvatarPath, token);
-        await Dispatcher.InvokeAsync(() =>
+        var path = Path.Combine(AvatarProfiles.DirectoryFor(slot), HorizonAvatarProfiles.AvatarFile);
+        var image = await Task.Run(async () =>
         {
-            horizonAvatarLoaded = true;
-            horizonAvatar = image;
-            horizonAvatarManifest = manifest;
-        }, DispatcherPriority.Normal, token);
+            var prepared = avatar.Png is null ? null : PrepareHorizonAvatar(avatar.Png);
+            await WriteLocalArtwork(JsonSerializer.SerializeToUtf8Bytes(avatar), path, token);
+            return prepared;
+        }, token);
+        AvatarProfiles.Register(slot);
+        if (AvatarProfiles.Main != slot) return;
+        horizonAvatarLoaded = true;
+        horizonAvatar = image;
+        horizonAvatarManifest = avatar.Manifest;
     }
+
+    private void UpdateOtherThemeAvatar()
+    {
+        var standard = ThemeIndex == 0 && !desktopMode && shelf == Shelf.Recent &&
+            recent.Count > 0 && !detailsOpen && !settingsOpen;
+        var xmb = xmbEnabled && !desktopMode && !detailsOpen && !settingsOpen;
+        XmbAvatarButton.Visibility = xmb ? Visibility.Visible : Visibility.Collapsed;
+        var wantsAvatar = homeScreenAvatarEnabled && (standard || xmb);
+        var image = wantsAvatar ? ReadHorizonAvatar() : null;
+        if (!wantsAvatar || image is null && !SonaAccount.ValidManifest(horizonAvatarManifest))
+        {
+            Cases.SetStandingAvatar(null);
+            XmbAvatarHost.Children.Clear();
+            XmbAvatarHost.Visibility = Visibility.Collapsed;
+            homeAvatarFigure?.SetActive(false);
+            // Keep the renderer available while opening details or Settings in these themes.
+            if (!homeScreenAvatarEnabled || wantsAvatar || ThemeIndex != 0 && !xmbEnabled || desktopMode)
+            {
+                homeAvatarFigure?.Stop();
+                homeAvatarFigure = null;
+            }
+            return;
+        }
+
+        var figure = homeAvatarFigure ??= new HomeAvatarFigure();
+        figure.MatchCaseHeight = standard;
+        if (standard)
+        {
+            XmbAvatarHost.Children.Clear();
+            XmbAvatarHost.Visibility = Visibility.Collapsed;
+            Cases.SetStandingAvatar(figure);
+        }
+        else
+        {
+            Cases.SetStandingAvatar(null);
+            XmbAvatarHost.Visibility = Visibility.Visible;
+            if (!XmbAvatarHost.Children.Contains(figure))
+            {
+                figure.Width = double.NaN;
+                figure.Height = double.NaN;
+                figure.RenderTransform = Transform.Identity;
+                figure.Visibility = Visibility.Visible;
+                XmbAvatarHost.Children.Add(figure);
+            }
+        }
+        figure.UpdateProfile(image, horizonAvatarManifest, settings.BaseDirectory, log);
+        UpdateOtherThemeAvatarActivity();
+    }
+
+    private void LoadHomeScreenAvatarPreference() =>
+        homeScreenAvatarEnabled = ReadArtworkPreference(HomeScreenAvatarPreference, true);
+
+    private void HomeScreenAvatarClicked(object sender, RoutedEventArgs e) =>
+        SetHomeScreenAvatar(HomeScreenAvatarCheck.IsChecked == true);
+
+    private void SetHomeScreenAvatar(bool enabled)
+    {
+        if (SaveArtworkPreference(HomeScreenAvatarPreference, enabled))
+        {
+            homeScreenAvatarEnabled = enabled;
+            Render();
+        }
+        HomeScreenAvatarCheck.IsChecked = homeScreenAvatarEnabled;
+    }
+
+    private void UpdateOtherThemeAvatarActivity() =>
+        homeAvatarFigure?.SetActive((IsVisible || preparingForegroundMedia) && !busy && !settingsOpen && !avatarEditorOpen &&
+            !detailsOpen && WindowState != WindowState.Minimized && !closing.IsCancellationRequested);
 
     private static BitmapSource PrepareHorizonAvatar(byte[] png)
     {

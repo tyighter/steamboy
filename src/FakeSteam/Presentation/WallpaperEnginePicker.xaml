@@ -1,4 +1,4 @@
-﻿<Window x:Class="FakeSteam.Presentation.WallpaperEnginePicker"
+<Window x:Class="FakeSteam.Presentation.WallpaperEnginePicker"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         Title="Wallpaper Engine" Icon="/SteamBoy;component/Branding/SteamBoy.ico" Width="1130" Height="730" MinWidth="640" MinHeight="420"
@@ -119,14 +119,6 @@
                 <StackPanel Grid.Row="1">
                     <TextBlock x:Name="SelectionTitle" TextWrapping="Wrap" FontSize="25" Margin="0,12,0,3"/>
                     <TextBlock x:Name="SelectionFormat" Foreground="{DynamicResource DialogMuted}" FontSize="15" Margin="0,0,0,11"/>
-                    <StackPanel x:Name="DurationRow" Orientation="Horizontal" Visibility="Collapsed">
-                        <TextBlock Text="Recording length" Margin="0,0,10,0" VerticalAlignment="Center" FontSize="16"/>
-                        <ComboBox x:Name="Duration" Width="108" SelectedIndex="0" AutomationProperties.Name="Recording length">
-                            <ComboBoxItem Content="10 seconds"/>
-                            <ComboBoxItem Content="20 seconds"/>
-                            <ComboBoxItem Content="30 seconds"/>
-                        </ComboBox>
-                    </StackPanel>
                     <TextBlock x:Name="Message" Foreground="{DynamicResource DialogMuted}" TextWrapping="Wrap" FontSize="16" Margin="0,9,0,0"
                                AutomationProperties.LiveSetting="Polite"/>
                 </StackPanel>
@@ -135,11 +127,9 @@
         <DockPanel Grid.Row="2" Margin="3,14,3,0">
             <WrapPanel DockPanel.Dock="Right" HorizontalAlignment="Right">
                 <WrapPanel.Resources><Style TargetType="Button" BasedOn="{StaticResource XboxPrompt}"/></WrapPanel.Resources>
-                <Button x:Name="ImportButton" Content="Import MP4" Click="ImportClicked"
+                <Button x:Name="ImportButton" Content="Apply wallpaper" Click="ImportClicked"
                         Tag="A"/>
                 <Button Content="Back" Click="BackClicked" Tag="B"/>
-                <Button x:Name="DurationButton" Content="Recording length" Click="DurationClicked" Visibility="Collapsed"
-                        Tag="X"/>
                 <Button x:Name="FilterButton" Content="All wallpapers" Click="FilterClicked"
                         Tag="Y"/>
                 <Button x:Name="WallpaperOptionsPrompt" Content="Wallpaper options" Click="WallpaperOptionsClicked" Tag="RB"/>

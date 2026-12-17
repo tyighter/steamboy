@@ -1,5 +1,28 @@
 # Changelog
 
+## 0.1.12
+
+### Avatars
+
+- Save up to eight named avatars. Open **Select Avatar** and press **X** on a saved profile to make it your main avatar.
+- Display your main avatar on the Standard and XMB home screens as well as Horizon.
+- Return to the launcher while optional model exports finish in the background. The Windows ZIP includes the avatar mod builders.
+
+### Avatar mods
+
+- Open **Settings > Avatar mods** to install a mod for Ghostship, uDPRE, TotK Recomp, or a supported OpenSmash build. Confirm the detected game folder or choose another location.
+- SteamBoy builds the mod on your computer from your saved 360sona avatar and game files. Install 64-bit Python 3.11 with pip first. See **AvatarMods.md** in the ZIP for game-specific requirements.
+
+### Artwork and controls
+
+- Turn on **Use square art** in the Asset Workbench to search for square cartridge artwork. SteamBoy remembers the choice for each game. Horizontal artwork remains the default.
+- On the on-screen keyboard, press **X** to backspace, **Start/Menu** to finish, or **B** to close it.
+
+### Performance and game return
+
+- Improved collection browsing, animated cover rendering, and responsiveness when opening menus and saving avatars.
+- Fixed a focus issue that could leave you on the Windows desktop with a Wallpaper Engine window open after closing a game.
+
 ## 0.1.11
 
 ### Horizon and avatars

@@ -324,6 +324,16 @@ class Check
          Math.Abs(profileFoot.Bottom - (vanishingY + (632 - vanishingY) * .75)) > .1 ||
          Math.Abs(recentsFoot.Bottom - (vanishingY + (632 - vanishingY) * .60)) > .1)
        throw new InvalidOperationException("Horizon home did not preserve the featured tile and the upward card slope.");
+     if (Face(2).Background != Brushes.Transparent || Face(2).BorderBrush != Brushes.Transparent ||
+         Face(1).Background == Brushes.Transparent)
+       throw new InvalidOperationException("Horizon game covers should be transparent around the art while the profile keeps its panel.");
+     var wallpaperPoster = (Image)window.FindName("WallpaperPoster");
+     Field("wallpaperOverride", "fixture.mp4");
+     Call(window, "UpdateHorizonWallpaper");
+     if (wallpaperPoster.Opacity != 1)
+       throw new InvalidOperationException("Horizon should show a poster while a saved video wallpaper opens.");
+     Field("wallpaperOverride", null!);
+     Call(window, "UpdateHorizonWallpaper");
      var gap = (double)typeof(HorizonMenu).GetField("RowGap", Flags)!.GetRawConstantValue()!;
      for (var index = 1; horizonTiles.Contains(index); index++)
        if (Math.Abs(Footprint(index).Left - Footprint(index - 1).Right - gap) > .01)
@@ -333,9 +343,20 @@ class Check
      var floor = (Canvas)horizonTiles[1]!.GetType().GetProperty("Floor", Flags)!.GetValue(horizonTiles[1])!;
      if (counter.Text != $"1 of {library.Recent.Count + 3}" || floor.Children[0] is not System.Windows.Shapes.Rectangle { Fill: VisualBrush, OpacityMask: not null } ||
          floor.Children[1] is not System.Windows.Shapes.Ellipse || Canvas.GetLeft(footer) > 120 || Canvas.GetTop(footer) < 680 ||
-         !footer.Children.OfType<Button>().Where(button => button.IsVisible).Select(button => button.Tag).SequenceEqual(new object[] { "A", "Y", "Menu" }))
+         !footer.Children.OfType<Button>().Where(button => button.IsVisible).Select(button => button.Tag).SequenceEqual(new object[] { "A", "Y", "Menu", "View" }))
        throw new InvalidOperationException("Horizon did not show its count, card reflections and shadows, and lower-left prompts.");
      Snapshot("horizon-home");
+     var horizonSectionField = typeof(LauncherWindow).GetField("horizonSection", Flags)!;
+     Press("Down");
+     if (!Equals(horizonSectionField.GetValue(window), 2))
+       throw new InvalidOperationException("Horizon Down should wrap from the bottom category to the top.");
+     Press("Up");
+     if (!Equals(horizonSectionField.GetValue(window), 0))
+       throw new InvalidOperationException("Horizon Up should wrap from the top category to the bottom.");
+     Press("Settings");
+     if (!settingsPanel.IsVisible)
+       throw new InvalidOperationException("Horizon View should open Settings with a game tile selected.");
+     Press("Settings");
      var avatarPath = Path.Combine(directory, "avatar-fixture.png");
      var figure = new DrawingVisual();
      using (var drawing = figure.RenderOpen())
@@ -352,7 +373,12 @@ class Check
      while (!import.IsCompleted) Pump();
      import.GetAwaiter().GetResult();
      var manifest = Convert.ToBase64String(new byte[1000]);
-     import = (Task)Call(window, "SaveSonaAvatar", File.ReadAllBytes(avatarPath), manifest, CancellationToken.None)!;
+     var profiles = typeof(LauncherWindow).GetProperty("AvatarProfiles", Flags)!.GetValue(window)!;
+     var mainSlot = profiles.GetType().GetProperty("Main", Flags)!.GetValue(profiles)!;
+     var avatarType = profiles.GetType().GetNestedType("Avatar", Flags)!;
+     var avatarPng = File.ReadAllBytes(avatarPath);
+     var profileAvatar = Activator.CreateInstance(avatarType, avatarPng, manifest, "Test avatar", avatarPng)!;
+     import = (Task)Call(window, "SaveHorizonAvatar", mainSlot, profileAvatar, CancellationToken.None)!;
      while (!import.IsCompleted) Pump();
      import.GetAwaiter().GetResult();
      File.Delete(avatarPath);
@@ -369,6 +395,63 @@ class Check
          !Equals(typeof(LauncherWindow).GetField("horizonAvatarManifest", Flags)!.GetValue(window), manifest))
        throw new InvalidOperationException("Horizon did not reload the trimmed local avatar and place its reflection at foot level.");
      Snapshot("horizon-avatar");
+     if (Call(profiles, "Duplicate", mainSlot) is not true)
+       throw new InvalidOperationException("The existing Main Avatar could not be duplicated.");
+     var copySlot = Call(profiles, "At", 1)!;
+     if (Equals(copySlot, mainSlot) || !Equals(profiles.GetType().GetProperty("Main", Flags)!.GetValue(profiles), mainSlot))
+       throw new InvalidOperationException("Duplicate avatars must have independent identities and leave Main selected.");
+     var copiedAvatar = Call(profiles, "Read", copySlot)!;
+     if (!Equals(avatarType.GetProperty("Manifest")!.GetValue(copiedAvatar), manifest))
+       throw new InvalidOperationException("The duplicate lost the saved appearance.");
+     object? selectedAvatar = null;
+     Action<object> setSelection = selected => selectedAvatar = selected;
+     var selectedSlotParameter = Expression.Parameter(mainSlot.GetType());
+     var selectAvatar = Expression.Lambda(typeof(Action<>).MakeGenericType(mainSlot.GetType()),
+       Expression.Invoke(Expression.Constant(setSelection), Expression.Convert(selectedSlotParameter, typeof(object))),
+       selectedSlotParameter).Compile();
+     var pickerOpened = false;
+     window.Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle, (Action)(() =>
+     {
+       var picker = window.OwnedWindows.OfType<Window>().Single(dialog => dialog.Title == "Select Avatar");
+       var rows = (ListBox)picker.GetType().GetField("Rows", Flags)!.GetValue(picker)!;
+       pickerOpened = rows.Items.Count == 8 && rows.SelectedIndex == 0;
+       Call(picker, "ChooseRow", 1);
+     }));
+     Call(window, "SelectHorizonAvatar", window, mainSlot, false, selectAvatar, false);
+     if (!pickerOpened || !Equals(selectedAvatar, copySlot) ||
+         !Equals(profiles.GetType().GetProperty("Main", Flags)!.GetValue(profiles), mainSlot))
+       throw new InvalidOperationException("The editor picker must show eight slots and switch profiles independently of Main.");
+     Press("Next");
+     var pickedMain = false;
+     window.Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle, new Action(() =>
+     {
+       var picker = window.OwnedWindows.OfType<Window>().Single(dialog => dialog.Title == "Select Avatar");
+       Call(picker, "ChooseRow", 1);
+       pickedMain = Equals(profiles.GetType().GetProperty("Main", Flags)!.GetValue(profiles), copySlot);
+     }));
+     Press("Play");
+     if (!pickedMain)
+       throw new InvalidOperationException("Horizon A should open the avatar chooser and let A choose Main.");
+     Call(profiles, "Remove", copySlot);
+     if (!Equals(profiles.GetType().GetProperty("Main", Flags)!.GetValue(profiles), mainSlot))
+       throw new InvalidOperationException("Removing Main did not promote the remaining avatar.");
+     Press("Previous");
+
+     var keyboardControl = new OnScreenKeyboard();
+     var keyboardText = new TextBox { Text = "A👋🏽Z", CaretIndex = 5 };
+     Call(keyboardControl, "Attach", keyboardText, false);
+     var navigateKeyboard = typeof(OnScreenKeyboard).GetMethod("Navigate", Flags)!;
+     void KeyboardAction(string action) =>
+       navigateKeyboard.Invoke(keyboardControl, [Enum.Parse(navigateKeyboard.GetParameters()[0].ParameterType, action)]);
+     var accepted = 0;
+     var dismissed = 0;
+     typeof(OnScreenKeyboard).GetEvent("Accepted", Flags)!.GetAddMethod(true)!.Invoke(keyboardControl, [(Action)(() => accepted++)]);
+     typeof(OnScreenKeyboard).GetEvent("Dismissed", Flags)!.GetAddMethod(true)!.Invoke(keyboardControl, [(Action)(() => dismissed++)]);
+     KeyboardAction("X");
+     KeyboardAction("Search");
+     KeyboardAction("Exit");
+     if (keyboardText.Text != "AZ" || accepted != 1 || dismissed != 1)
+       throw new InvalidOperationException("On-screen keyboard shortcuts did not edit and close independently.");
      if (SystemParameters.ClientAreaAnimation)
      {
        var still = (BitmapSource)horizonAvatarImage.Source;
@@ -377,7 +460,7 @@ class Check
        Call(horizon, "SetAvatarActive", false);
        Call(horizon, "ResetAvatarCapture");
        var motionType = Assembly.GetType("FakeSteam.Presentation.HorizonAvatarMotion")!;
-       var clip = Activator.CreateInstance(motionType, new BitmapSource[] { still, motion, still }, 2,
+       var clip = Activator.CreateInstance(motionType, new BitmapSource[] { still, motion, still }, new double[] { 0, 65, 150 }, 220d,
          still.PixelWidth / 2d, (double)still.PixelHeight, (double)still.PixelHeight);
        if (!Equals(Call(clip!, "FrameIndexAt", TimeSpan.FromMilliseconds(110)), 1))
          throw new InvalidOperationException("Horizon avatar playback did not skip ahead after a delayed frame.");
@@ -434,7 +517,8 @@ class Check
      Press("Next");
      var profilePrompt = (Button)typeof(HorizonMenu).GetField("editAvatarPrompt", Flags)!.GetValue(horizon)!;
      var optionsPrompt = (Button)typeof(HorizonMenu).GetField("optionsPrompt", Flags)!.GetValue(horizon)!;
-     if (!profilePrompt.IsVisible || !Equals(optionsPrompt.Content, "Settings"))
+     var horizonSettingsPrompt = (Button)typeof(HorizonMenu).GetField("settingsPrompt", Flags)!.GetValue(horizon)!;
+     if (!profilePrompt.IsVisible || optionsPrompt.IsVisible || !horizonSettingsPrompt.IsVisible)
        throw new InvalidOperationException("Horizon did not show the profile shortcuts.");
      var openedEditor = false;
      Dispatcher.CurrentDispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle, new Action(() =>
@@ -461,6 +545,192 @@ class Check
      if (export.IsChecked != true) throw new InvalidOperationException("The enabled export setting was not restored.");
      Call(window, "SetHorizonAvatarExport", false);
      Console.WriteLine("PASS Horizon recent game tiles, PNG import, and locally editable 360sona avatar storage");
+
+     Call(window, "ResetToHome");
+     var readingLibrary = typeof(LauncherWindow).GetField("readingWallpaperLibrary", Flags)!;
+     var backDuringRead = false;
+     var pickerClosed = false;
+     var closePicker = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(50) };
+     closePicker.Tick += (_, _) =>
+     {
+       if (window.OwnedWindows.OfType<WallpaperEnginePicker>().FirstOrDefault() is not { } wallpaperPicker) return;
+       wallpaperPicker.Close();
+       pickerClosed = true;
+     };
+     closePicker.Start();
+     try
+     {
+       window.Dispatcher.BeginInvoke(new Action(() =>
+       {
+         Press("Settings");
+         Call(window, "BrowseWallpaperEngine");
+         Press("Exit");
+         backDuringRead = !settingsPanel.IsVisible;
+       }));
+       var timeout = System.Diagnostics.Stopwatch.StartNew();
+       do { Pump(); } while ((bool)readingLibrary.GetValue(window)! && timeout.Elapsed < TimeSpan.FromSeconds(5));
+       if (!backDuringRead || (bool)readingLibrary.GetValue(window)! || pickerClosed)
+         throw new InvalidOperationException("Back did not dismiss the wallpaper discovery and return Home.");
+
+       window.Dispatcher.BeginInvoke(new Action(() =>
+       {
+         Press("Settings");
+         Call(window, "BrowseWallpaperEngine");
+       }));
+       timeout.Restart();
+       while (!pickerClosed && timeout.Elapsed < TimeSpan.FromSeconds(5)) Pump();
+     }
+     finally { closePicker.Stop(); }
+     if (!pickerClosed) throw new InvalidOperationException("The Wallpaper Engine picker did not reopen.");
+     Press("Exit");
+     Press("Next");
+     if (settingsPanel.IsVisible || !profilePrompt.IsVisible)
+       throw new InvalidOperationException("Home navigation did not respond after closing the wallpaper picker.");
+     Console.WriteLine("PASS Horizon Home navigation after wallpaper discovery and picker dismissal");
+
+     Field("horizonAvatarManifest", null!);
+     // Run the transition with WPF's dispatcher context, as input does in the app.
+     var transition = window.Dispatcher.InvokeAsync(() =>
+     {
+       Call(window, "ApplyTheme", 0);
+       Call(window, "ResetToHome");
+     });
+     Pump();
+     transition.Task.GetAwaiter().GetResult();
+     var cases = (Panel)window.FindName("Cases");
+     var coverWait = System.Diagnostics.Stopwatch.StartNew();
+     while (((Rect)Call(cases, "CoverBounds", 1, cases)!).IsEmpty && coverWait.Elapsed < TimeSpan.FromSeconds(3))
+         Pump();
+     var standing = cases.Children.OfType<FrameworkElement>().Single(child => child.GetType().Name == "HomeAvatarFigure");
+     var avatarCenter = standing.TranslatePoint(new Point(standing.ActualWidth / 2, 0), cases).X;
+     var featuredBounds = (Rect)Call(cases, "CoverBounds", 0, cases)!;
+     var nextBounds = (Rect)Call(cases, "CoverBounds", 1, cases)!;
+     if (!standing.IsVisible || featuredBounds.IsEmpty || nextBounds.IsEmpty ||
+         avatarCenter <= featuredBounds.Right || avatarCenter >= nextBounds.Left)
+       throw new InvalidOperationException($"Standard must place one full-body avatar between the featured game ({featuredBounds.Right}) and the other covers ({nextBounds.Left}); avatar was at {avatarCenter}.");
+     var standingFrame = (Image)standing.GetType().GetField("figure", Flags)!.GetValue(standing)!;
+     if (standingFrame.Height < nextBounds.Height * .92 || standingFrame.Height > nextBounds.Height * 1.08)
+       throw new InvalidOperationException($"Standard avatar height {standingFrame.Height} should match the adjacent case height {nextBounds.Height}.");
+     var stillFrame = (BitmapSource)standingFrame.Source;
+     var widePaint = new DrawingVisual();
+     using (var paint = widePaint.RenderOpen())
+       paint.DrawImage(stillFrame, new Rect(stillFrame.PixelWidth * 2, 0, stillFrame.PixelWidth, stillFrame.PixelHeight));
+     var wideFrame = new RenderTargetBitmap(stillFrame.PixelWidth * 5, stillFrame.PixelHeight, 96, 96, PixelFormats.Pbgra32);
+     wideFrame.Render(widePaint);
+     wideFrame.Freeze();
+     var nextFrame = wideFrame.Clone();
+     nextFrame.Freeze();
+     var animationType = Assembly.GetType("FakeSteam.Presentation.HorizonAvatarMotion")!;
+     var animation = Activator.CreateInstance(animationType, new BitmapSource[] { wideFrame, nextFrame }, new double[] { 0, 100 }, 1000d,
+       wideFrame.PixelWidth / 2d, (double)wideFrame.PixelHeight, (double)wideFrame.PixelHeight);
+     standing.GetType().GetField("motion", Flags)!.SetValue(standing, animation);
+     void CheckStandingMotion()
+     {
+       if (!SystemParameters.ClientAreaAnimation) return;
+       Call(standing, "SetActive", false);
+       Call(standing, "SetActive", true);
+       // Keep the second frame visible across multiple 90 ms dispatcher pumps.
+       for (var attempt = 0; attempt < 15 && !ReferenceEquals(standingFrame.Source, nextFrame); attempt++) Pump();
+       if (!ReferenceEquals(standingFrame.Source, nextFrame))
+         throw new InvalidOperationException($"The full-body avatar did not animate. Visible={standing.IsVisible}, playing={standing.GetType().GetProperty("Playing", Flags)!.GetValue(standing)}, clip present={standing.GetType().GetField("motion", Flags)!.GetValue(standing) != null}.");
+       if (standing.ClipToBounds || standingFrame.Width <= standing.ActualWidth)
+         throw new InvalidOperationException("A wide avatar animation must be able to extend past the avatar slot.");
+     }
+     CheckStandingMotion();
+     if (cases.Children.OfType<Grid>().Any(tile => Panel.GetZIndex(tile) >= Panel.GetZIndex(standing)))
+       throw new InvalidOperationException("The Standard avatar must render in front of every game cover.");
+     Snapshot("standard-avatar");
+
+     Call(window, "ApplyTheme", 2);
+     Call(window, "ResetToHome");
+     Pump();
+     var xmbAvatar = (Button)window.FindName("XmbAvatarButton");
+     var xmbAvatarHost = (Panel)window.FindName("XmbAvatarHost");
+     if (!xmbAvatar.IsVisible || !xmbAvatarHost.Children.Contains(standing) ||
+         !standing.IsVisible || cases.Children.Contains(standing) ||
+         PromptInput.GetKeyLabel(xmbAvatar) != "X" || ((Button)window.FindName("XButton")).IsVisible)
+       throw new InvalidOperationException("XMB did not show the same full-body avatar and shortcut.");
+     if (xmbAvatarHost.Width != 220 || xmbAvatarHost.Height != 300)
+       throw new InvalidOperationException("Standard's avatar scaling should not affect XMB.");
+     CheckStandingMotion();
+     Snapshot("xmb-avatar");
+     var xmbEditorOpened = false;
+     window.Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle, new Action(() =>
+     {
+       var editor = window.OwnedWindows.OfType<Window>().FirstOrDefault(candidate => candidate.GetType().Name == "HorizonAvatarEditor");
+       xmbEditorOpened = editor is not null;
+       editor?.Close();
+     }));
+     Press("X");
+     if (!xmbEditorOpened) throw new InvalidOperationException("XMB did not open the avatar editor with X.");
+     Console.WriteLine("PASS Standard avatar artwork and XMB avatar shortcut");
+
+     window.Topmost = true;
+     for (var index = 0; index < 10; index++)
+     {
+       Call(window, "BeginScreenSnipYield", 2200);
+       if (!(bool)typeof(LauncherWindow).GetField("screenSnipYielding", Flags)!.GetValue(window)! || !window.Topmost)
+         throw new InvalidOperationException("Screen snip must preserve the launcher Topmost preference.");
+       Call(window, "EndScreenSnipYield");
+     }
+     var placement = (Task)typeof(LauncherWindow).GetField("pendingWindowLayer", Flags)!.GetValue(window)!;
+     var deadline = System.Diagnostics.Stopwatch.StartNew();
+     while (!placement.IsCompleted && deadline.Elapsed < TimeSpan.FromSeconds(5)) Pump();
+     if (!placement.IsCompletedSuccessfully || !window.Topmost)
+       throw new InvalidOperationException("Screen snip Z-order changes did not complete without blocking the dispatcher.");
+     Console.WriteLine("PASS repeated screen snip Z-order transitions");
+
+     var otherWindow = new Window { Width = 2, Height = 2, Opacity = 0, ShowInTaskbar = false };
+     var yielded = typeof(LauncherWindow).GetField("yieldedForAppSwitch", Flags)!;
+     var wasFullscreen = typeof(LauncherWindow).GetField("fullscreenPreference", Flags)!.GetValue(window)!;
+     Field("fullscreenPreference", true);
+     try
+     {
+       otherWindow.Show();
+       for (var index = 0; index < 10; index++)
+       {
+         otherWindow.Activate();
+         Pump();
+         Call(window, "YieldToOtherApp");
+         Pump();
+         if (!(bool)yielded.GetValue(window)! || window.WindowState != WindowState.Normal ||
+             !standing.IsVisible || !window.Topmost)
+           throw new InvalidOperationException("Switching apps should preserve the fullscreen window and avatar surface.");
+         Call(window, "RestoreFromAppSwitch");
+         Pump();
+         if ((bool)yielded.GetValue(window)! || !window.IsActive || window.WindowState != WindowState.Normal)
+           throw new InvalidOperationException("The fullscreen launcher did not regain focus from another window.");
+       }
+     }
+     finally
+     {
+       otherWindow.Close();
+       Field("fullscreenPreference", wasFullscreen);
+     }
+     Console.WriteLine("PASS repeated fullscreen app switches keep the window and avatar available");
+
+     var homeAvatarToggle = (CheckBox)window.FindName("HomeScreenAvatarCheck");
+     if (homeAvatarToggle.IsChecked != true)
+       throw new InvalidOperationException("Home screen avatars should be enabled by default.");
+     homeAvatarToggle.IsChecked = false;
+     homeAvatarToggle.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+     Pump();
+     if (xmbAvatarHost.Visibility != Visibility.Collapsed || !xmbAvatar.IsVisible ||
+         File.ReadAllText(Path.Combine(directory, "home-screen-avatar.json")) != "false")
+       throw new InvalidOperationException("Turning off the XMB Home screen avatar should hide the figure and keep the editor shortcut.");
+     Field("homeScreenAvatarEnabled", true);
+     Call(window, "LoadHomeScreenAvatarPreference");
+     Call(window, "ApplyTheme", 0);
+     Call(window, "ResetToHome");
+     Pump();
+     if (homeAvatarToggle.IsChecked != false || cases.Children.OfType<FrameworkElement>().Any(child => child.GetType().Name == "HomeAvatarFigure"))
+       throw new InvalidOperationException("Standard should honor the saved Home screen avatar setting.");
+     homeAvatarToggle.IsChecked = true;
+     homeAvatarToggle.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+     Pump();
+     if (!cases.Children.OfType<FrameworkElement>().Any(child => child.GetType().Name == "HomeAvatarFigure" && child.IsVisible))
+       throw new InvalidOperationException("Turning Home screen avatars back on should restore the figure.");
+     Console.WriteLine("PASS shared Home screen avatar toggle defaults on and persists across themes");
    }
    finally { window.Close(); }
  }

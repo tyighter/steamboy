@@ -67,13 +67,14 @@ public partial class LauncherWindow : Window
 
     private enum Shelf { Recent, Collections, Members }
 
-    private enum SettingsRow { Theme, DesktopMode, StandardBoxes, StandardAngles, StandardSelector, CoverSpacing, XmbBoxes, XmbSpacing, BladesGem, BladesOpacity, BladesOpaqueSides, BladesWhiteText, AdventureHD2D, AdventurePixelDetail, RecentCount, CoverOverlays, CartridgeMedia, PcCoverOverlays, MergePcCollections, SpineWidth, StaticWallpaper, Wallpaper, WallpaperMode, WallpaperAlignment, WallpaperRandomStart, WallpaperAudio, HomeTrailers, TrailerCache, TrailerDelay, DiscStrength, CartridgeStrength, CartridgeTilt, ThemeSounds, AdventureAmbience, ScreenshotInterval, ScreenshotCleanup, ControllerSetup, LibraryTools, HiddenGames, SyncLibraryArtwork, ScanSpines, ShortcutFolder, ScanShortcuts, AddShortcut, RecompGames, EpicGames, NoSteamLogos, ConsoleNames, FirstRunSetup, HomeButtonListener, Fullscreen, UpdateRecovery, DiscordPresence, SwitchDark, SwitchCovers, HorizonAvatar, HorizonAvatarExport }
+    private enum SettingsRow { Theme, DesktopMode, StandardBoxes, StandardAngles, StandardSelector, CoverSpacing, XmbBoxes, XmbSpacing, BladesGem, BladesOpacity, BladesOpaqueSides, BladesWhiteText, AdventureHD2D, AdventurePixelDetail, RecentCount, CoverOverlays, CartridgeMedia, PcCoverOverlays, MergePcCollections, SpineWidth, StaticWallpaper, Wallpaper, WallpaperMode, WallpaperAlignment, WallpaperRandomStart, WallpaperAudio, HomeTrailers, TrailerCache, TrailerDelay, DiscStrength, CartridgeStrength, CartridgeTilt, ThemeSounds, AdventureAmbience, ScreenshotInterval, ScreenshotCleanup, ControllerSetup, LibraryTools, HiddenGames, SyncLibraryArtwork, ScanSpines, ShortcutFolder, ScanShortcuts, AddShortcut, RecompGames, EpicGames, NoSteamLogos, ConsoleNames, FirstRunSetup, HomeButtonListener, Fullscreen, UpdateRecovery, DiscordPresence, SwitchDark, SwitchCovers, HorizonAvatar, HorizonAvatarExport, HomeScreenAvatar, AvatarModsUpdate, AvatarModsTotk, AvatarModsDiamond, AvatarModsSm64, AvatarModsSmash, AvatarModsStarter, AvatarModsClimb, AvatarModsMid, AvatarModsCold, AvatarModsHot, AvatarModsWet }
     private bool SettingsAvailable(SettingsRow row)=>row switch{
         SettingsRow.AdventureHD2D or SettingsRow.AdventurePixelDetail or SettingsRow.AdventureAmbience=>adventureEnabled,
         SettingsRow.BladesGem or SettingsRow.BladesOpacity or SettingsRow.BladesOpaqueSides or SettingsRow.BladesWhiteText=>bladesEnabled,
         SettingsRow.XmbBoxes or SettingsRow.XmbSpacing => xmbEnabled,
         SettingsRow.SwitchDark or SettingsRow.SwitchCovers => switchEnabled,
-        SettingsRow.HorizonAvatar or SettingsRow.HorizonAvatarExport => horizonEnabled,
+        SettingsRow.HomeScreenAvatar => !desktopMode && ThemeIndex is 0 or 2,
+        SettingsRow.HorizonAvatar or SettingsRow.HorizonAvatarExport => !desktopMode && ThemeIndex is 0 or 2 or 4,
         SettingsRow.HomeTrailers or SettingsRow.TrailerDelay=>ThemeIndex==0,
         SettingsRow.StandardAngles => ThemeIndex == 0 || xmbEnabled,
         SettingsRow.StandardBoxes or SettingsRow.StandardSelector or SettingsRow.CoverSpacing => ThemeIndex == 0,
@@ -96,7 +97,7 @@ public partial class LauncherWindow : Window
     private int preparedCollectionSelection=-1;
 
     private bool collectionClosing;private bool collectionOpening;private int collectionOpenSequence;
-    private Task collectionPreparation = Task.CompletedTask;
+    private readonly Dictionary<int, Task<PreparedCover?>> preparedMembers = [];
 
     private CancellationTokenSource? collectionPreparationCancellation;
 
@@ -147,6 +148,7 @@ public partial class LauncherWindow : Window
 
         LoadHomeTrailerPreference();
         LoadCoverOverlayPreference();
+        LoadHomeScreenAvatarPreference();
         LoadPcArtworkSettings();
 
         LoadTrailerDelay();
@@ -278,6 +280,7 @@ public partial class LauncherWindow : Window
             dialogueSound.Dispose();
 
             closing.Cancel();
+            homeAvatarFigure?.Stop();
             wallpaperAudioFade?.Stop();
             StopWallpaperPan();
             StopLiveWallpaper();
@@ -316,6 +319,8 @@ public partial class LauncherWindow : Window
 
         Activated += async (_, _) =>
         {
+            if (CheckScreenSnip()) return;
+            ResumeAfterAppSwitch();
             UpdateHorizonAvatarActivity();
             if (startupComplete && fullscreen && WindowState == WindowState.Normal &&
                 !sessionWork && !steamUiHandoff && !screenSnipYielding)
@@ -334,14 +339,25 @@ public partial class LauncherWindow : Window
                     _ = LoadDetailLauncher(launcherGame);
             }
             var returningFromManagement = managementWorking;
+            var returningFromAvatar = avatarEditorOpen;
             HidePointer();
             UpdateGameWorkBudget();
             await pad.SetGameInput(sessionWork && activeGameWindow == IntPtr.Zero);
             pad.Reset();
             steamUiHandoff = false;
             if (returningFromManagement || managementWorking || !IsActive) return;
+            // An internal editor cannot change the running game or Steam UI mode.
+            // The game status timer still reconciles external changes.
+            if (returningFromAvatar)
+            {
+                UpdateSelectionPreview();
+                return;
+            }
             await RefreshPrimaryAction();
-            if (IsActive && !managementWorking && startupComplete && !busy && GameActionLabel != "Resume")
+            // RestoreLauncher owns the Big Picture exit during game return.
+            // Reactivation here can race Steam's transition to its desktop UI.
+            if (Environment.TickCount64 > returnFocusUntil && IsActive && !managementWorking &&
+                startupComplete && !busy && GameActionLabel != "Resume")
                 steam.ExitBigPicture();
             UpdateSelectionPreview();
         };
@@ -349,8 +365,9 @@ public partial class LauncherWindow : Window
         Deactivated += (_, _) =>
 
         {
-            UpdateHorizonAvatarActivity();
             foregroundLostAt=Environment.TickCount64;
+            if (CheckScreenSnip()) return;
+            UpdateHorizonAvatarActivity();
             UpdateGameWorkBudget();
             _ = pad.SetGameInput(true);
             pad.Reset();
@@ -372,13 +389,6 @@ public partial class LauncherWindow : Window
             if (WindowState == WindowState.Normal)
 
             {
-                if (minimizedForAppSwitch)
-                {
-                    minimizedForAppSwitch = false;
-                    GuideLauncher.SetVisible(IsVisible);
-                    if (IsActive) Topmost = fullscreen;
-                }
-
                 if (fullscreen) Desktop.Fit(this, settings.Monitor);
 
 
@@ -404,7 +414,7 @@ public partial class LauncherWindow : Window
 
         {
 
-            if ((!IsActive&&!Desktop.ForegroundIs(this)) || WindowState != WindowState.Normal || settings.Input == "keyboard") return;
+            if (screenSnipYielding || (!IsActive&&!Desktop.ForegroundIs(this)) || WindowState != WindowState.Normal || settings.Input == "keyboard") return;
 
             var inAdventure = !desktopMode && adventureEnabled && !settingsOpen && !detailsOpen;
 
@@ -491,8 +501,10 @@ public partial class LauncherWindow : Window
         CancelHover();
 
         collectionOpenSequence++;collectionOpening=false;
+        MembersRow.Progressive = CollectionsRow.Progressive = false;
         var reopenDetails = detailsOpen;
         var keepDetails=preserveDetails&&detailsOpen;
+        var retainedArtwork = keepDetails ? theme : null;
         var detailRestore=detailsOpen?Selected:null;
         var bladeRestore=bladesEnabled?Selected?.Key:null;
         var xmbRecentRestore = xmbEnabled && xmbColumn == 0 ? XmbGames.ElementAtOrDefault(xmbGameIndex)?.Key : null;
@@ -529,7 +541,7 @@ public partial class LauncherWindow : Window
 
                 var raw = ApplyCollectionEdits(ShortcutImport.Apply(steam.Scan()));
                 var snapshot = ProjectCollectionLabels(libraryVisibility.Apply(raw), new CollectionRoles(settings));
-                return (Snapshot: snapshot, Assets: new ThemeAssets(settings, snapshot, log),
+                return (Snapshot: snapshot, Assets: new ThemeAssets(settings, snapshot, log, retainedArtwork),
                     Labels: raw.Collections.DistinctBy(collection => collection.Id).ToDictionary(collection => collection.Id));
 
             });
@@ -688,7 +700,12 @@ public partial class LauncherWindow : Window
         recent = library.Recent.Take(recentCount).ToArray();
 
         recentIndex = Math.Max(0, recent.ToList().FindIndex(game => game.Key == previous));
+        SetRecentCovers(refresh: false);
+    }
 
+    private void SetRecentCovers(bool refresh)
+    {
+        recentCoversDirty = false;
         var featured = !cartridgeMediaEnabled || recent.Count == 0 || ThemeIndex != 0 ? null : nextRecentFeatured??CartridgeVisual.Create(recent[0], theme!, library.Collections);
         nextRecentFeatured=null;
 
@@ -696,6 +713,11 @@ public partial class LauncherWindow : Window
 
         Cases.PrepareEnteringTile=ThemeIndex==0&&theme is { } assets?PrepareStandardCovers(recent,assets):null;
 
+        if (refresh)
+        {
+            Cases.RefreshCovers(featured, firstCaseDepth);
+            return;
+        }
         Cases.SetItems(recent.Count, false, index => Box(recent[index]), index => MatchedTitle(recent[index]),
 
             index => SelectGame(Shelf.Recent, index), firstFeatured: featured, firstCaseDepth: firstCaseDepth);
@@ -711,7 +733,7 @@ public partial class LauncherWindow : Window
         if(openCollection is null){MembersRow.CancelPrime();return;}
         var collection = openCollection;
         var members=collection.Games;
-        var identity=openCollection.Id+"|"+string.Join('|',members.Select(g=>g.Key));
+        var identity = MemberRowIdentity(collection);
         if(ReferenceEquals(memberRowAssets,theme)&&identity==memberRowIdentity)return;
         memberRowAssets=theme;memberRowIdentity=identity;
         MembersRow.PrepareEnteringTile=theme is { } assets?PrepareStandardCovers(members,assets,collection):null;
@@ -728,51 +750,26 @@ public partial class LauncherWindow : Window
 
 
 
-    private Task PrepareCollection(SteamCollection? collection)
+    private static string MemberRowIdentity(SteamCollection collection) =>
+        collection.Id + "|" + string.Join('|', collection.Games.Select(g => g.Key));
 
+    private void PrepareCollection(SteamCollection? collection)
     {
-
-        var selection=collection is null?0:Math.Clamp(standardMembers.GetValueOrDefault(collection.Id),0,Math.Max(0,collection.Games.Count-1));
-        if (collection == preparedCollection&&selection==preparedCollectionSelection) return collectionPreparation;
-
+        var selection = collection is null ? 0 : Math.Clamp(standardMembers.GetValueOrDefault(collection.Id),
+            0, Math.Max(0, collection.Games.Count - 1));
+        if (collection == preparedCollection && selection == preparedCollectionSelection) return;
         CancelCollectionPreparation();
+        if (collection is null || theme is not { } assets) return;
 
-        if (collection is null || theme is not { } assets) return Task.CompletedTask;
-
-        preparedCollection = collection;preparedCollectionSelection=selection;
-
+        preparedCollection = collection;
+        preparedCollectionSelection = selection;
         collectionPreparationCancellation = CancellationTokenSource.CreateLinkedTokenSource(closing.Token);
-
-        var token = collectionPreparationCancellation.Token;
-        var boxes = standardBoxes;
-
-        var visible=MembersRow.VisibleIndices(collection.Games.Count,selection,HomeScroll.ActualWidth,MembersRow.Height);
-        var titles=visible.Select(i=>MatchedTitle(collection.Games[i])).ToArray();
-
-        collectionPreparation = Task.Run(async () =>
-        {
-            await artworkWorker.WaitAsync(token).ConfigureAwait(false);
-            try{
-            using var timing=performance.Measure("Collection artwork preparation");
-
-            for (var i=0;i<visible.Length;i++)
-
-            {
-
-                if (token.IsCancellationRequested) return;
-                gameMedia.BackgroundAllowed.Wait(token);
-
-                PrepareGameArtwork(collection.Games[visible[i]],assets,library.Collections,boxes,titles[i],collection);
-
-            }
-            }finally{artworkWorker.Release();}
-        },token);
-
-        return collectionPreparation;
-
+        var prepare = PrepareStandardCovers(collection.Games, assets, collection, collectionPreparationCancellation.Token);
+        var retained = ReferenceEquals(memberRowAssets, assets) && memberRowIdentity == MemberRowIdentity(collection);
+        // Browse and Open share one selected-first batch, limited to the visible row and overscan.
+        foreach (var i in MembersRow.VisibleIndices(collection.Games.Count, selection, HomeScroll.ActualWidth, MembersRow.Height))
+            if (!retained || !MembersRow.HasTile(i)) preparedMembers[i] = prepare(i);
     }
-
-
 
     private void CancelCollectionPreparation()
 
@@ -788,7 +785,7 @@ public partial class LauncherWindow : Window
 
         preparedCollection = null;preparedCollectionSelection=-1;
 
-        collectionPreparation = Task.CompletedTask;
+        preparedMembers.Clear();
 
     }
 
@@ -819,37 +816,49 @@ public partial class LauncherWindow : Window
         if(openCollection is {} previousCollection)standardMembers[previousCollection.Id]=memberIndex;
         artworkIdle.Stop();artworkPrediction?.Cancel();
         CancelHover();collectionIndex=Math.Clamp(index,0,Math.Max(0,BrowseCollections.Count-1));
-        var collection=SelectedCollection;var assets=theme;var sequence=++collectionOpenSequence;
-        var isUpper=collection is not null&&!assets.Roles.IsConsole(collection);
+        if (SelectedCollection is not { } collection) return;
+        var assets=theme;var sequence=++collectionOpenSequence;
+        var isUpper=!assets.Roles.IsConsole(collection);
         if(upperCollections!=isUpper){upperCollections=isUpper;ResetStandardCollections();}
-        var preparation=PrepareCollection(collection);collectionOpening=true;
+        PrepareCollection(collection);
+        var token = collectionPreparationCancellation!.Token;
+        collectionOpening = true;
         var boxes = standardBoxes;
-        openCollection=collection;memberIndex=Math.Clamp(collection is null?0:standardMembers.GetValueOrDefault(collection.Id),0,Math.Max(0,(collection?.Games.Count??0)-1));
+        openCollection = collection;
+        memberIndex = preparedCollectionSelection;
         ResetMembers(false);MembersRow.Progressive=CollectionsRow.Progressive=true;
         MembersRow.DeferRendering=false;MembersRow.Opacity=1;
-        shelf=collection?.Games.Count>0?Shelf.Members:Shelf.Collections;
+        shelf=collection.Games.Count>0?Shelf.Members:Shelf.Collections;
         // Move the existing collection covers immediately; individual games arrive
         // as their model and GPU resources become ready rather than gating entry.
         Render(true);FitRows();ScrollToShelf();
-        await Dispatcher.InvokeAsync(()=>{},DispatcherPriority.Render);
-        try{
-            var token=collectionPreparationCancellation?.Token??closing.Token;
-            var selected=-1;
-            do{
-                selected=memberIndex;
-                await MembersRow.PrimeAsync(selected,MembersRow.Height,false,i=>{
-                    var game=collection!.Games[i];var title=MatchedTitle(game);
-                    return Task.Run(()=>PrepareGameArtwork(game,assets,library.Collections,boxes,title,collection),token);
-                },token,true,upperCollections?45:-45);
-            }while(selected!=memberIndex&&sequence==collectionOpenSequence);
-            var compactHeight=Math.Clamp(ActualHeight*.20-84,90,200);var indices=StandardCollectionIndices;
+        try
+        {
+            await Dispatcher.InvokeAsync(() => {}, DispatcherPriority.Render, token);
+            var prepare = PrepareStandardCovers(collection.Games, assets, collection, token);
+            var compactHeight = Math.Clamp(ActualHeight * .20 - 84, 90, 200);
+            var indices = StandardCollectionIndices;
             var visibleCollections = BrowseCollections;
-            await CollectionsRow.PrimeAsync(Math.Max(0,StandardCollectionPosition),compactHeight,true,i=>Task.Run(()=>{var c=visibleCollections[indices[i]];GameCase.Prepare(c.Name,assets.CollectionImage(c),null,boxes ? .14 : 0,square:true);},token),token,true);
-            await preparation;
+            var selected = -1;
+            do
+            {
+                token.ThrowIfCancellationRequested();
+                if (sequence != collectionOpenSequence) return;
+                selected = memberIndex;
+                await MembersRow.PrimeAsync(selected, MembersRow.Height, false,
+                    i => preparedMembers.GetValueOrDefault(i) ?? prepare(i), token, upperCollections ? 45 : -45);
+                await CollectionsRow.PrimeAsync(Math.Max(0, StandardCollectionPosition), compactHeight, true,
+                    i => PrepareCollectionCover(visibleCollections[indices[i]], assets, boxes, token), token);
+            } while (selected != memberIndex);
         }catch(OperationCanceledException){return;}
         catch(Exception ex){log.Write("Could not stage collection visuals: "+ex.Message);if(sequence==collectionOpenSequence){ReturnToCollections();Render(false);}return;}
         finally{
-            if(sequence==collectionOpenSequence){collectionOpening=false;MembersRow.Progressive=CollectionsRow.Progressive=false;}
+            if (sequence == collectionOpenSequence)
+            {
+                collectionOpening = false;
+                MembersRow.Progressive = CollectionsRow.Progressive = false;
+                if (collectionPreparationCancellation?.Token == token) CancelCollectionPreparation();
+            }
         }
         if(sequence==collectionOpenSequence&&!closing.IsCancellationRequested)Render(false);
 
@@ -858,6 +867,7 @@ public partial class LauncherWindow : Window
     private void Render(bool animate = false)
 
     {
+        if (!settingsOpen) DismissWallpaperLibraryRead();
         if(statusMedia&&launchMediaGameKey!=Selected?.Key)ClearLaunchVisuals();
 
         if (theme is null) return;
@@ -876,10 +886,12 @@ public partial class LauncherWindow : Window
 
         if (selected is null) CloseDetails();
         if (!detailsOpen && coverShelvesNeedRefresh) ResetCoverShelves();
+        if (recentCoversDirty && ThemeIndex == 0 && shelf == Shelf.Recent && !detailsOpen)
+            SetRecentCovers(refresh: true);
 
         var collection = shelf == Shelf.Collections ? SelectedCollection : null;
 
-        if (collection is not null) _ = PrepareCollection(collection);
+        if (collection is not null) PrepareCollection(collection);
 
         else if (shelf == Shelf.Recent) CancelCollectionPreparation();
 
@@ -910,7 +922,7 @@ public partial class LauncherWindow : Window
 
 
         var cleanupControls = settingsOpen && settingsRow is SettingsRow.AdventureHD2D or SettingsRow.ScreenshotCleanup or SettingsRow.HomeTrailers or SettingsRow.TrailerCache or SettingsRow.Theme or SettingsRow.AdventurePixelDetail or SettingsRow.WallpaperRandomStart or SettingsRow.WallpaperAudio or SettingsRow.CoverOverlays
-            or SettingsRow.StandardBoxes or SettingsRow.StandardAngles or SettingsRow.StandardSelector or SettingsRow.DesktopMode or SettingsRow.DiscordPresence or SettingsRow.SwitchDark or SettingsRow.HorizonAvatarExport;
+            or SettingsRow.StandardBoxes or SettingsRow.StandardAngles or SettingsRow.StandardSelector or SettingsRow.DesktopMode or SettingsRow.DiscordPresence or SettingsRow.SwitchDark or SettingsRow.HorizonAvatarExport or SettingsRow.HomeScreenAvatar;
 
         PlayButton.Content = settingsOpen && consoleNameEditor is not null ? "Save"
             : settingsOpen && !settingsRailFocused && settingsRow == SettingsRow.ConsoleNames ? "Rename"
@@ -981,6 +993,7 @@ public partial class LauncherWindow : Window
         CoverOverlaysButton.IsChecked = automaticCoverOverlays;
         CartridgeMediaRow.BorderBrush = settingsRow == SettingsRow.CartridgeMedia ? Brushes.White : Brushes.Transparent;
         CartridgeMediaCheck.IsChecked = cartridgeMediaEnabled;
+        HomeScreenAvatarCheck.IsChecked = homeScreenAvatarEnabled;
         PcCoverOverlaysCheck.IsChecked = pcCoverOverlays;
         MergePcCollectionsCheck.IsChecked = mergePcCollections;
         StandardBoxesRow.BorderBrush = settingsRow == SettingsRow.StandardBoxes ? Brushes.White : Brushes.Transparent;
@@ -1021,6 +1034,8 @@ public partial class LauncherWindow : Window
         UpdateWallpaperPlaybackControls();
         FrameWallpaper();
 
+        UpdateOtherThemeAvatar();
+        XButton.Visibility = Visibility.Visible;
         using(performance.Measure("Recent row layout"))Cases.Select(recentIndex, startupComplete && shelf == Shelf.Recent && !detailsOpen && !settingsOpen, animate);
 
         using(performance.Measure("Collection row layout"))CollectionsRow.Select(Math.Max(0,StandardCollectionPosition), shelf == Shelf.Collections && !detailsOpen && !settingsOpen, animate);
@@ -1051,6 +1066,7 @@ public partial class LauncherWindow : Window
         UpdateSettingsCategories();
         ApplySettingsAppearance();
         UpdateSwitchFooter();
+        if (XmbAvatarButton.Visibility == Visibility.Visible) XButton.Visibility = Visibility.Collapsed;
         UpdateSettingsFocus();
 
         UpdateThemeAudio();QueueArtworkPrediction();
@@ -1612,7 +1628,9 @@ public partial class LauncherWindow : Window
                 ChangeAdventurePixelDetail(action == PadAction.Previous ? -1 : 1);
 
             else if (settingsRow == SettingsRow.StandardBoxes && action == PadAction.Play) { if (StandardBoxesCheck.IsEnabled) StandardBoxesCheck.IsChecked = StandardBoxesCheck.IsChecked != true; }
+            else if (ActivateAvatarModRow(settingsRow, action)) { }
             else if (settingsRow == SettingsRow.HorizonAvatar && action == PadAction.Play) OpenHorizonAvatar();
+            else if (settingsRow == SettingsRow.HomeScreenAvatar && action == PadAction.Play) SetHomeScreenAvatar(!homeScreenAvatarEnabled);
             else if (settingsRow == SettingsRow.HorizonAvatarExport && action == PadAction.Play) SetHorizonAvatarExport(!exportHorizonAvatar);
             else if (settingsRow == SettingsRow.SwitchDark && action == PadAction.Play) SetSwitchDark(!switchDark);
             else if (settingsRow == SettingsRow.SwitchCovers && action == PadAction.Play) SwitchCoverPicker.IsDropDownOpen = true;
@@ -1819,7 +1837,7 @@ public partial class LauncherWindow : Window
 
             case PadAction.Exit:
 
-                if(collectionOpening&&!detailsOpen){collectionOpenSequence++;collectionOpening=false;CancelCollectionPreparation();shelf=Shelf.Collections;Render(true);ScrollToShelf();break;}
+                if (collectionOpening && !detailsOpen) { ReturnToCollections(); break; }
                 if (detailsOpen) CloseDetails();
 
                 else if (shelf == Shelf.Members) ReturnToCollections();
@@ -1937,7 +1955,6 @@ public partial class LauncherWindow : Window
 
         var launchedFromHome=!detailsOpen&&!adventureEnabled;
         if(detailsOpen)SetDetailFocus(DetailFocus.Play);
-
         while(checkingPrimaryAction)await Task.Delay(25,closing.Token);
 
         await RefreshPrimaryAction();
@@ -1945,6 +1962,8 @@ public partial class LauncherWindow : Window
         if(Selected?.Key!=game.Key)return;
 
         if(ResumeRunningGame())return;
+
+        if(BlockAvatarModLaunch(game))return;
 
         if(busy)return;
 
@@ -2010,7 +2029,17 @@ public partial class LauncherWindow : Window
 
             }
 
+            if (BlockAvatarModLaunch(game)) return;
             LaunchMessage.Text = DetailStatus.Text = Status.Text = $"Launching {game.Name}…";
+            if (SmashAvatarMiis.ImportDirectory(game) is { } miiDirectory)
+            {
+                try
+                {
+                    await SmashAvatarMiis.Export(miiDirectory, AvatarProfiles, launchCancellation.Token);
+                }
+                catch (Exception ex) when (IsAvatarFileError(ex))
+                { log.Write($"OpenSmash avatar profiles: {ex.Message}"); }
+            }
 
             var dispatched=false;var attached=IntPtr.Zero;SessionOutcome outcome;
 
@@ -2200,77 +2229,88 @@ public partial class LauncherWindow : Window
             Render(false);
             if (Cases.VisibleFeatured is { IsDisc: false }) Cases.RestoreFeaturedPose();
             CancelDetailsReturn();
-            ClearLaunchPresentation();
         }
         else BeginDetailsReturn();
-        gameHandoffTimer?.Stop();handoffWindow=IntPtr.Zero;if(!detailsReturning)ClearLaunchPresentation();EndUsage();activeGame=null;activeGameWindow=IntPtr.Zero;primaryAction=null;
-        sessionWork=false;busy=false;steamUiHandoff=false;
-        PlayButton.IsEnabled=DetailPlayButton.IsEnabled=true;
-        returnFocusUntil=Environment.TickCount64+6000;
-        _ = pad.SetGameInput(false);pad.Reset();inputTimer.Start();focusReturnTimer.Start();UpdateGameWorkBudget();
+        gameHandoffTimer?.Stop();
+        handoffWindow = IntPtr.Zero;
+        if (!detailsReturning) ClearLaunchPresentation();
+        EndUsage();
+        sessionWork = busy = steamUiHandoff = false;
+        PlayButton.IsEnabled = DetailPlayButton.IsEnabled = true;
+        _ = pad.SetGameInput(false);
+        pad.Reset();
     }
 
-    private async Task Restore(bool afterGame = false)
-
+    private Task Restore(bool afterGame = false)
     {
+        if (afterGame) Desktop.MinimizeBigPicture();
+        return RestoreLauncher(afterGame ? steam.ExitBigPicture : null);
+    }
 
-        if (afterGame) { returnFocusUntil=Environment.TickCount64+6000;Desktop.MinimizeBigPicture(); }
-
-        Topmost = fullscreen;
-
-        WindowState = WindowState.Normal;
-        steamUiHandoff=false;inputTimer.Start();focusReturnTimer.Start();
-        Desktop.Activate(this);
-        if(afterGame){steam.ExitBigPicture();Focus();System.Windows.Input.Keyboard.Focus(this);log.Write("Game return restored SteamBoy with controller polling enabled.");return;}
-
-        var consecutive = 0;
-
-        for (var attempt = 0; attempt < 8 && !closing.IsCancellationRequested && !minimizedForAppSwitch; attempt++)
-
+    private async Task RestoreLauncher(Action? closeBigPicture)
+    {
+        var afterGame = closeBigPicture != null;
+        if (afterGame)
         {
-
-            consecutive = Desktop.Activate(this) ? consecutive + 1 : 0;
-
-            if (consecutive == 3)
-
-            {
-
-                pad.Reset();
-
-                Topmost = fullscreen;
-
-                Focus();System.Windows.Input.Keyboard.Focus(this);
-                log.Write("Launcher restored and activated.");
-
-                if (afterGame)
-
-                {
-
-
-
-                    focusReturnTimer.Start();
-
-                }
-
-                return;
-
-            }
-
-            if (attempt < 7) await Task.Delay(150);
-
+            returnFocusUntil = Environment.TickCount64 + 6000;
+            lastReturnWindow = IntPtr.Zero;
+            lastReturnInput = null;
+            nextReturnAttempt = 0;
         }
 
-        if (closing.IsCancellationRequested || minimizedForAppSwitch) return;
-
         Topmost = fullscreen;
+        WindowState = WindowState.Normal;
+        steamUiHandoff = false;
+        inputTimer.Start();
+        focusReturnTimer.Start();
+        if (closeBigPicture != null)
+        {
+            // Request activation before restarting Wallpaper Engine. The return timer
+            // also checks for late focus changes after the renderer starts.
+            Desktop.Activate(this);
+            var protection = Desktop.ProtectGameReturn(this, closing.Token);
+            log.Write($"Game return: protecting foreground during Big Picture exit={!protection.IsCompleted}.");
+            closeBigPicture();
+            UpdateGameWorkBudget();
+        }
 
+        var consecutive = 0;
+        var attempts = afterGame ? 20 : 8;
+        for (var attempt = 0; attempt < attempts && !closing.IsCancellationRequested && !yieldedForAppSwitch; attempt++)
+        {
+            if (!Desktop.ForegroundIs(this))
+            {
+                if (!afterGame) Desktop.Activate(this);
+                else if (!RequestReturnFocus() && attempt >= 3) break;
+            }
+            consecutive = Desktop.ForegroundIs(this) ? consecutive + 1 : 0;
+            if (consecutive == 3)
+            {
+                pad.Reset();
+                Topmost = fullscreen;
+                Focus();
+                System.Windows.Input.Keyboard.Focus(this);
+                log.Write(afterGame ? "Game return verified SteamBoy foreground and controller polling." :
+                    "Launcher restored and activated.");
+                return;
+            }
+            if (attempt + 1 < attempts) await Task.Delay(afterGame ? 60 : 150);
+        }
+
+        if (closing.IsCancellationRequested || yieldedForAppSwitch) return;
         Desktop.Signal(this);
-
-        log.Write("Launcher restored. Windows left another window in the foreground.");
-
+        log.Write($"Launcher restored. Windows left {Desktop.ForegroundStatus()} in the foreground.");
     }
 
+    private bool preparingForegroundMedia;
 
+    internal void PrepareForegroundMedia()
+    {
+        preparingForegroundMedia = true;
+        if (HorizonHome && !settingsOpen) HorizonView.WarmAvatar();
+        UpdateOtherThemeAvatarActivity();
+        if (theme is not null) UpdateWallpaperPlayback();
+    }
 
     internal async Task TakeForeground()
 
@@ -2280,6 +2320,7 @@ public partial class LauncherWindow : Window
         FakeSteam.Windows.GuideLauncher.SetVisible(true);
 
         startupComplete = true;
+        preparingForegroundMedia = false;
 
         Render(false);
         UpdateLayout();
@@ -2310,6 +2351,8 @@ public partial class LauncherWindow : Window
         FakeSteam.Windows.GuideLauncher.SetVisible(false);
 
         startupComplete = false;
+        preparingForegroundMedia = false;
+        yieldedForAppSwitch = false;
 
         inputTimer.Stop();
 
@@ -2369,8 +2412,8 @@ public partial class LauncherWindow : Window
     private void KeepReturnFocus()
 
     {
-        if(!IsVisible||closing.IsCancellationRequested||managementWorking)return;
-        if(YieldToScreenSnip())return;
+        if(!IsVisible||closing.IsCancellationRequested)return;
+        if(YieldToScreenSnip()||managementWorking)return;
 
         if (WindowState != WindowState.Normal || Environment.TickCount64 > returnFocusUntil || steamUiHandoff)
 
@@ -2380,11 +2423,9 @@ public partial class LauncherWindow : Window
 
         }
 
-        if (IsActive || Desktop.ForegroundOwnedBy(this) || !Desktop.SteamHasFocus()) return;
-
-        Desktop.MinimizeBigPicture();steam.ExitBigPicture();
-
-        if (Desktop.Activate(this))
+        if (Desktop.ForegroundOwnedBy(this)) return;
+        if (!RequestReturnFocus()) return;
+        if (Desktop.ForegroundIs(this))
 
         {
 
@@ -2422,11 +2463,17 @@ public partial class LauncherWindow : Window
 
     private void QuitMenuClicked(object sender, RoutedEventArgs e) { if(settingsOpen&&!busy)OpenQuitMenu(); }
 
-    internal void QuitCompletely()
+    internal async void QuitCompletely()
 
     {
 
+        if (ExitResident) return;
         ExitResident = true;
+        if (liveWallpaperRequest is { } wallpaper)
+        {
+            StopLiveWallpaper(clearFrame: false);
+            await wallpaper.Closed.Task;
+        }
 
         Close();
 

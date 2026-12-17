@@ -71,7 +71,7 @@ public partial class LauncherWindow
         checkingPrimaryAction=true;
         try{
             var state=await Task.Run(()=>ReadPrimaryAction(game));
-            if(detailsOpen)await (usage??=new(settings)).RefreshSteam(library.UserDirectory);
+            if(detailsOpen)await (usage??=new(settings)).Refresh(game,library.UserDirectory);
             if(!game.IsShortcut&&!state.Installation.Installed){
                 var live=await liveDownloads.Read(game.LaunchId,closing.Token);
                 // ACF byte counts are saved checkpoints, not a live progress feed.
@@ -86,7 +86,9 @@ public partial class LauncherWindow
         }catch(Exception ex)when(ex is IOException or InvalidOperationException or System.ComponentModel.Win32Exception){log.Write($"Game status unavailable: {ex.Message}");}
         finally{checkingPrimaryAction=false;}
     }
-    private string GameActionLabel=>Selected is { } game&&primaryAction?.Key==game.Key?primaryAction.Label:
+    private string GameActionLabel=>Selected is { } selected&&primaryAction?.Key==selected.Key&&primaryAction.Label=="Resume"?"Resume":
+        AvatarModUpdating(Selected)?"Updating mods":
+        Selected is { } game&&primaryAction?.Key==game.Key?primaryAction.Label:
         Selected is {IsShortcut:false,InstallDirectory:null}?"Install":"Play";
     private void UpdatePrimaryActionLabels()
     {
@@ -98,7 +100,9 @@ public partial class LauncherWindow
         if(bladesEnabled&&!detailsOpen&&!settingsOpen)RenderBlades(false);
         if (!settingsOpen) XButton.Content = Selected is null ? "Refresh" : label;
         var resume=label=="Resume";
-        if(!settingsOpen){DetailPlayButton.IsEnabled=Selected is not null&&(!busy||resume);XButton.IsEnabled=!busy||resume;}
+        var modUpdating=AvatarModUpdating(Selected);
+        if(!settingsOpen){DetailPlayButton.IsEnabled=Selected is not null&&(resume||!busy&&!modUpdating);XButton.IsEnabled=resume||!busy&&!modUpdating;}
+        UpdateAvatarModStatus();
         if(resume&&busy&&!settingsOpen&&!detailsOpen){PlayButton.Content="Resume";PlayButton.IsEnabled=true;}
         InstallProgress.Visibility=Visibility.Collapsed;
         if(detailsOpen&&primaryAction is { } state&&state.Key==Selected?.Key&&state.Installation is {Installing:true} install){

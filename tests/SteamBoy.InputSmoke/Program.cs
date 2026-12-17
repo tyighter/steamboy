@@ -1,10 +1,18 @@
-﻿using System.Reflection;
+using System.Reflection;
 using FakeSteam;
 var type=typeof(Settings).Assembly.GetType("FakeSteam.Windows.DirectInputPad")!;
 var map=type.GetMethod("Map",BindingFlags.Static|BindingFlags.NonPublic)!;
 byte[] Neutral(){var s=new byte[80];BitConverter.GetBytes(32767).CopyTo(s,0);BitConverter.GetBytes(32767).CopyTo(s,4);for(int i=0;i<4;i++)BitConverter.GetBytes(uint.MaxValue).CopyTo(s,32+i*4);return s;}
 (ushort Buttons,short X,short Y) Read(byte[] state,bool ps=false)=>((ushort,short,short))map.Invoke(null,[state,ps])!;
 void Check(bool value,string text){if(!value)throw new Exception(text);Console.WriteLine("PASS "+text);}
+var desktopType = typeof(Settings).Assembly.GetType("FakeSteam.Windows.Desktop")!;
+var steamSurface = desktopType.GetMethod("IsSteamReturnSurface", BindingFlags.Static | BindingFlags.NonPublic)!;
+bool SteamSurface(string name, string title) => (bool)steamSurface.Invoke(null, [name, title])!;
+Check(SteamSurface("SDL_app", "Steam") && SteamSurface("SDL_app", "Steam Big Picture Mode"),
+    "Return recovery recognizes both Steam surfaces");
+Check(!SteamSurface("SDL_app", "Steam Guard") && !SteamSurface("SDL_app", "Friends List") &&
+    !SteamSurface("#32770", "Steam") && !SteamSurface("SDL_app", ""),
+    "Return recovery excludes Steam prompts and auxiliary windows");
 Check(Read(Neutral())==(0,0,0),"Centred controller is neutral");
 foreach(var (index,mask) in new[]{(0,0x1000),(1,0x2000),(2,0x4000),(3,0x8000),(4,0x100),(5,0x200),(8,0x20),(9,0x10)}){var state=Neutral();state[48+index]=128;Check(Read(state).Buttons==mask,"Generic button "+index);}
 foreach(var (index,mask) in new[]{(1,0x1000),(2,0x2000),(0,0x4000),(3,0x8000)}){var state=Neutral();state[48+index]=128;Check(Read(state,true).Buttons==mask,"PlayStation face button "+index);}
@@ -48,22 +56,50 @@ using (var pad = (IDisposable)Activator.CreateInstance(padType, true)!)
         "A later separate input is accepted once the echo window has expired");
 }
 
-var keyboard = typeof(Settings).Assembly.GetType("FakeSteam.Presentation.OnScreenKeys")!;
-var layout = (string[])keyboard.GetField("Qwerty", BindingFlags.Static | BindingFlags.NonPublic)!.GetValue(null)!;
-Check(string.Concat(layout.Skip(10).Take(10)) == "qwertyuiop" &&
-    string.Concat(layout.Skip(20).Take(10)) == "asdfghjkl" &&
-    string.Concat(layout.Skip(30).Take(10)) == "zxcvbnm", "On-screen typing uses QWERTY rows");
-var moveKey = keyboard.GetMethod("Move", BindingFlags.Static | BindingFlags.NonPublic)!;
-int MoveKey(int index, string direction) => (int)moveKey.Invoke(null,
-    [layout, index, Enum.Parse(moveKey.GetParameters()[2].ParameterType, direction)])!;
-Check(MoveKey(19, "Down") == 28 && MoveKey(28, "Down") == 36 && MoveKey(36, "Next") == 36,
-    "Keyboard navigation skips blank cells and keeps movement on the selected row");
-
+Exception? keyboardError = null;
+var keyboardThread = new Thread(() =>
+{
+    try
+    {
+        const BindingFlags instance = BindingFlags.Instance | BindingFlags.NonPublic;
+        var keyboard = new FakeSteam.Presentation.OnScreenKeyboard();
+        var navigate = keyboard.GetType().GetMethod("Navigate", instance)!;
+        var actions = navigate.GetParameters()[0].ParameterType;
+        void Key(string action) => navigate.Invoke(keyboard, [Enum.Parse(actions, action)]);
+        var text = new System.Windows.Controls.TextBox();
+        keyboard.GetType().GetMethod("Attach", instance)!.Invoke(keyboard, [text, false]);
+        void Row(int length)
+        {
+            for (int i = 0; i < length; i++) { Key("Play"); Key("Next"); }
+        }
+        Row(10);
+        Key("Down");
+        Key("Play");
+        Check(text.Text == "qwertyuiopl", "QWERTY navigation clamps to the end of the shorter second row");
+        Key("X");
+        Key("Down");
+        Key("Next");
+        Key("Play");
+        Check(text.Text == "qwertyuio", "X and the rightmost backspace key both erase one character");
+        Key("Up");
+        for (int i = 0; i < 9; i++) Key("Previous");
+        Row(9);
+        Key("Down");
+        for (int i = 0; i < 7; i++) Key("Previous");
+        Row(7);
+        Check(text.Text == "qwertyuioasdfghjklzxcvbnm", "On-screen typing uses QWERTY rows");
+    }
+    catch (Exception error) { keyboardError = error; }
+});
+keyboardThread.SetApartmentState(ApartmentState.STA);
+keyboardThread.Start();
+keyboardThread.Join();
+if (keyboardError != null) throw keyboardError;
 using(var pad=(IDisposable)Activator.CreateInstance(padType,true)!){
  const BindingFlags hidden=BindingFlags.Instance|BindingFlags.NonPublic;
  var sampler=padType.GetField("sampler",hidden)!.GetValue(pad)!;var samplerType=sampler.GetType();var gate=samplerType.GetField("gate",hidden)!.GetValue(sampler)!;
  var snapshotType=typeof(Settings).Assembly.GetType("FakeSteam.Windows.ControllerSnapshot")!;
- Array Frame(ushort buttons){var frame=Array.CreateInstance(snapshotType,1);frame.SetValue(Activator.CreateInstance(snapshotType,["fixture","Fixture controller",(ulong)buttons,buttons,(short)0,(short)0]),0);return frame;}
+ Array Frame(ushort buttons){var frame=Array.CreateInstance(snapshotType,1);frame.SetValue(Activator.CreateInstance(snapshotType,["fixture","Fixture controller",(ulong)buttons,buttons,(short)0,(short)0,(byte)0,(byte)0,(short)0]),0);return frame;}
  void Publish(ushort buttons)=>samplerType.GetMethod("Publish",hidden)!.Invoke(sampler,[Frame(buttons)]);
  ushort ReadBuffered(){var frame=(Array)samplerType.GetMethod("Read",hidden)!.Invoke(sampler,null)!;return (ushort)snapshotType.GetProperty("Buttons")!.GetValue(frame.GetValue(0))!;}
  lock(gate){
@@ -89,3 +125,4 @@ using(var pad=(IDisposable)Activator.CreateInstance(padType,true)!){
  Check(buffered.SequenceEqual(new ushort[]{0,0x1000,0}),"Background sampling preserves both edges of a tap during that stall");
 
 }
+

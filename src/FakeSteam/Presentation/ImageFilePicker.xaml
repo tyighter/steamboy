@@ -48,7 +48,7 @@
                 <TextBox x:Name="NetworkAddress" FontSize="24" Padding="12,8" Foreground="{DynamicResource DialogInk}" Background="{DynamicResource DialogTile}"/>
                 <local:OnScreenKeyboard x:Name="NetworkKeyboard" Margin="0,14,0,12"/>
                 <WrapPanel HorizontalAlignment="Right"><WrapPanel.Resources><Style TargetType="Button" BasedOn="{StaticResource XboxPrompt}"/></WrapPanel.Resources>
-                    <Button Content="Type key" Tag="A" Click="NetworkTypeClicked"/><Button Content="Cancel" Tag="B" Click="NetworkCancelClicked"/><Button Content="Open" Tag="X" Click="NetworkOpenClicked"/>
+                    <Button Content="Type key" Tag="A" Click="NetworkTypeClicked"/>
                     <Button Content="Upper / lower" Tag="Y" Click="NetworkCaseClicked"/><Button Content="Backspace" Tag="LB" Click="NetworkBackspaceClicked"/><Button Content="Slash" Tag="RB" Click="NetworkSlashClicked"/>
                 </WrapPanel>
             </StackPanel></Border>

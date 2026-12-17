@@ -10,12 +10,14 @@ internal sealed class HorizonAvatarSurface : WebView2CompositionControl
     internal const double FootY = 455;
     internal const double SurfaceWidth = 920;
     internal const double SurfaceHeight = FootY + 128;
-    private bool playing;
+    private readonly double stageWidth;
     private bool ready;
+    private bool revealed;
 
-    internal HorizonAvatarSurface()
+    internal HorizonAvatarSurface(double stageWidth = SurfaceWidth)
     {
-        Width = SurfaceWidth;
+        this.stageWidth = stageWidth;
+        Width = stageWidth;
         Height = SurfaceHeight;
         DefaultBackgroundColor = System.Drawing.Color.Transparent;
         IsHitTestVisible = Focusable = false;
@@ -25,7 +27,7 @@ internal sealed class HorizonAvatarSurface : WebView2CompositionControl
     internal void SizeForStage(double scale)
     {
         if (Math.Abs(ZoomFactor - scale) < .001) return;
-        Width = SurfaceWidth * scale;
+        Width = stageWidth * scale;
         Height = SurfaceHeight * scale;
         ZoomFactor = scale;
     }
@@ -43,7 +45,10 @@ internal sealed class HorizonAvatarSurface : WebView2CompositionControl
             if (token.IsCancellationRequested || args.Source != HorizonLiveAvatar.Page) return;
             var message = args.TryGetWebMessageAsString();
             if (message == "ready")
-                web.PostWebMessageAsJson(JsonSerializer.Serialize(new { live = true, manifest, standingHeight, footY = FootY, playing }));
+            {
+                web.PostWebMessageAsJson(JsonSerializer.Serialize(new
+                    { live = true, manifest, standingHeight, centerX = stageWidth / 2, footY = FootY }));
+            }
             else if (message == "live")
                 result.TrySetResult();
             else if (message.StartsWith("error:", StringComparison.Ordinal))
@@ -53,9 +58,6 @@ internal sealed class HorizonAvatarSurface : WebView2CompositionControl
         web.Navigate(HorizonLiveAvatar.Page);
         await result.Task.WaitAsync(TimeSpan.FromSeconds(24), token);
         ready = true;
-        ((UIElement)this).Opacity = 1;
-        Visibility = playing ? Visibility.Visible : Visibility.Hidden;
-        web.PostWebMessageAsJson(JsonSerializer.Serialize(new { playing }));
 
         void Fail()
         {
@@ -63,12 +65,12 @@ internal sealed class HorizonAvatarSurface : WebView2CompositionControl
         }
     }
 
-    internal void SetPlaying(bool active)
+    internal void SetRevealed(bool visible)
     {
-        if (playing == active) return;
-        playing = active;
-        if (!ready) return;
-        Visibility = active ? Visibility.Visible : Visibility.Hidden;
-        CoreWebView2?.PostWebMessageAsJson(JsonSerializer.Serialize(new { playing }));
+        visible &= ready;
+        if (revealed == visible) return;
+        revealed = visible;
+        CarouselMotion.Fade(this, visible ? 1 : .001, animate: visible);
+        Visibility = visible || !ready ? Visibility.Visible : Visibility.Hidden;
     }
 }

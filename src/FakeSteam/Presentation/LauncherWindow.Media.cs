@@ -1256,6 +1256,10 @@ public partial class LauncherWindow
     {
         try
         {
+            // A held direction crosses several covers before the carousel settles.
+            // The playback timer is already running, so this only delays speculative work.
+            var preloadDelay = Math.Clamp(trailerDelaySeconds * 1000 - 1000, 180, 1200);
+            await Task.Delay(preloadDelay, token);
             var media = await gameMedia.Read(game, library.UserDirectory, theme?.MediaIdentity(game).SteamId, token, preview: true);
             var trailers = media.Items.Where(item => item.IsTrailer).ToArray();
             var local = trailers.Select(gameMedia.SavedTrailer).FirstOrDefault(uri => uri is not null);
