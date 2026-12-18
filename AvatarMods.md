@@ -1,9 +1,9 @@
 # Install an avatar mod
 
-1. Extract the full Windows ZIP into a folder you can write to. Keep the tools folder next to SteamBoy.exe. Install 64-bit Python 3.11 with pip and the Windows Python launcher.
+1. Extract the full Windows ZIP into a folder you can write to. Keep the tools folder next to SteamBoy.exe. SteamBoy’s Windows ZIP includes its own Python runtime. No separate Python installation or admin access is needed.
 2. Save a 360sona avatar in SteamBoy. In **Select Avatar**, press **X** to set it as Main. A PNG portrait alone has no 3D model.
-3. Close the game and back up your saves and existing mods. In **Settings > Avatar > Avatar mods**, select **Install mod** beside the game. Confirm the detected folder or browse to the folder described below. Only select a trusted installation. Some games run their own conversion tools.
-4. Choose **Download Python packages and install the mod**. First setup needs internet access. SteamBoy uses pip to install the required packages in its own library-data/runtime/avatar-tools folder. TotK can also request wardrobe thumbnails from 360sona using Edge or Chrome.
+3. Close the game and back up your saves and existing mods. In **Settings > Avatar > Avatar mods**, select **Install mod** beside the game. Confirm the detected folder or choose **Browse** and select the game folder described below. In the controller picker, **A** opens a folder and **X** uses the current folder. Only select a trusted installation. Some games run their own conversion tools.
+4. Choose **Set up SteamBoy’s tools and install the mod**. SteamBoy sets up the bundled runtime and packages offline in its own avatar-tools folder on first use. It does not modify system Python or PATH. TotK can also request wardrobe thumbnails from 360sona using Edge or Chrome.
 5. Wait for **Installed** before launching the game. **Update mods** rebuilds installed mods with the Main Avatar and assigned outfits. Saving an avatar also refreshes applicable installed mods. Use **Reinstall** to change folders or repeat setup.
 
 The builders use your own game files and avatar exports. The download includes no ROMs, game dumps, prepared player models, or avatar profiles. Model fit varies by outfit. These mods are experimental.
@@ -20,7 +20,7 @@ The builders use your own game files and avatar exports. The download includes n
 
 ## GBA sprites and FireRed
 
-Each saved 360sona model gets walk.png, run.png, front.png and back.png in horizon-avatar-sprites beside its GLB. These are indexed 4-bit PNGs with transparent index zero. The field sheets have eight columns starting south and continuing through southeast, east, northeast, north, northwest, west and southwest. Rows are idle and two steps. The four rear cells are windup, turn, release and idle. The renderer runs locally in the background using Python 3.11 with NumPy and Pillow. Installing FireRed prepares these dependencies and enables model exports for all avatar slots. With no mod installed, enable model export and provide NumPy and Pillow for Python 3.11.
+Each saved 360sona model gets walk.png, run.png, front.png and back.png in horizon-avatar-sprites beside its GLB. These are indexed 4-bit PNGs with transparent index zero. The field sheets have eight columns starting south and continuing through southeast, east, northeast, north, northwest, west and southwest. Rows are idle and two steps. The four rear cells are windup, turn, release and idle. The renderer runs locally in the background using Python 3.11 with NumPy and Pillow. Installing FireRed prepares these dependencies and enables model exports for all avatar slots. With no mod installed, enable model export; SteamBoy prepares the sprite packages on the first export.
 
 The Main Avatar controls both player choices. SteamBoy stages a separate copy from the original on save or a change of Main Avatar. On your first FireRed launch from SteamBoy, it places roms/steamboyfr.gba in the selected installation and switches the existing FullDex Steam shortcut from `--game BPRE` to `--rom` with the full path to that copy. The same Steam shortcut and controller layout remain in use. Future launches from Steam also open the modified copy. Launch from SteamBoy after changing avatars to deploy the latest build. To play the original with its original save, select it in FullDex.
 

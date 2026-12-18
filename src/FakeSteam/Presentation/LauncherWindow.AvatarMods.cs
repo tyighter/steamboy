@@ -203,10 +203,10 @@ public partial class LauncherWindow
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or Win32Exception or InvalidOperationException)
             {
                 log.Write($"Avatar mod update ({key}): {ex.Message}");
-                job.Message = key == FullDexFireRed.Key ? "Check the FireRed 1.0 ROM, Python tools and SteamBoy log."
-                    : "Mod setup failed. Check Python 3.11 and the SteamBoy log, then reinstall.";
+                job.Message = key == FullDexFireRed.Key ? "FireRed setup failed. See the SteamBoy log for the ROM or tool error."
+                    : "Mod setup failed. See the SteamBoy log and retry setup.";
                 if (sheetSlot != null && !closing.IsCancellationRequested)
-                    Status.Text = "Avatar saved. Sprite export failed. Check Python 3.11, NumPy and Pillow in the SteamBoy log.";
+                    Status.Text = "Avatar saved. Sprite export failed. See the SteamBoy log and retry.";
             }
         } while (job.Queued && !closing.IsCancellationRequested);
         job.Running = false;

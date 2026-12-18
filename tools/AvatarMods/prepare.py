@@ -64,19 +64,32 @@ def main():
     parser.add_argument("game", type=Path)
     parser.add_argument("deps", type=Path)
     parser.add_argument("--install", action="store_true")
+    parser.add_argument("--bundled", action="store_true")
     args = parser.parse_args()
     if sys.version_info[:2] != (3, 11) or sys.maxsize < 2**32:
-        parser.error("Install 64-bit Python 3.11 including pip.")
-    if not (args.deps / "complete").is_file() and not os.environ.get("STEAMBOY_EXISTING_PACKAGES"):
+        parser.error("Avatar tools require the x64 Python 3.11 runtime. Extract a fresh SteamBoy ZIP.")
+    if not (args.deps / "complete").is_file() and (args.bundled or not os.environ.get("STEAMBOY_EXISTING_PACKAGES")):
         if not args.install:
             parser.error("Select Install mod in SteamBoy to set up the Python tools.")
         args.deps.parent.mkdir(parents=True, exist_ok=True)
         with tempfile.TemporaryDirectory(dir=args.deps.parent) as tmp:
             target = Path(tmp) / "packages"
-            subprocess.run([sys.executable, "-m", "pip", "install", "--disable-pip-version-check",
-                            "--only-binary=:all:", "--target", target, *COMMON, *PACKAGES[args.key]], check=True)
+            command = [sys.executable, "-I", "-m", "pip", "--isolated", "install",
+                       "--disable-pip-version-check", "--only-binary=:all:", "--target", target]
+            if args.bundled:
+                tools = Path(__file__).resolve().parent
+                command += ["--no-index", "--find-links", tools / "wheels", "--require-hashes",
+                            "-r", tools / "requirements-win311.lock"]
+            else:
+                command += [*COMMON, *PACKAGES[args.key]]
+            subprocess.run(command, check=True)
             (target / "complete").touch()
-            target.rename(args.deps)
+            try:
+                target.rename(args.deps)
+            except OSError:
+                # Another setup can finish first. Never overwrite that cache.
+                if not (args.deps / "complete").is_file():
+                    raise
     if args.key == "totk":
         prepare_totk(args.game / "game/romfs", args.game / "tools/steamboy-avatar-v1",
                      Path(__file__).parent / "TotK/runtime")

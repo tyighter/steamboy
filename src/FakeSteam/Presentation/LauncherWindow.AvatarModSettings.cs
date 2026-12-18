@@ -93,27 +93,31 @@ public partial class LauncherWindow
     private void InstallAvatarMod(AvatarModGame game)
     {
         var folder = FindModFolder(game);
-        while (true)
+        if (folder is not null)
         {
-            if (folder is not null)
-            {
-                var choice = ChooseToolAction(this, game.Name,
-                    [$"Install in {folder}", "Choose another game folder", "Cancel"]);
-                if (choice == 0) break;
-                if (choice != 1) return;
-            }
-            var picker = new Microsoft.Win32.OpenFolderDialog { Title = $"Select the {game.Name} installation folder" };
-            if (picker.ShowDialog(this) != true) return;
-            folder = FindModFolder(game, picker.FolderName);
+            var choice = ChooseToolAction(this, game.Name,
+                [$"Install in {folder}", "Browse for another folder", "Cancel"]);
+            if (choice == 1) folder = null;
+            else if (choice != 0) return;
+        }
+
+        var initial = Path.GetDirectoryName(ModDirectory(game));
+        if (!Directory.Exists(initial)) initial = null;
+        while (folder is null)
+        {
+            var picker = new ImageFilePicker(settings, log, pad, $"Browse for the {game.Name} game folder",
+                FilePickerKind.ShortcutFolder, initial) { Owner = this, Topmost = true };
+            if (picker.ShowDialog() != true || picker.ResultPath is not { } selected) return;
+            folder = FindModFolder(game, selected);
             if (folder is null)
             {
-                avatarModNotice = $"Missing {game.Required} or required game tools. See AvatarMods.md.";
-                RefreshAvatarModButtons();
-                return;
+                initial = selected;
+                if (ChooseToolAction(this, $"Missing {game.Required} or other required game files",
+                    ["Browse again", "Cancel"]) != 0) return;
             }
         }
         if (ChooseToolAction(this, "Set up avatar tools?",
-            ["Download Python packages and install the mod", "Cancel"]) != 0) return;
+            ["Set up SteamBoy’s tools and install the mod", "Cancel"]) != 0) return;
         ExportAndUpdateAvatarMods([game.Key], folder);
     }
 
@@ -241,8 +245,8 @@ public partial class LauncherWindow
             status.Text = avatarModJobs.GetValueOrDefault(game.Key)?.Message ??
                 (script is null ? "Avatar tools missing. Extract the full SteamBoy ZIP."
                 : installed > 0 && enabled && available ? $"Installed in {folder}"
-                : available ? $"Ready to install in {folder}" : "Select the game folder. Requires 64-bit Python 3.11.");
-            button.Content = installed > 0 && enabled && available ? "Reinstall" : "Install mod";
+                : available ? $"Game folder found: {folder}" : "No saved or default game folder. Browse to locate it.");
+            button.Content = !available ? "Browse…" : installed > 0 && enabled ? "Reinstall" : "Install mod";
             button.IsEnabled = script is not null && !avatarModsExporting && !updating;
         }
         var readOnly = avatarProfiles?.Main.ReadOnly == true;

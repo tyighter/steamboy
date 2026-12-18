@@ -32,13 +32,11 @@ $update = [Threading.Mutex]::new($false, 'Local\SteamBoy.AvatarMods.smash')
 try {
     try { $null = $update.WaitOne() } catch [Threading.AbandonedMutexException] { }
     try {
-        $python = Get-Command py.exe -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
-        $pythonArgs = @('-3.11')
-        if (!$python) {
-            $python = Get-Command python.exe -CommandType Application | Select-Object -First 1
-            $pythonArgs = @()
-        }
-        $pythonVersion = & $python.Source @pythonArgs -c 'import sys; print(sys.version_info.major,sys.version_info.minor)'
+        . (Join-Path $PSScriptRoot '../AvatarPython.ps1')
+        $runtimePython = Resolve-SteamBoyAvatarPython $resolvedRuntime
+        $python = $runtimePython.Exe
+        $pythonArgs = $runtimePython.Arguments
+        $pythonVersion = & $python @pythonArgs -c 'import sys; print(sys.version_info.major,sys.version_info.minor)'
         if ($LASTEXITCODE -ne 0 -or $pythonVersion -ne '3 11') { throw 'The Smash avatar builder needs Python 3.11.' }
 
         $argsForBuilder = @($game, '--state', (Join-Path $resolvedRuntime 'avatar-mod-smash.sha256'))
@@ -46,7 +44,7 @@ try {
         if ($Install) { $argsForBuilder += '--install' }
         if ($Remove) { $argsForBuilder += '--remove' }
         if ($Check) {
-            & $python.Source @pythonArgs -u $builder @argsForBuilder --check
+            & $python @pythonArgs -u $builder @argsForBuilder --check
             exit $LASTEXITCODE
         }
         $waiting = $false
@@ -56,7 +54,7 @@ try {
                 while (Get-Process -Name ssbu -ErrorAction SilentlyContinue) { Start-Sleep -Seconds 5 }
             }
             if ($Remove) {
-                & $python.Source @pythonArgs -u $builder @argsForBuilder
+                & $python @pythonArgs -u $builder @argsForBuilder
                 $result = $LASTEXITCODE
                 $waiting = $result -eq 3
                 if (!$waiting -and $result -ne 0) { throw "The Smash avatar removal exited with code $result." }
@@ -102,7 +100,7 @@ try {
                 try {
                     $ErrorActionPreference = 'Continue'
                     if (!$GameDirectory) { $env:PYTHONPATH = Join-Path $GamesRoot '.staging/steamboy/deps' }
-                    & $python.Source @pythonArgs -u $builder @argsForBuilder --runtime $snapshot 2>&1 |
+                    & $python @pythonArgs -u $builder @argsForBuilder --runtime $snapshot 2>&1 |
                         ForEach-Object { Write-UpdateLog ([string]$_) }
                     $result = $LASTEXITCODE
                 } finally {

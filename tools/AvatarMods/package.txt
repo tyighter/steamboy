@@ -47,3 +47,5 @@ tools/AvatarMods/TotK/runtime/Syroot.BinaryData.dll
 tools/AvatarMods/TotK/runtime/Syroot.Maths.dll
 tools/AvatarMods/TotK/runtime/Syroot.NintenTools.NSW.Bntx.dll
 tools/AvatarMods/TotK/runtime/ZstdSharp.dll
+tools/AvatarMods/AvatarPython.ps1
+tools/AvatarMods/requirements-win311.lock
