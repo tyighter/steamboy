@@ -7,6 +7,36 @@ namespace FakeSteam.Presentation;
 
 public partial class LauncherWindow
 {
+    private bool DeleteLocalAvatar(Window owner, HorizonAvatarProfiles.Slot slot, string name)
+    {
+        var profiles = AvatarProfiles;
+        if (slot.ReadOnly || profiles.At(slot.Position) != slot || profiles.Available(slot.Position)) return false;
+        var confirm = new ControllerSheet(owner, $"Delete {name} from slot {slot.Position + 1}?", ThemeIndex);
+        confirm.Heading.TextWrapping = TextWrapping.Wrap;
+        confirm.Height = Math.Min(confirm.Height, 410);
+        confirm.SetRows(["Cancel", profiles.SyncFolder is null ? "Delete local avatar" : "Delete avatar and shared file"]);
+        confirm.Status.Text = profiles.SyncFolder is null
+            ? "This frees the local slot and discards unsaved edits. Your 360sona account is unchanged."
+            : "This frees the slot, discards unsaved edits, and removes the file from the sync folder. If offline, SteamBoy will retry. Your 360sona account is unchanged.";
+        confirm.Chosen += choice => confirm.DialogResult = choice == 1;
+        var delete = confirm.ShowDialog() == true;
+        pad.Reset();
+        if (!delete || profiles.At(slot.Position) != slot) return false;
+        var wasMain = slot == profiles.Main;
+        profiles.Remove(slot);
+        pendingAvatarShares.Remove(slot.Id);
+        if (profiles.SyncFolder is not null) _ = SyncAvatars();
+        if (wasMain) RefreshMainAvatar();
+        return true;
+    }
+
+    private void RefreshMainAvatar()
+    {
+        AvatarLinksChanged();
+        if (File.Exists(Path.Combine(AvatarProfiles.DirectoryFor(AvatarProfiles.Main), HorizonAvatarProfiles.ModelFile)))
+            QueueAvatarMods();
+    }
+
     private bool SelectHorizonAvatar(Window owner, HorizonAvatarProfiles.Slot? editing = null,
         bool unsaved = false, Action<HorizonAvatarProfiles.Slot>? choose = null, bool selectMain = false)
     {
@@ -33,6 +63,11 @@ public partial class LauncherWindow
         Draw(editing?.Position ?? profiles.Main.Position);
         sheet.Chosen += index => Run(() =>
         {
+            if (profiles.At(index) is { ReadOnly: true } && (!selectMain || editing is not null))
+            {
+                sheet.Status.Text = "Read-only. Use X to set as Main, or manage sync in Avatar sharing.";
+                return;
+            }
             if (editing is not null)
             {
                 if (index != editing.Position || (editingWasSaved && profiles.At(index) != editing))
@@ -44,7 +79,7 @@ public partial class LauncherWindow
                 sheet.Close();
                 return;
             }
-            if (selectMain && profiles.At(index) is { } existing)
+            if (selectMain && profiles.At(index) is { } existing && !profiles.Available(index))
             {
                 MakeMain(existing);
                 sheet.Close();
@@ -53,7 +88,7 @@ public partial class LauncherWindow
             if (EditHorizonAvatar(sheet, profile: profiles.ForEditing(index)))
             {
                 changed = true;
-                if (selectMain && profiles.At(index) is { } created)
+                if (selectMain && profiles.At(index) is { } created && !profiles.Available(index))
                 {
                     MakeMain(created);
                     sheet.Close();
@@ -65,7 +100,7 @@ public partial class LauncherWindow
         sheet.Command += action => Run(() =>
         {
             var index = sheet.Rows.SelectedIndex;
-            if (profiles.At(index) is not { } slot) return;
+            if (profiles.At(index) is not { } slot || profiles.Available(index)) return;
             if (action == PadAction.X)
             {
                 MakeMain(slot);
@@ -73,18 +108,25 @@ public partial class LauncherWindow
                 return;
             }
             if (action != PadAction.Steam) return;
+            if (slot.ReadOnly)
+            {
+                sheet.Status.Text = "Read-only. Manage this slot in Settings > Avatar > Avatar sharing.";
+                return;
+            }
             var name = ProfileName(slot, profiles.Read(slot));
             var selected = ChooseToolAction(sheet, name, ["Duplicate avatar", "Delete avatar"]);
             if (selected == 0)
             {
-                if (profiles.Duplicate(slot)) Draw(index);
+                if (profiles.Duplicate(slot))
+                {
+                    _ = SyncAvatars(publishAll: true);
+                    Draw(index);
+                }
                 else sheet.Status.Text = "All eight avatar slots are in use.";
             }
-            else if (selected == 1 && ChooseToolAction(sheet, $"Delete {name}?", ["Cancel", "Delete avatar"]) == 1)
+            else if (selected == 1 && DeleteLocalAvatar(sheet, slot, name))
             {
-                var wasMain = profiles.Main == slot;
-                profiles.Remove(slot);
-                if (wasMain) RefreshMain();
+                changed = true;
                 Draw(index);
             }
         });
@@ -99,8 +141,10 @@ public partial class LauncherWindow
         {
             sheet.Rows.ItemsSource = Enumerable.Range(0, HorizonAvatarProfiles.Capacity).Select(index =>
             {
-                if (profiles.At(index) is not { } slot) return new ManagementItem("Create New Avatar", "avatar-edit");
+                if (profiles.At(index) is not { } slot || profiles.Available(index))
+                    return new ManagementItem("Create New Avatar", "avatar-edit");
                 var suffix = slot == profiles.Main ? "  ·  Main" : "";
+                if (slot.ReadOnly) suffix += "  ·  Read-only";
                 try
                 {
                     var avatar = profiles.Read(slot);
@@ -138,20 +182,12 @@ public partial class LauncherWindow
             }
         }
 
-        void RefreshMain()
-        {
-            changed = true;
-            horizonAvatarLoaded = false;
-            Render(false);
-            if (File.Exists(Path.Combine(profiles.DirectoryFor(profiles.Main), HorizonAvatarProfiles.ModelFile)))
-                QueueAvatarMods();
-        }
-
         void MakeMain(HorizonAvatarProfiles.Slot slot)
         {
             if (profiles.Main == slot) return;
             profiles.SetMain(slot);
-            RefreshMain();
+            changed = true;
+            RefreshMainAvatar();
         }
     }
 

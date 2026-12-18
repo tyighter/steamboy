@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline' https://360sona.com; style-src 'unsafe-inline'; frame-src https://360sona.com; connect-src https://360sona.com; img-src blob: data: https://360sona.com">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline' https://360sona.com; style-src 'unsafe-inline'; frame-src https://360sona.com; connect-src https://360sona.com; img-src blob: data: https://360sona.com https://download-ssl.xbox.com/content/images/">
 <title>SteamBoy avatar editor</title>
 <style>
   :root { color-scheme: dark; font: clamp(15px,1.25vw,24px) "Segoe UI",sans-serif; color: #f0f5eb; --muted: #b9c8b4; --edge: clamp(18px,4.2vw,85px); --line: #5b6a58; --lime: #d1edac; background: #232a25 }
@@ -29,6 +29,10 @@
   .row { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: .52rem; margin-bottom: .58rem }
   .field { background: #2d372e; border: 1px solid #4e604c; border-radius: 7px; padding: .6rem .72rem; min-width: 0; display: grid; gap: .32rem }
   .field label, .field h2, .field output { font-size: .86rem; font-weight: 550; color: #dfe8dc }
+  .profile-row { display: flex; gap: .6rem; align-items: center }
+  .profile-row .field { flex: 1 }
+  #delete-profile { color: #ffc5bd; border-color: #a56c64; background: #48312e; font-size: .88rem }
+  #delete-profile:hover, #delete-profile:focus { background: #713d36; color: white }
   .range { grid-template-columns: 1fr auto }
   .range input { grid-column: 1 / -1; width: 100%; margin: 0; accent-color: var(--lime) }
   button, select, input { font: inherit; color: inherit; min-width: 0 }
@@ -46,7 +50,14 @@
   .colour input { width: 1.65rem; background: #495747 }
   .page { display: flex; flex-wrap: wrap; gap: .42rem; align-items: center; margin-bottom: .58rem }
   #pages { flex: 1; color: var(--muted); font-size: .8rem }
-  #items, #collection-items { display: grid; grid-template-columns: repeat(4,minmax(0,1fr)); gap: .46rem }
+  #items { display: grid; grid-template-columns: repeat(4,minmax(0,1fr)); gap: .46rem }
+  #collection-items { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: .55rem; padding: 4px }
+  #collection-items button { border: 0; background: transparent; padding: 0; min-height: 0; aspect-ratio: 420/95;
+    width: 100%; overflow: hidden; overflow-wrap: anywhere; font-size: .9rem; font-weight: 600 }
+  #collection-items img { display: block; width: 100%; height: 100%; object-fit: contain }
+  #collection-items button:hover { filter: brightness(1.15); outline: 2px solid var(--muted) }
+  #collection-items button[aria-pressed="true"] { box-shadow: 0 0 0 2px #98be78 }
+  #collection-items button:focus { outline: 3px solid var(--lime); outline-offset: 1px }
   .item[data-favourite]::before { content: "★"; position: absolute; top: .2rem; left: .3rem; color: #e8ffb6 }
   #items[aria-busy="true"] { opacity: .6 }
   #collection { text-align: left; overflow: hidden; white-space: nowrap; text-overflow: ellipsis }
@@ -103,7 +114,9 @@
     .page { margin-bottom: .4rem; gap: .32rem }
     #item-browser, #collection-picker { height: 100%; display: flex; flex-direction: column }
     #item-browser > :is(form,.page), #collection-picker > :is(.row,.page) { flex: none }
-    #items, #collection-items { min-height: 0; flex: 1; grid-template-rows: repeat(3,minmax(0,1fr)); gap: .33rem }
+    #items { min-height: 0; flex: 1; grid-template-rows: repeat(3,minmax(0,1fr)); gap: .33rem }
+    #collection-items { min-height: 0; flex: 1; grid-template-rows: repeat(6,minmax(0,1fr)); place-items: center }
+    #collection-items button { height: 100%; width: auto; max-width: 100% }
     #items .item { grid-template-rows: minmax(0,1fr) auto }
     .item { min-height: 0; min-width: 0; overflow: hidden; padding: .22rem; gap: .12rem }
     .item img, .item svg { height: 100%; max-height: 7vh }
@@ -130,15 +143,18 @@
       <button id="tab-account" role="tab" aria-controls="account" aria-selected="false">360sona</button>
       <kbd data-keycap="PgDn" aria-hidden="true">RB</kbd>
     </nav>
-    <section id="appearance" class="panel" role="tabpanel" aria-labelledby="tab-appearance" inert>
-      <div class="row">
+    <section id="appearance" class="panel" role="tabpanel" aria-labelledby="tab-appearance">
+      <div class="row" inert>
         <div class="field"><label for="body">Body style</label><select id="body" data-row="0"><option value="1">Masculine</option><option value="2">Feminine</option></select></div>
         <div class="field"><label for="camera">Camera</label><select id="camera" data-row="0"><option value="full">Full body</option><option value="bust">Head and shoulders</option><option value="face">Face</option></select></div>
         <div class="field range"><label for="height">Height</label><output id="height-value" for="height"></output><input id="height" data-row="1" type="range" min="-1" max="1" step=".01" value="0"></div>
         <div class="field range"><label for="weight">Build</label><output id="weight-value" for="weight"></output><input id="weight" data-row="1" type="range" min="-1" max="1" step=".01" value="0"></div>
       </div>
-      <div class="field"><label for="avatar-name">Avatar name</label><input id="avatar-name" data-row="2" type="text" maxlength="48"></div>
-      <div id="colours"></div>
+      <div class="profile-row">
+        <div class="field" inert><label for="avatar-name">Avatar name</label><input id="avatar-name" data-row="2" type="text" maxlength="48"></div>
+        <button id="delete-profile" data-row="2" aria-haspopup="dialog" hidden>Delete avatar</button>
+      </div>
+      <div id="colours" inert></div>
     </section>
     <section id="body-parts" class="panel" role="tabpanel" aria-labelledby="tab-body-parts" hidden inert>
       <div id="body-colour-panel" hidden>
@@ -199,7 +215,7 @@
         <button id="privacy-toggle" data-row="0" aria-controls="privacy" aria-expanded="false">Privacy</button>
       </div>
       <div id="privacy" hidden>
-        <p>SteamBoy requests read-only access to your saved avatars. Sign-in happens on 360sona in your browser. SteamBoy keeps the selected avatar and its preview on this PC when you save. Use Remove avatar in Horizon to delete the local copy.</p>
+        <p>SteamBoy requests read-only access to your saved avatars. Sign-in happens on 360sona in your browser. Delete avatar under Appearance removes the local copy and its shared file. Your 360sona account is unchanged.</p>
         <p>SteamBoy is an independent project.</p>
       </div>
       <p id="account-status" role="status"></p>
@@ -260,6 +276,8 @@
     eyes: ['#2c221c','#5a3f2a','#996b40','#69632d','#4b724c','#3c7187','#6687ac','#8b8e95']
   };
   const pageSize = 12, columns = 4;
+  const collectionColumns = 2;
+  let collectionTitles = {};
   const bodyCategories = [
     ['hair','Hair'], ['eyes','Eyes'], ['eyebrows','Eyebrows'], ['nose','Nose'], ['mouth','Mouth'],
     ['chin','Chin'], ['ears','Ears'], ['facialHair','Facial hair'], ['facialFeature','Facial features'], ['eyeShadow','Eye shadow']
@@ -644,6 +662,7 @@
     busy = value;
     get('save').disabled = !ready || busy || connecting;
     get('select-profile').disabled = busy || connecting;
+    get('delete-profile').disabled = busy || connecting || !!outfitEdit;
     get('editor').setAttribute('aria-busy', String(busy));
   }
 
@@ -784,7 +803,7 @@
       return;
     }
     if (command === 'outfit-save') { openOutfitDialog('save'); return; }
-    if (command === 'select-profile') { selectProfile(); return; }
+    if (command === 'select-profile') { profileAction('select-profile'); return; }
     if (command === 'save') { get('save').click(); return; }
     if (command === 'keyboard') {
       if (document.activeElement === get('avatar-name')) openFieldKeyboard(get('avatar-name'));
@@ -899,17 +918,19 @@
   get('select-profile').onpointerdown = event => event.preventDefault();
   get('select-profile').onclick = () => window.steamboyPad('select-profile');
 
-  async function selectProfile() {
-    if (busy || connecting || openSelect || adjusting) return;
+  get('delete-profile').onclick = () => profileAction('delete-profile');
+
+  async function profileAction(action) {
+    if (profilePickerOpen || busy || connecting || openSelect || adjusting || keyboardField) return;
     profilePickerFocus = document.activeElement;
     profilePickerOpen = true;
     setBusy(true);
     let unsaved = false;
-    if (ready) {
+    if (action === 'select-profile' && ready) {
       const current = await timeout(runtime.manifest(), 3000).catch(() => null);
       unsaved = !current || current !== initialManifest || get('avatar-name').value.trim() !== initialName;
     }
-    host.postMessage({ action:'select-profile', unsaved });
+    host.postMessage({ action, unsaved });
   }
 
   function openSearchKeyboard(input) {
@@ -1007,7 +1028,7 @@
       for (const [number, colour] of shades.entries()) {
         const button = document.createElement('button');
         button.className = 'swatch';
-        button.dataset.row = String(index + 2);
+        button.dataset.row = String(index + 3);
         button.dataset.colour = kind;
         button.dataset.value = colour;
         button.style.backgroundColor = colour;
@@ -1355,12 +1376,25 @@
     const start = collectionPage * pageSize;
     const tiles = names.slice(start, start + pageSize).map((name, offset) => {
       const tile = document.createElement('button');
-      tile.className = 'item';
-      tile.dataset.row = String(2 + Math.floor(offset / columns));
+      tile.dataset.row = String(2 + Math.floor(offset / collectionColumns));
       tile.textContent = name;
       tile.title = name;
+      tile.setAttribute('aria-label', name);
       tile.setAttribute('aria-pressed', String(name === collection));
       tile.onclick = () => chooseCollection(name);
+      const titleId = collectionTitles[name];
+      if (titleId && /^[0-9a-f]{8}$/.test(titleId)) {
+        const banner = new Image();
+        banner.alt = '';
+        banner.decoding = 'async';
+        banner.referrerPolicy = 'no-referrer';
+        banner.draggable = false;
+        // Keep the name usable until a real banner arrives, including on a failed request.
+        banner.onload = () => {
+          if (banner.naturalWidth === 420 && banner.naturalHeight === 95) tile.replaceChildren(banner);
+        };
+        banner.src = 'https://download-ssl.xbox.com/content/images/66acd000-77fe-1000-9115-d802' + titleId + '/1033/banner.png';
+      }
       return tile;
     });
     get('collection-prev').disabled = collectionPage <= 0;
@@ -1787,8 +1821,10 @@
       plainModelExport = Boolean(data.runtimePage);
       exportModel = data.exportModel === true;
       storageKey = data.storageKey ?? '';
+      collectionTitles = data.collectionTitles ?? {};
       get('avatar-name').value = data.name ?? '';
       get('avatar-name').placeholder = data.defaultName;
+      get('delete-profile').hidden = !data.canDelete;
       favourites = loadItems('favourites');
       recentlyWorn = loadItems('recently-worn');
       outfits = readOutfits();
@@ -1809,8 +1845,9 @@
       initialName = get('avatar-name').value.trim();
       ready = true;
       void updateWorn();
-      get('appearance').inert = get('body-parts').inert = get('wardrobe').inert = get('outfits').inert = false;
-      setBusy(false);
+      for (const field of get('appearance').querySelectorAll('[inert]')) field.inert = false;
+      get('body-parts').inert = get('wardrobe').inert = get('outfits').inert = false;
+      setBusy(profilePickerOpen);
       get('status').textContent = '';
       if (browsing()) firstPage();
       if (data.exportOnly) { await exportForMods(); return; }
@@ -1833,6 +1870,7 @@
       case 'profile-picker-closed':
         profilePickerOpen = false;
         setBusy(false);
+        if (data.error) get('status').textContent = data.error;
         focus(profilePickerFocus);
         profilePickerFocus = null;
         break;

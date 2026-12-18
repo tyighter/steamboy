@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.1.13
+
+### Avatar settings
+
+- Open **Settings > Avatar** to manage avatars, sharing, home screen display and GLB export. Available controls depend on the theme.
+- Open **Avatar mods** in the Avatar tab to install or update mods and assign outfits. Press **B** or **Esc** to return to the Avatar tab.
+
+### Avatar sharing
+
+- Connect two PCs to the same trusted folder under **Settings > Avatar > Avatar sharing**. SteamBoy publishes all saved local avatars to that folder. Linked avatars stay read-only, and you can set one as your main avatar.
+- Choose **Delete avatar** in the editor’s **Appearance** tab to free a local slot and remove its shared file. SteamBoy retries when an offline folder reconnects.
+
+### Pokémon FireRed
+
+- Use your main 360sona avatar in Pokémon FireRed through FullDex. SteamBoy builds the sprites locally from your avatar and your own English FireRed 1.0 game file.
+- After installation, launching FireRed from SteamBoy redirects its Steam shortcut to a separate game copy. FullDex uses a separate save for that copy. Read **AvatarMods.md** in the Windows ZIP before installing.
+
 ## 0.1.12
 
 ### Avatars

@@ -101,8 +101,7 @@ public partial class LauncherWindow
         settingsGroups =
         [
             new("Appearance", [(SettingsRow.Theme, ThemeSettingsRow), (SettingsRow.SwitchDark, SwitchDarkRow),
-                (SettingsRow.SwitchCovers, SwitchCoverRow), (SettingsRow.HorizonAvatar, HorizonAvatarRow),
-                (SettingsRow.HomeScreenAvatar, HomeScreenAvatarRow), (SettingsRow.HorizonAvatarExport, HorizonAvatarExportRow),
+                (SettingsRow.SwitchCovers, SwitchCoverRow),
                 (SettingsRow.StandardAngles, StandardAnglesRow),
                 (SettingsRow.StandardBoxes, StandardBoxesRow), (SettingsRow.StandardSelector, StandardSelectorRow),
                 (SettingsRow.CoverSpacing, CoverSpacingRow),
@@ -127,10 +126,12 @@ public partial class LauncherWindow
                 (SettingsRow.EpicGames, EpicGamesRow)]),
             new("Recomp Launcher", [(SettingsRow.RecompGames, RecompGamesRow)]),
             new("Console collections", [(SettingsRow.MergePcCollections, MergePcCollectionsRow), (SettingsRow.NoSteamLogos, NoSteamLogosRow), (SettingsRow.ConsoleNames, ConsoleNamesRow)]),
+            new("Avatar", [(SettingsRow.HorizonAvatar, HorizonAvatarRow), (SettingsRow.AvatarSharing, AvatarSharingRow),
+                (SettingsRow.HomeScreenAvatar, HomeScreenAvatarRow), (SettingsRow.HorizonAvatarExport, HorizonAvatarExportRow),
+                (SettingsRow.AvatarMods, AvatarModsRow), .. CreateAvatarModRows()]),
             new("System", [(SettingsRow.FirstRunSetup, FirstRunSetupRow), (SettingsRow.ControllerSetup, ControllerSetupRow),
                 (SettingsRow.HomeButtonListener, HomeButtonListenerRow), (SettingsRow.DesktopMode, DesktopModeRow), (SettingsRow.Fullscreen, FullscreenRow),
-                (SettingsRow.DiscordPresence, DiscordPresenceRow), (SettingsRow.UpdateRecovery, UpdateRecoveryRow)]),
-            CreateAvatarModSettings()
+                (SettingsRow.DiscordPresence, DiscordPresenceRow), (SettingsRow.UpdateRecovery, UpdateRecoveryRow)])
         ];
         var content = new StackPanel { Margin = new Thickness(0, 0, 12, 0) };
         for (var i = 0; i < settingsGroups.Length; i++)
@@ -192,6 +193,7 @@ public partial class LauncherWindow
             (ShortcutFolderRow, "Shortcut import folder", "Browse"),
             (ScanShortcutsRow, "Scan shortcut folder", "Scan now"),
             (AddShortcutRow, "Add game", "Browse"),
+            (AvatarModsRow, "Avatar mods", "Open"),
             (UpdateRecoveryRow, "Updates and recovery", "Open")
 
         })
@@ -265,6 +267,7 @@ public partial class LauncherWindow
 
     private void SelectSettingsCategory(int index, bool enter)
     {
+        ShowAvatarModSettings(false);
         settingsRailAction = SettingsRailAction.None;
         settingsCategory = index;
         CloseConsoleNameEditor();
@@ -312,7 +315,6 @@ public partial class LauncherWindow
         var recompVisible = RecompGamesRow.Visibility == Visibility.Visible;
         SettingsScroll.Visibility = recompVisible ? Visibility.Collapsed : Visibility.Visible;
         UpdateRecompBrowser(recompVisible);
-        ShowAvatarModSettings(settingsGroups[settingsCategory].Name == "Avatar mods");
         UpdateConsoleNames();
         if (consoleNameEditor is null) SettingsError.Text = "";
     }
@@ -378,6 +380,11 @@ public partial class LauncherWindow
         if (!settingsRailFocused)
         {
             if (action != PadAction.Exit) return false;
+            if (avatarModsVisible)
+            {
+                ToggleAvatarModMenu();
+                return true;
+            }
             settingsRailFocused = true;
             Render();
             return true;

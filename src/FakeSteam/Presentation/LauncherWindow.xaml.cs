@@ -67,14 +67,16 @@ public partial class LauncherWindow : Window
 
     private enum Shelf { Recent, Collections, Members }
 
-    private enum SettingsRow { Theme, DesktopMode, StandardBoxes, StandardAngles, StandardSelector, CoverSpacing, XmbBoxes, XmbSpacing, BladesGem, BladesOpacity, BladesOpaqueSides, BladesWhiteText, AdventureHD2D, AdventurePixelDetail, RecentCount, CoverOverlays, CartridgeMedia, PcCoverOverlays, MergePcCollections, SpineWidth, StaticWallpaper, Wallpaper, WallpaperMode, WallpaperAlignment, WallpaperRandomStart, WallpaperAudio, HomeTrailers, TrailerCache, TrailerDelay, DiscStrength, CartridgeStrength, CartridgeTilt, ThemeSounds, AdventureAmbience, ScreenshotInterval, ScreenshotCleanup, ControllerSetup, LibraryTools, HiddenGames, SyncLibraryArtwork, ScanSpines, ShortcutFolder, ScanShortcuts, AddShortcut, RecompGames, EpicGames, NoSteamLogos, ConsoleNames, FirstRunSetup, HomeButtonListener, Fullscreen, UpdateRecovery, DiscordPresence, SwitchDark, SwitchCovers, HorizonAvatar, HorizonAvatarExport, HomeScreenAvatar, AvatarModsUpdate, AvatarModsTotk, AvatarModsDiamond, AvatarModsSm64, AvatarModsSmash, AvatarModsStarter, AvatarModsClimb, AvatarModsMid, AvatarModsCold, AvatarModsHot, AvatarModsWet }
+    private enum SettingsRow { Theme, DesktopMode, StandardBoxes, StandardAngles, StandardSelector, CoverSpacing, XmbBoxes, XmbSpacing, BladesGem, BladesOpacity, BladesOpaqueSides, BladesWhiteText, AdventureHD2D, AdventurePixelDetail, RecentCount, CoverOverlays, CartridgeMedia, PcCoverOverlays, MergePcCollections, SpineWidth, StaticWallpaper, Wallpaper, WallpaperMode, WallpaperAlignment, WallpaperRandomStart, WallpaperAudio, HomeTrailers, TrailerCache, TrailerDelay, DiscStrength, CartridgeStrength, CartridgeTilt, ThemeSounds, AdventureAmbience, ScreenshotInterval, ScreenshotCleanup, ControllerSetup, LibraryTools, HiddenGames, SyncLibraryArtwork, ScanSpines, ShortcutFolder, ScanShortcuts, AddShortcut, RecompGames, EpicGames, NoSteamLogos, ConsoleNames, FirstRunSetup, HomeButtonListener, Fullscreen, UpdateRecovery, DiscordPresence, SwitchDark, SwitchCovers, HorizonAvatar, AvatarSharing, HorizonAvatarExport, HomeScreenAvatar, AvatarMods, AvatarModsUpdate, AvatarModsTotk, AvatarModsDiamond, AvatarModsSm64, AvatarModsSmash, AvatarModsFireRed, AvatarModsStarter, AvatarModsClimb, AvatarModsMid, AvatarModsCold, AvatarModsHot, AvatarModsWet }
     private bool SettingsAvailable(SettingsRow row)=>row switch{
         SettingsRow.AdventureHD2D or SettingsRow.AdventurePixelDetail or SettingsRow.AdventureAmbience=>adventureEnabled,
         SettingsRow.BladesGem or SettingsRow.BladesOpacity or SettingsRow.BladesOpaqueSides or SettingsRow.BladesWhiteText=>bladesEnabled,
         SettingsRow.XmbBoxes or SettingsRow.XmbSpacing => xmbEnabled,
         SettingsRow.SwitchDark or SettingsRow.SwitchCovers => switchEnabled,
-        SettingsRow.HomeScreenAvatar => !desktopMode && ThemeIndex is 0 or 2,
-        SettingsRow.HorizonAvatar or SettingsRow.HorizonAvatarExport => !desktopMode && ThemeIndex is 0 or 2 or 4,
+        SettingsRow.AvatarSharing => !avatarModsVisible,
+        SettingsRow.HomeScreenAvatar => !avatarModsVisible && !desktopMode && ThemeIndex is 0 or 2,
+        SettingsRow.HorizonAvatar or SettingsRow.HorizonAvatarExport => !avatarModsVisible && !desktopMode && ThemeIndex is 0 or 2 or 4,
+        _ when avatarModActions.ContainsKey(row) => avatarModsVisible,
         SettingsRow.HomeTrailers or SettingsRow.TrailerDelay=>ThemeIndex==0,
         SettingsRow.StandardAngles => ThemeIndex == 0 || xmbEnabled,
         SettingsRow.StandardBoxes or SettingsRow.StandardSelector or SettingsRow.CoverSpacing => ThemeIndex == 0,
@@ -255,6 +257,7 @@ public partial class LauncherWindow : Window
             performance.Record("Startup ready",startupWatch.Elapsed.TotalMilliseconds);
 
             StartupReady?.Invoke(this, EventArgs.Empty);
+            StartAvatarSync();
             _ = ScanShortcutFolder(startup: true);
             releaseCheck ??= CheckForSteamBoyUpdate();
 
@@ -280,6 +283,7 @@ public partial class LauncherWindow : Window
             dialogueSound.Dispose();
 
             closing.Cancel();
+            avatarSyncTimer.Stop();
             homeAvatarFigure?.Stop();
             wallpaperAudioFade?.Stop();
             StopWallpaperPan();
@@ -911,6 +915,7 @@ public partial class LauncherWindow : Window
         HoverLayer.Visibility = settingsOpen ? Visibility.Hidden : HomeScroll.Visibility;
 
         BackButton.Content = settingsOpen && consoleNameEditor is not null ? "Cancel"
+            : settingsOpen && avatarModsVisible ? "Avatar"
             : settingsOpen && !settingsRailFocused ? "Categories" : "Back";
 
         BackButton.Visibility = settingsOpen || shelf != Shelf.Recent ? Visibility.Visible : Visibility.Collapsed;
@@ -925,6 +930,7 @@ public partial class LauncherWindow : Window
             or SettingsRow.StandardBoxes or SettingsRow.StandardAngles or SettingsRow.StandardSelector or SettingsRow.DesktopMode or SettingsRow.DiscordPresence or SettingsRow.SwitchDark or SettingsRow.HorizonAvatarExport or SettingsRow.HomeScreenAvatar;
 
         PlayButton.Content = settingsOpen && consoleNameEditor is not null ? "Save"
+            : settingsOpen && avatarModsVisible && settingsRow == SettingsRow.AvatarMods ? "Back"
             : settingsOpen && !settingsRailFocused && settingsRow == SettingsRow.ConsoleNames ? "Rename"
             : railAction == SettingsRailAction.Update ? "Open updates" : railAction == SettingsRailAction.Quit ? "Quit"
             : settingsOpen && settingsRailFocused ? "Open category" : settingsOpen && settingsRow is SettingsRow.Theme or SettingsRow.WallpaperMode or SettingsRow.SwitchCovers ? "Choose" : settingsOpen && settingsRow is SettingsRow.AdventurePixelDetail or SettingsRow.WallpaperAlignment ? "Change" : wallpaperControls ? "Browse" : cleanupControls ? "Toggle" : "Open";
@@ -1452,7 +1458,7 @@ public partial class LauncherWindow : Window
 
             Key.Escape when !desktopMode && xmbEnabled && xmbGridCollection is not null => PadAction.Exit,
             Key.Escape when busy||screenshotReview is not null||managementOpen||matchRequest is not null => PadAction.Exit,
-        Key.Escape when desktopMode && settingsOpen => PadAction.Settings,
+        Key.Escape when desktopMode && settingsOpen => avatarModsVisible ? PadAction.Exit : PadAction.Settings,
         Key.Escape when DesktopInput => PadAction.Exit,
             Key.Escape => !detailsOpen && !settingsOpen && !horizonEnabled && !switchEnabled && (xmbEnabled || bladesEnabled || shelf == Shelf.Recent) ? PadAction.Settings : PadAction.Exit,
 
@@ -1629,7 +1635,9 @@ public partial class LauncherWindow : Window
 
             else if (settingsRow == SettingsRow.StandardBoxes && action == PadAction.Play) { if (StandardBoxesCheck.IsEnabled) StandardBoxesCheck.IsChecked = StandardBoxesCheck.IsChecked != true; }
             else if (ActivateAvatarModRow(settingsRow, action)) { }
+            else if (settingsRow == SettingsRow.AvatarMods && action == PadAction.Play) ToggleAvatarModMenu();
             else if (settingsRow == SettingsRow.HorizonAvatar && action == PadAction.Play) OpenHorizonAvatar();
+            else if (settingsRow == SettingsRow.AvatarSharing && action == PadAction.Play) OpenAvatarSharing();
             else if (settingsRow == SettingsRow.HomeScreenAvatar && action == PadAction.Play) SetHomeScreenAvatar(!homeScreenAvatarEnabled);
             else if (settingsRow == SettingsRow.HorizonAvatarExport && action == PadAction.Play) SetHorizonAvatarExport(!exportHorizonAvatar);
             else if (settingsRow == SettingsRow.SwitchDark && action == PadAction.Play) SetSwitchDark(!switchDark);
@@ -2041,6 +2049,23 @@ public partial class LauncherWindow : Window
                 { log.Write($"OpenSmash avatar profiles: {ex.Message}"); }
             }
 
+            if (FullDexFireRed.Matches(game))
+            {
+                var model = Path.Combine(AvatarProfiles.DirectoryFor(AvatarProfiles.Main), HorizonAvatarProfiles.ModelFile);
+                var options = await Task.Run(() => FullDexFireRed.Prepare(game, settings.BaseDirectory, model), launchCancellation.Token);
+                if (options is not null && !string.Equals(game.LaunchOptions, options, StringComparison.OrdinalIgnoreCase))
+                {
+                    if (!await ShortcutImport.SetLaunchOptions(game, options, launchCancellation.Token))
+                    {
+                        log.Write("Steam did not confirm the FireRed shortcut update. Launch cancelled to avoid opening a different save.");
+                        await Restore();
+                        DetailStatus.Text = Status.Text = "Steam could not update FireRed. Check the active Steam account and try again.";
+                        return;
+                    }
+                    log.Write($"Updated Steam shortcut {game.ArtworkId} for the FullDex FireRed avatar copy.");
+                    library = ShortcutImport.Apply(library, reconcile: false);
+                }
+            }
             var dispatched=false;var attached=IntPtr.Zero;SessionOutcome outcome;
 
             void Handoff(IntPtr window){launchIntro.GetAwaiter().GetResult();Dispatcher.Invoke(()=>{

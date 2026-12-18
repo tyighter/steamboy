@@ -898,11 +898,23 @@
                             <TextBlock Text="Avatar" FontSize="18" VerticalAlignment="Center"/>
                         </DockPanel>
                     </Border>
+                    <Border x:Name="AvatarSharingRow" BorderThickness="1" Padding="12,8" Visibility="Collapsed">
+                        <DockPanel>
+                            <Button DockPanel.Dock="Right" Content="Manage" Click="AvatarSharingClicked"/>
+                            <StackPanel Margin="0,0,12,0" VerticalAlignment="Center">
+                                <TextBlock Text="Avatar sharing" FontSize="18"/>
+                                <TextBlock x:Name="AvatarSharingStatus" Text="Off" FontSize="15" TextTrimming="CharacterEllipsis"/>
+                            </StackPanel>
+                        </DockPanel>
+                    </Border>
                     <Border x:Name="HomeScreenAvatarRow" BorderThickness="1" Padding="12,8" Visibility="Collapsed">
                         <CheckBox x:Name="HomeScreenAvatarCheck" Content="Home screen avatar" FontSize="18" Click="HomeScreenAvatarClicked"/>
                     </Border>
                     <Border x:Name="HorizonAvatarExportRow" BorderThickness="1" Padding="12,8" Visibility="Collapsed">
                         <CheckBox x:Name="HorizonAvatarExportCheck" Content="Export avatar GLB on save" FontSize="18" Click="HorizonAvatarExportClicked"/>
+                    </Border>
+                    <Border x:Name="AvatarModsRow" BorderThickness="1" Visibility="Collapsed">
+                        <Button x:Name="AvatarModsButton" Click="AvatarModsClicked"/>
                     </Border>
                     <Border x:Name="SwitchCoverRow" BorderThickness="1" Padding="12,8" Visibility="Collapsed">
                         <DockPanel>

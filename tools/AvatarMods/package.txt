@@ -1,6 +1,13 @@
 AvatarMods.md
 Update-AvatarMods.ps1
 tools/AvatarMods/prepare.py
+tools/AvatarMods/GBA/appearance.py
+tools/AvatarMods/GBA/pixels.py
+tools/AvatarMods/GBA/poses.py
+tools/AvatarMods/GBA/style.py
+tools/AvatarMods/GBA/trainer.py
+tools/AvatarMods/GBA/export.py
+tools/AvatarMods/GBA/firered.py
 tools/AvatarMods/export_mii_head.py
 tools/AvatarMods/Smash/Update-Baseline.ps1
 tools/AvatarMods/Diamond/build.py

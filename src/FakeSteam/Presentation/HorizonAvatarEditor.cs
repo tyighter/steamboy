@@ -22,6 +22,12 @@ internal sealed class HorizonAvatarEditor : Window
 {
     internal const string Location = "https://steamboy-avatar.invalid/editor.html";
     private const string CreditUrl = "https://360sona.com/";
+    // The public /games response has names and counts, but no Xbox title IDs for the banner art.
+    private static readonly Lazy<JsonElement> CollectionTitles = new(() =>
+    {
+        using var stream = typeof(HorizonAvatarEditor).Assembly.GetManifestResourceStream("SteamBoy.AvatarCollectionTitles.json")!;
+        return JsonSerializer.Deserialize<JsonElement>(stream);
+    });
     private const string PngPrefix = "data:image/png;base64,";
     private const string OutfitDesignations = "horizon-outfit-designations.json";
     private static readonly string[] OutfitSlots = HorizonAvatarProfiles.OutfitSlots.Select(slot => slot.Key).ToArray();
@@ -39,8 +45,11 @@ internal sealed class HorizonAvatarEditor : Window
         HorizonAvatarProfiles.Slot slot, string dataDirectory, HorizonAvatarProfiles.Avatar? avatar,
         Func<HorizonAvatarProfiles.Avatar, CancellationToken, Task> save, Action modelsSaved,
         Func<Window, bool, HorizonAvatarProfiles.Slot?> chooseProfile,
-        bool openAccount = false, bool exportModel = false, string? outfitSlot = null, bool exportOnly = false)
+        bool openAccount = false, bool exportModel = false, string? outfitSlot = null, bool exportOnly = false,
+        Func<Window, bool>? deleteProfile = null)
     {
+        if (slot.ReadOnly && !exportOnly) throw new IOException("Shared avatars are read-only.");
+        var canDelete = avatar is not null && !slot.ReadOnly && !exportOnly && deleteProfile is not null;
         Owner = owner;
         Title = "SteamBoy · Avatar editor";
         WindowStyle = WindowStyle.None;
@@ -81,8 +90,20 @@ internal sealed class HorizonAvatarEditor : Window
         var closePreview = new Button { Content = "Close", HorizontalAlignment = HorizontalAlignment.Left,
             Margin = new Thickness(24, 0, 24, 24), Padding = new Thickness(16, 6, 16, 6) };
         closePreview.Click += (_, _) => Close();
+        var deletePreview = new Button { Content = "Delete avatar", HorizontalAlignment = HorizontalAlignment.Left,
+            Visibility = Visibility.Collapsed, Margin = closePreview.Margin, Padding = closePreview.Padding };
+        deletePreview.Click += (_, _) =>
+        {
+            if (!previewFailed || !canDelete || saving || closingEditor) return;
+            try { if (deleteProfile!(this)) DialogResult = true; }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)
+            {
+                log.Write($"Avatar deletion: {ex.Message}");
+                loading.Text = "SteamBoy could not delete the avatar. Try again.";
+            }
+        };
         browser.Visibility = Visibility.Hidden;
-        root.Children.Add(new StackPanel { Children = { loading, closePreview } });
+        root.Children.Add(new StackPanel { Children = { loading, closePreview, deletePreview } });
         root.Children.Add(browser);
         Content = root;
         keys.EditRequested = EditSearchField;
@@ -164,7 +185,7 @@ internal sealed class HorizonAvatarEditor : Window
                         if (token.IsCancellationRequested || closingEditor || saving || windowActionPending) return;
                         var root = message.RootElement;
                         var action = root.GetProperty("action").GetString();
-                        changesWindow = action is "select-profile" or "cancel" or "save" or "check-save";
+                        changesWindow = action is "select-profile" or "delete-profile" or "cancel" or "save" or "check-save";
                         if (changesWindow)
                         {
                             // Closing the host or opening a modal dialog must run after the WebView callback returns.
@@ -182,7 +203,8 @@ internal sealed class HorizonAvatarEditor : Window
                                         {
                                             kind = "start", manifest = avatar?.Manifest, name = avatar?.Name, slot.DefaultName,
                                             storageKey = slot.Legacy ? "" : slot.Id.ToString("N") + "-",
-                                            openAccount, runtimePage, exportModel, assignedOutfits, outfitSlot, exportOnly,
+                                            collectionTitles = exportOnly ? (JsonElement?)null : CollectionTitles.Value,
+                                            openAccount, runtimePage, exportModel, assignedOutfits, outfitSlot, exportOnly, canDelete,
                                             keyboard = settings.Input == "keyboard" || PromptInput.GetKeyboard(owner)
                                         },
                                         JsonSerializerOptions.Web));
@@ -203,17 +225,28 @@ internal sealed class HorizonAvatarEditor : Window
                                 var saveAvatar = root.TryGetProperty("saveAvatar", out var submitSave) && submitSave.GetBoolean();
                                 CloseKeyboard(submit: !saveAvatar, saveAvatar: saveAvatar);
                                 break;
-                            case "select-profile" when !keyboard.IsOpen:
-                                try { NextProfile = chooseProfile(this, root.GetProperty("unsaved").GetBoolean()); }
-                                finally
+                            case "delete-profile" when canDelete && !keyboard.IsOpen:
+                            case "select-profile" when !exportOnly && !keyboard.IsOpen:
+                                string? profileError = null;
+                                try
                                 {
-                                    if (NextProfile is null && !token.IsCancellationRequested)
+                                    if (action == "delete-profile")
                                     {
-                                        PostToEditor("""{"kind":"profile-picker-closed"}""");
-                                        browser.Focus();
+                                        if (deleteProfile!(this)) { DialogResult = true; break; }
                                     }
+                                    else NextProfile = chooseProfile(this, root.GetProperty("unsaved").GetBoolean());
+                                }
+                                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)
+                                {
+                                    log.Write($"Avatar profiles: {ex.Message}");
+                                    profileError = "SteamBoy could not update the avatar profiles.";
                                 }
                                 if (NextProfile is not null) Close();
+                                else if (!token.IsCancellationRequested)
+                                {
+                                    PostToEditor(JsonSerializer.Serialize(new { kind = "profile-picker-closed", error = profileError }));
+                                    browser.Focus();
+                                }
                                 break;
                             case "cancel":
                                 Close();
@@ -249,7 +282,7 @@ internal sealed class HorizonAvatarEditor : Window
                                 }
                                 else PostToEditor("""{"kind":"export-required"}""");
                                 break;
-                            case "save":
+                            case "save" when !exportOnly:
                                 saving = true;
                                 try
                                 {
@@ -259,7 +292,7 @@ internal sealed class HorizonAvatarEditor : Window
                                 }
                                 finally { saving = false; }
                                 break;
-                            case "designate-outfits":
+                            case "designate-outfits" when !exportOnly:
                                 saving = true;
                                 try
                                 {
@@ -422,6 +455,8 @@ internal sealed class HorizonAvatarEditor : Window
             if (editorWeb is not { } web || browser.Visibility != Visibility.Visible)
             {
                 if (action == PadAction.Exit) Close();
+                else if (action == PadAction.Steam && deletePreview.IsVisible)
+                    deletePreview.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
                 return;
             }
             var command = action switch
@@ -498,6 +533,11 @@ internal sealed class HorizonAvatarEditor : Window
                 keyboard.IsOpen = false;
                 browser.Visibility = Visibility.Hidden;
                 loading.Text = "The avatar preview stopped. Close the editor and open it again to retry.";
+                if (canDelete)
+                {
+                    deletePreview.Visibility = Visibility.Visible;
+                    if (settings.Input != "keyboard") deletePreview.Content = "Y   Delete avatar";
+                }
                 closePreview.Focus();
             }));
         }

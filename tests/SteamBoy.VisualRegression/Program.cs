@@ -731,6 +731,33 @@ class Check
      if (!cases.Children.OfType<FrameworkElement>().Any(child => child.GetType().Name == "HomeAvatarFigure" && child.IsVisible))
        throw new InvalidOperationException("Turning Home screen avatars back on should restore the figure.");
      Console.WriteLine("PASS shared Home screen avatar toggle defaults on and persists across themes");
+
+     Press("Settings");
+     var tabs = ((Panel)window.FindName("SettingsCategoryRail")).Children.OfType<Button>().ToList();
+     var avatarTab = tabs.FindIndex(tab => Equals(tab.Content, "Avatar"));
+     var avatarRows = new[] { "HorizonAvatarRow", "AvatarSharingRow", "HomeScreenAvatarRow", "HorizonAvatarExportRow", "AvatarModsRow" }
+         .Select(name => (Border)window.FindName(name)).ToArray();
+     if (avatarTab < 0 || tabs.Any(tab => Equals(tab.Content, "Avatar mods")) || avatarRows.Any(row => row.IsVisible))
+       throw new InvalidOperationException("Avatar settings should have their own tab outside Appearance.");
+     for (var i = 0; i < avatarTab; i++) Press("Down");
+     Press("Play");
+     if (!avatarRows.All(row => row.IsVisible))
+       throw new InvalidOperationException("Standard did not group all avatar controls together.");
+     for (var i = 1; i < avatarRows.Length; i++) Press("Down");
+     Press("Play");
+     string SelectedSetting() => typeof(LauncherWindow).GetField("settingsRow", Flags)!.GetValue(window)!.ToString()!;
+     if (SelectedSetting() != "AvatarModsUpdate" || homeAvatarToggle.IsVisible)
+       throw new InvalidOperationException("Opening Avatar mods should select updates and hide the parent settings.");
+     Press("Down");
+     if (SelectedSetting() != "AvatarModsTotk")
+       throw new InvalidOperationException("Game mods should follow updates in the submenu.");
+     Press("Exit");
+     if (SelectedSetting() != "AvatarMods" || !homeAvatarToggle.IsVisible)
+       throw new InvalidOperationException("Back did not return to the Avatar mods entry.");
+     Press("Exit");
+     Press("Exit");
+     if (settingsPanel.IsVisible) throw new InvalidOperationException("Back did not exit through the category rail.");
+     Console.WriteLine("PASS Avatar settings and controller navigation into and out of Avatar mods");
    }
    finally { window.Close(); }
  }
@@ -906,7 +933,22 @@ class Check
      if (gear.Content is not TextBlock || !settingsPanel.IsVisible || !closeSettings.IsVisible ||
          categoryTitle.Text != "Appearance" || ((Grid)window.FindName("FooterLayer")).IsVisible)
        throw new InvalidOperationException("The gear did not open the desktop settings panel.");
-     Call(window, "SelectSettingsCategory", 7, true);
+     Button Category(string name) => ((Panel)window.FindName("SettingsCategoryRail")).Children.OfType<Button>()
+         .Single(tab => Equals(tab.Content, name));
+     Click(Category("Avatar"));
+     var modsButton = (Button)window.FindName("AvatarModsButton");
+     if (!modsButton.IsVisible || ((CheckBox)window.FindName("HomeScreenAvatarCheck")).IsVisible)
+       throw new InvalidOperationException("Desktop should show Avatar mods and hide the home screen toggle.");
+     Click(modsButton);
+     if (!Equals(modsButton.Content, "Back") || !categoryTitle.Text.Contains("Avatar mods"))
+       throw new InvalidOperationException("Avatar mods should show its title and a Back button.");
+     Click(modsButton);
+     if (!Equals(modsButton.Content, "Open") || categoryTitle.Text != "Avatar")
+       throw new InvalidOperationException("Back should restore the Avatar tab.");
+     Click(modsButton);
+     Click(Category("System"));
+     if (!Equals(modsButton.Content, "Open") || categoryTitle.Text != "System")
+       throw new InvalidOperationException("Changing tabs should leave Avatar mods.");
      Pump();
      var openButtons = VisualChildren<Button>(settingsPanel).Where(button => button.IsVisible && Equals(button.Content, "Open")).ToArray();
      if (openButtons.Length != 3 || openButtons.Select(button => button.ActualWidth).Distinct().Count() != 1 ||

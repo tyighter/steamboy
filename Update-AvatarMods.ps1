@@ -7,7 +7,7 @@ param(
     [switch]$Force,
     [switch]$TotkOnly,
     [switch]$Sm64Only,
-    [ValidateSet('totk','diamond','sm64','smash')][string]$OnlyGame,
+    [ValidateSet('totk','diamond','sm64','smash','sprites','firered')][string]$OnlyGame,
     [string]$AvatarRuntime,
     [switch]$InstallSmash,
     [switch]$RemoveSmash
@@ -20,6 +20,45 @@ if ($InstallSmash -or $RemoveSmash) {
 }
 $deps = $null
 $env:PYTHONDONTWRITEBYTECODE = '1'
+if ($OnlyGame -in 'sprites','firered') {
+    if (!$GlbPath -or !$AvatarRuntime) { throw 'Select a saved model and avatar runtime.' }
+    if ($OnlyGame -eq 'firered' -and !$GameDirectory) { throw 'Select the FullDex folder.' }
+    $deps = Join-Path $AvatarRuntime 'avatar-tools/v1/sprites'
+    $python = Get-Command py.exe -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
+    $args311 = @('-3.11')
+    if (!$python) {
+        $python = Get-Command python.exe -CommandType Application | Select-Object -First 1
+        $args311 = @()
+    }
+    $lock = New-Object System.Threading.Mutex($false, 'Local\SteamBoy.AvatarMods.firered')
+    $held = $false
+    try {
+        try { $held = $lock.WaitOne(120000) } catch [Threading.AbandonedMutexException] { $held = $true }
+        if (!$held) { throw 'Timed out waiting for the avatar sprite exporter.' }
+        if ($Install) {
+            Write-Output 'Preparing avatar tools.'
+            & $python.Source @args311 (Join-Path $PSScriptRoot 'tools/AvatarMods/prepare.py') sprites $AvatarRuntime $deps --install
+            if ($LASTEXITCODE) { throw 'Could not prepare the sprite exporter.' }
+        }
+        foreach ($key in 'sprites','sm64','diamond','totk','smash') {
+            $candidate = Join-Path $AvatarRuntime "avatar-tools/v1/$key"
+            if (Test-Path -LiteralPath (Join-Path $candidate 'complete')) { $env:PYTHONPATH = $candidate; break }
+        }
+        $arguments = @('-u', (Join-Path $PSScriptRoot 'tools/AvatarMods/GBA/export.py'), $GlbPath, $AvatarRuntime)
+        if ($OnlyGame -eq 'firered') { $arguments += @('--fulldex', $GameDirectory) }
+        if ($Force) { $arguments += '--force' }
+        if ($Check) {
+            & $python.Source @args311 -c "import numpy,PIL"
+        } else {
+            & $python.Source @args311 @arguments
+        }
+        if ($LASTEXITCODE) { throw 'Avatar sprite export failed. Check Python 3.11, NumPy, Pillow and the game revision.' }
+    } finally {
+        if ($held) { $lock.ReleaseMutex() }
+        $lock.Dispose()
+    }
+    exit 0
+}
 if ($GameDirectory) {
     if (!$OnlyGame -or !$AvatarRuntime) { throw 'Select a game and avatar runtime.' }
     $GameDirectory = (Resolve-Path -LiteralPath $GameDirectory).Path

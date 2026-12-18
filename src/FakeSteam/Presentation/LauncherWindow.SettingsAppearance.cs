@@ -108,7 +108,8 @@ public partial class LauncherWindow
         }
         LayoutBladeFooter();
         if (!settingsOpen) return;
-        if (desktopMode || switchSettings) DesktopSettingsCategoryTitle.Text = settingsGroups[settingsCategory].Name;
+        if (desktopMode || switchSettings)
+            DesktopSettingsCategoryTitle.Text = avatarModsVisible ? "Avatar › Avatar mods" : settingsGroups[settingsCategory].Name;
         for (var i = 0; i < settingsCategoryButtons.Count; i++)
         {
             var tab = settingsCategoryButtons[i];

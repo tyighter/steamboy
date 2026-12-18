@@ -57,13 +57,19 @@ public partial class LauncherWindow
 
     private void QueueSavedAvatarMods(HorizonAvatarProfiles.Slot slot)
     {
-        if (AvatarProfiles.Main == slot) QueueAvatarMods();
-        else if (SmashAvatarModEnabled()) QueueAvatarMods(["smash"]);
+        var main = AvatarProfiles.Main == slot;
+        var targets = main ? InstalledAvatarMods().ToList() : new List<string>();
+        if (!main && SmashAvatarModEnabled()) targets.Add("smash");
+        // A FireRed build already renders the Main Avatar. Every other model
+        // export still needs its own sheets, even when no game is installed.
+        if (!targets.Contains(FullDexFireRed.Key)) QueueSprites(slot);
+        QueueAvatarMods(targets);
     }
 
     internal static string? AvatarModTarget(Game? game)
     {
         if (game is not { IsShortcut: true }) return null;
+        if (FullDexFireRed.Matches(game)) return FullDexFireRed.Key;
         var location = $"{game.Executable}|{game.StartDirectory}|{game.InstallDirectory}|{game.LaunchOptions}";
         if (location.Contains(TotkFolder, StringComparison.OrdinalIgnoreCase) ||
             game.Name.Contains("Tears of the Kingdom", StringComparison.OrdinalIgnoreCase)) return "totk";
@@ -111,6 +117,15 @@ public partial class LauncherWindow
         RefreshAvatarModButtons();
     }
 
+    private void QueueSprites(HorizonAvatarProfiles.Slot slot)
+    {
+        if (AvatarModScript() is not { } script) return;
+        var key = $"sprites-{slot.Id:N}";
+        if (!avatarModJobs.TryGetValue(key, out var job)) avatarModJobs[key] = job = new();
+        if (job.Running) job.Queued = true;
+        else _ = RunAvatarModUpdate(key, job, script, slot);
+    }
+
     private void QueueAvatarMods(IEnumerable<string>? targets = null, bool force = false, bool install = false)
     {
         if (AvatarModScript() is not { } script) return;
@@ -129,7 +144,7 @@ public partial class LauncherWindow
         UpdatePrimaryActionLabels();
     }
 
-    private async Task RunAvatarModUpdate(string key, AvatarModJob job, string script)
+    private async Task RunAvatarModUpdate(string key, AvatarModJob job, string script, HorizonAvatarProfiles.Slot? sheetSlot = null)
     {
         job.Running = true;
         do
@@ -149,15 +164,15 @@ public partial class LauncherWindow
                     UseShellExecute = false, CreateNoWindow = true,
                     RedirectStandardOutput = true, RedirectStandardError = true
                 };
-                var folder = ModDirectory(AvatarModGames.Single(g => g.Key == key));
+                var folder = sheetSlot is null ? ModDirectory(AvatarModGames.Single(g => g.Key == key)) : settings.BaseDirectory;
                 foreach (var arg in new[] { "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "RemoteSigned",
-                             "-File", script, "-GameDirectory", folder, "-OnlyGame", key,
+                             "-File", script, "-GameDirectory", folder, "-OnlyGame", sheetSlot is null ? key : "sprites",
                              "-AvatarRuntime", settings.BaseDirectory })
                     start.ArgumentList.Add(arg);
                 if (key != "smash")
                 {
                     start.ArgumentList.Add("-GlbPath");
-                    start.ArgumentList.Add(Path.Combine(AvatarProfiles.DirectoryFor(AvatarProfiles.Main), HorizonAvatarProfiles.ModelFile));
+                    start.ArgumentList.Add(Path.Combine(AvatarProfiles.DirectoryFor(sheetSlot ?? AvatarProfiles.Main), HorizonAvatarProfiles.ModelFile));
                 }
                 if (install) start.ArgumentList.Add("-Install");
                 if (force) start.ArgumentList.Add("-Force");
@@ -188,7 +203,10 @@ public partial class LauncherWindow
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or Win32Exception or InvalidOperationException)
             {
                 log.Write($"Avatar mod update ({key}): {ex.Message}");
-                job.Message = "Mod setup failed. Check Python 3.11 and the SteamBoy log, then reinstall.";
+                job.Message = key == FullDexFireRed.Key ? "Check the FireRed 1.0 ROM, Python tools and SteamBoy log."
+                    : "Mod setup failed. Check Python 3.11 and the SteamBoy log, then reinstall.";
+                if (sheetSlot != null && !closing.IsCancellationRequested)
+                    Status.Text = "Avatar saved. Sprite export failed. Check Python 3.11, NumPy and Pillow in the SteamBoy log.";
             }
         } while (job.Queued && !closing.IsCancellationRequested);
         job.Running = false;

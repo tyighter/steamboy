@@ -90,9 +90,20 @@ public partial class LauncherWindow
             var changed = false;
             while (true)
             {
+                if (slot.ReadOnly) return SelectHorizonAvatar(owner, selectMain: true) || changed;
+                var saved = false;
+                var current = AvatarProfiles.Read(slot);
                 var editor = new HorizonAvatarEditor(owner, settings, log, pad, slot, AvatarProfiles.DirectoryFor(slot),
-                    AvatarProfiles.Read(slot), (avatar, token) => SaveHorizonAvatar(slot, avatar, token),
-                    () => QueueSavedAvatarMods(slot),
+                    current, async (avatar, token) =>
+                    {
+                        await SaveHorizonAvatar(slot, avatar, token);
+                        saved = true;
+                    },
+                    () =>
+                    {
+                        if (!saved) QueueAvatarShare(slot); // The editor verified an unchanged save.
+                        QueueSavedAvatarMods(slot);
+                    },
                     (window, unsaved) =>
                     {
                         HorizonAvatarProfiles.Slot? next = null;
@@ -100,7 +111,8 @@ public partial class LauncherWindow
                         return next;
                     },
                     openAccount, exportHorizonAvatar || (AvatarProfiles.Main == slot
-                        ? InstalledAvatarMods().Any() : SmashAvatarModEnabled()), outfitSlot);
+                        ? InstalledAvatarMods().Any() : SmashAvatarModEnabled() || File.Exists(FullDexFireRed.Receipt(settings.BaseDirectory))), outfitSlot,
+                    deleteProfile: window => DeleteLocalAvatar(window, slot, ProfileName(slot, current)));
                 if (editor.ShowDialog() == true) changed = true;
                 if (editor.NextProfile is not { } selected) return changed;
                 slot = selected;
@@ -138,6 +150,11 @@ public partial class LauncherWindow
             new(current is null ? "Import PNG" : "Replace with PNG", "images"),
             new("Select Avatar", "avatar-select")
         };
+        if (avatarProfiles?.Main.ReadOnly == true)
+        {
+            actions.RemoveRange(0, 3);
+            sheet.Status.Text = "Shared avatar (read-only). Select a local avatar to edit it.";
+        }
         sheet.Height = Math.Min(sheet.Height, 464);
         sheet.Width = Math.Min(sheet.Width, current is null ? 560 : 720);
         ConfigureManagementTiles(sheet, [.. actions], useTilePalette: true);
@@ -145,7 +162,7 @@ public partial class LauncherWindow
         sheet.HandleNavigation = action =>
         {
             if (action != FakeSteam.Windows.PadAction.X) return navigate?.Invoke(action) == true;
-            sheet.ChooseRow(3);
+            sheet.ChooseRow(actions.Count - 1);
             return true;
         };
         sheet.PromptButtons["X"].Content = "Select Avatar";
@@ -206,6 +223,7 @@ public partial class LauncherWindow
     private async Task SaveHorizonAvatar(HorizonAvatarProfiles.Slot slot, HorizonAvatarProfiles.Avatar avatar,
         CancellationToken token)
     {
+        AvatarProfiles.RequireEditable(slot);
         var path = Path.Combine(AvatarProfiles.DirectoryFor(slot), HorizonAvatarProfiles.AvatarFile);
         var image = await Task.Run(async () =>
         {
@@ -214,6 +232,7 @@ public partial class LauncherWindow
             return prepared;
         }, token);
         AvatarProfiles.Register(slot);
+        QueueAvatarShare(slot);
         if (AvatarProfiles.Main != slot) return;
         horizonAvatarLoaded = true;
         horizonAvatar = image;

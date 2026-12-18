@@ -20,7 +20,8 @@ public partial class LauncherWindow
             ["mods/Steamboy - Stock Proportions/udpre_mod.json", "mods/Steamboy - Dechibified/udpre_mod.json"]),
         new("sm64", "Super Mario 64 (Ghostship)", Sm64Folder, "sm64.o2r", ["mods/SteamBoy Avatar.o2r"]),
         new("smash", "Super Smash Bros. Ultimate (OpenSmash)", SmashFolder + "/OpenSmash", "build/ssbu.exe",
-            ["mods/SteamBoy Mii Baseline/native/AvatarHeadgear.dll"])
+            ["mods/SteamBoy Mii Baseline/native/AvatarHeadgear.dll"]),
+        new(FullDexFireRed.Key, "Pok\u00e9mon FireRed (FullDex)", "Early Pokemon", FullDexFireRed.Exe, [])
     ];
 
     private readonly Dictionary<SettingsRow, Button> avatarModActions = [];
@@ -61,6 +62,7 @@ public partial class LauncherWindow
         {
             "totk" => ["game/romfs/romfs.bin", "Textures2K_Patcher/txtg.py"],
             "diamond" => ["uDPRE.exe"],
+            FullDexFireRed.Key => [],
             "smash" => ["tools/mods.py", "ssbu-recomp/fighter_sdk/tools/build_mod.py",
                         "deps/venv/Scripts/python.exe", "dump/modules/romfs_vanilla.cfg"],
             _ => ["Ghostship.exe"]
@@ -116,9 +118,10 @@ public partial class LauncherWindow
     }
 
     private int AvatarModInstallCount(AvatarModGame game) =>
+        game.Key == FullDexFireRed.Key ? (File.Exists(FullDexFireRed.Receipt(settings.BaseDirectory)) ? 1 : 0) :
         game.Outputs.Count(path => File.Exists(Path.Combine(ModDirectory(game), path)));
 
-    private SettingsGroup CreateAvatarModSettings()
+    private (SettingsRow, Border)[] CreateAvatarModRows()
     {
         var settingsRows = new List<(SettingsRow, Border)>();
         (TextBlock, Button) Row(SettingsRow row, string name, string action, Action invoke)
@@ -143,14 +146,14 @@ public partial class LauncherWindow
                     }
                 }
             };
-            settingsRows.Add((row, new Border { BorderThickness = new Thickness(1), Child = layout }));
+            settingsRows.Add((row, new Border { Name = $"{row}Row", BorderThickness = new Thickness(1), Child = layout }));
             avatarModActions[row] = button;
             return (detail, button);
         }
 
         (avatarModUpdateState, avatarModUpdate) = Row(SettingsRow.AvatarModsUpdate, "Avatar mod updates", "Update mods",
             () => ExportAndUpdateAvatarMods(InstalledAvatarMods().ToArray()));
-        var games = new[] { SettingsRow.AvatarModsTotk, SettingsRow.AvatarModsDiamond, SettingsRow.AvatarModsSm64, SettingsRow.AvatarModsSmash };
+        var games = new[] { SettingsRow.AvatarModsTotk, SettingsRow.AvatarModsDiamond, SettingsRow.AvatarModsSm64, SettingsRow.AvatarModsSmash, SettingsRow.AvatarModsFireRed };
         for (var i = 0; i < AvatarModGames.Length; i++)
         {
             var game = AvatarModGames[i];
@@ -168,8 +171,19 @@ public partial class LauncherWindow
                 _ = ReadAvatarModOutfits();
             });
         }
-        RefreshAvatarModButtons();
-        return new("Avatar mods", [.. settingsRows]);
+        return [.. settingsRows];
+    }
+
+    private void AvatarModsClicked(object sender, RoutedEventArgs e) => ToggleAvatarModMenu();
+
+    private void ToggleAvatarModMenu()
+    {
+        settingsRailFocused = false;
+        ShowAvatarModSettings(!avatarModsVisible);
+        settingsRow = avatarModsVisible ? SettingsRow.AvatarModsUpdate : SettingsRow.AvatarMods;
+        Render();
+        if (avatarModsVisible) SettingsScroll.ScrollToTop();
+        else AvatarModsRow.BringIntoView();
     }
 
     private bool ActivateAvatarModRow(SettingsRow row, PadAction action)
@@ -183,6 +197,7 @@ public partial class LauncherWindow
     {
         if (visible == avatarModsVisible) return;
         avatarModsVisible = visible;
+        AvatarModsButton.Content = visible ? "Back" : "Open";
         if (visible)
         {
             RefreshAvatarModButtons();
@@ -230,12 +245,14 @@ public partial class LauncherWindow
             button.Content = installed > 0 && enabled && available ? "Reinstall" : "Install mod";
             button.IsEnabled = script is not null && !avatarModsExporting && !updating;
         }
+        var readOnly = avatarProfiles?.Main.ReadOnly == true;
         foreach (var (key, row) in avatarOutfitRows)
         {
             var outfit = avatarModOutfits.GetValueOrDefault(key);
-            row.Status.Text = outfit is null ? "Not set in the editor" : outfit.Name ?? "Set in the editor";
+            row.Status.Text = readOnly ? "Shared avatars are read-only." :
+                outfit is null ? "Not set in the editor" : outfit.Name ?? "Set in the editor";
             row.Button.Content = outfit is null ? "Create outfit" : "Edit outfit";
-            row.Button.IsEnabled = !avatarModsExporting;
+            row.Button.IsEnabled = !avatarModsExporting && !readOnly;
         }
     }
 
@@ -268,6 +285,7 @@ public partial class LauncherWindow
                     }
                     modLocations = updated;
                 }
+                if (!targets.Contains(FullDexFireRed.Key)) QueueSprites(profile);
                 QueueAvatarMods(targets, force: true, install: installFolder is not null);
             }
             else avatarModNotice = editor.ExportError ?? "Avatar export canceled.";

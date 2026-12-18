@@ -10,6 +10,7 @@ import tempfile
 
 COMMON = ["numpy==2.4.6", "pillow==13.0.0"]
 PACKAGES = {
+    "sprites": [],
     "sm64": [],
     "diamond": ["UnityPy==1.25.2"],
     "smash": ["ssbh-data-py==0.9.1", "zstandard==0.25.0"],

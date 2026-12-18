@@ -85,7 +85,7 @@ public partial class LauncherWindow
             entries.Skip(Math.Max(0, bladesFocus - 4)).Take(9)).Select(tile => tile.Game).OfType<Game>().ToArray());
         if(settingsOpen){
             PlayButton.Content=settingsRailFocused?"Open":"Select";PlayButton.IsEnabled=!busy;
-            BackButton.Content=settingsRailFocused?"Home":"Categories";
+            BackButton.Content=settingsRailFocused?"Home":avatarModsVisible?"Avatar":"Categories";
             // The category rail supplies the settings navigation hints.
             PreviousCollectionButton.Visibility=NextCollectionButton.Visibility=Visibility.Visible;
             PreviousCollectionButton.Content="Previous blade";NextCollectionButton.Content="Next blade";
