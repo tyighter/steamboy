@@ -151,13 +151,14 @@ foreach (var height in new[] { 1080d, 1200d, 1080d })
 {
     win.Height = height;
     await win.Dispatcher.InvokeAsync(() => win.UpdateLayout(), DispatcherPriority.ContextIdle);
-    Require(new[] { poster, actions, media }.All(element => Math.Abs(Bottom(element) - hero.ActualHeight) < 1),
-        $"Poster, actions and media dock to the details panel bottom at height {height}");
-    var contentHeight = hero.RowDefinitions[1].ActualHeight;
-    var originalInset = Math.Max(0, (contentHeight - poster.ActualHeight) / 2);
-    Require(Math.Abs(metadata.Margin.Bottom - originalInset - actions.ActualHeight - 8) < 1 &&
-        Math.Abs(logo.Margin.Bottom - metadata.Margin.Bottom - metadata.ActualHeight - 8) < 1,
-        "Logo and metadata retain their original anchor");
+    var card = (FrameworkElement)Field(win,"BladeGameCard");
+    Require(Math.Abs(Bottom(media) - hero.ActualHeight) < 1 &&
+        Math.Abs(Bottom(actions) + actions.Margin.Bottom - hero.ActualHeight) < 1 &&
+        Bottom(card) < actions.TranslatePoint(new Point(),hero).Y,
+        $"Action row sits below the game card beside the gallery at height {height}");
+    Require(new[]{poster,metadata,logo}.All(element => Bottom(element) <= Bottom(card)+1) &&
+        Bottom(logo) <= metadata.TranslatePoint(new Point(),hero).Y+1,
+        "Cover, logo and credits fit inside the game card");
     Require(Math.Abs(Canvas.GetTop(galleryFrame) - gallerySlot.TranslatePoint(new Point(), galleryLayer).Y) < 1,
         "Screenshot viewer tracks the media slot as the panel moves");
 }
@@ -270,9 +271,9 @@ var fountain=(bool)adventure.GetType().GetProperty("TownHasFountain",Hidden)!.Ge
 var roadMethod=adventure.GetType().GetMethod("DrawTownRoads",Hidden)!;var roadFixture=new DrawingVisual();using(var draw=roadFixture.RenderOpen())roadMethod.Invoke(adventure,new object[]{draw});var roadCache=(System.Collections.IDictionary)Field(adventure,"townRoadArt");var roadArt=(DrawingGroup)roadCache.Values.Cast<object>().Last();var roadClip=((GeometryDrawing)roadArt.Children[2]).Geometry;Require(roadClip.FillContains(new Point(10*30,12*30)),"Road junctions join without a grass hole");
 var backgroundA=new DrawingVisual();using(var draw=backgroundA.RenderOpen())Invoke(adventure,"DrawLandscape",draw,new Point(10,12),1194d,672d);var backgroundB=new DrawingVisual();using(var draw=backgroundB.RenderOpen())Invoke(adventure,"DrawLandscape",draw,new Point(11,13),1194d,672d);Require(((RectangleGeometry)((GeometryDrawing)backgroundA.Drawing.Children[0]).Geometry).Rect==((RectangleGeometry)((GeometryDrawing)backgroundB.Drawing.Children[0]).Geometry).Rect,"Ground texture keeps a fixed world origin while walking");
 var startPosition=Field(adventure,"position");var startDestination=Field(adventure,"destination");
-var doorMethod=adventure.GetType().GetMethod("TownDoor",BindingFlags.Static|BindingFlags.NonPublic)!;
+var doorMethod=adventure.GetType().GetMethod("TownDoor",Hidden)!;
 for(var i=0;i<Math.Min(8,((IReadOnlyList<Game>)Field(adventure,"games")).Count);i++){
- var door=(Point)doorMethod.Invoke(null,new object[]{i})!;Set(adventure,"position",door+new Vector(0,.2));Set(adventure,"destination",door+new Vector(0,.2));Invoke(adventure,"MoveWorld",new Vector(0,-.15));Require(Field(adventure,"place").ToString()=="Interior","Varied building "+i+" enters through its own door");Invoke(adventure,"LeaveInterior");Require(((Point)Field(adventure,"position")-(door+new Vector(0,.9))).Length<.01,"Returns outside varied doorway");
+ var door=(Point)doorMethod.Invoke(adventure,new object[]{i})!;Set(adventure,"position",door+new Vector(0,.2));Set(adventure,"destination",door+new Vector(0,.2));Invoke(adventure,"MoveWorld",new Vector(0,-.15));Require(Field(adventure,"place").ToString()=="Interior","Varied building "+i+" enters through its own door");Invoke(adventure,"LeaveInterior");Require(((Point)Field(adventure,"position")-(door+new Vector(0,.9))).Length<.01,"Returns outside varied doorway");
 }
 Set(adventure,"position",startPosition);Set(adventure,"destination",startDestination);
 var mapPoint=(Point)adventure.GetType().GetField("TownMapPosition",BindingFlags.Static|BindingFlags.NonPublic)!.GetValue(null)!;Require(mapPoint.X==10&&mapPoint.Y<10,"Town map sits directly north of the starting position off the road");foreach(var approach in new[]{new Vector(1.2,0),new Vector(-1.2,0),new Vector(0,1.2),new Vector(0,-1.2)})Require(!(bool)adventure.GetType().GetMethod("Blocked",Hidden)!.Invoke(adventure,new object[]{mapPoint+approach})!,"Map pedestal has a clear approach "+approach);Require((bool)adventure.GetType().GetMethod("Blocked",Hidden)!.Invoke(adventure,new object[]{mapPoint})!,"Map pedestal has a physical base");

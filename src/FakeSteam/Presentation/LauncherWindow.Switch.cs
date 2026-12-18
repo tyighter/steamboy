@@ -65,6 +65,7 @@ public partial class LauncherWindow
         }
         SwitchDarkCheck.IsChecked = switchDark;
         Render();
+        if (detailsOpen && switchEnabled && !desktopMode) ApplyDetailsAppearance();
     }
 
     private void RenderSwitch(bool animate)
@@ -112,7 +113,7 @@ public partial class LauncherWindow
         SwitchView.Update(theme, SwitchRow, tabs, tiles, tabIndex, switchIndex, SwitchFolder?.Name ?? tabs[tabIndex].Title,
             empty, switchDark, switchCoverMode, animate);
         LoadBladesProfile();
-        SwitchView.UpdateProfile(theme.BoxImage(bladesAvatar, 144), bladesAccount);
+        SwitchView.UpdateProfile(ProfilePortrait ?? theme.BoxImage(bladesAvatar, 144), bladesAccount);
         SwitchView.SetCategoryNavigationEnabled(!busy && !settingsOpen);
         if (settingsOpen) return;
 
@@ -128,9 +129,8 @@ public partial class LauncherWindow
         var colorSettings = switchEnabled && !desktopMode && settingsOpen;
         if (!colorHome && !colorSettings && !switchFooterColored) return;
         switchFooterColored = colorHome || colorSettings;
-        SteamButton.Visibility = colorHome || colorSettings && settingsRow != SettingsRow.Wallpaper ? Visibility.Collapsed : Visibility.Visible;
-        SettingsButton.Visibility = colorHome || colorSettings ? Visibility.Collapsed : Visibility.Visible;
-        XButton.Visibility = colorSettings && !XButton.IsEnabled ? Visibility.Collapsed : Visibility.Visible;
+        SettingsButton.Visibility = colorSettings ? Visibility.Collapsed : Visibility.Visible;
+        if (colorSettings && !XButton.IsEnabled) XButton.Visibility = Visibility.Collapsed;
         LibraryToolsPrompt.Visibility = colorSettings ? Visibility.Collapsed : Visibility.Visible;
         foreach (var button in SettingsDescendants(HomePrompts).OfType<Button>())
             button.Foreground = colorHome ? SwitchView.FooterInk : colorSettings ? (Brush)Resources["SettingsTextBrush"] : Brushes.White;

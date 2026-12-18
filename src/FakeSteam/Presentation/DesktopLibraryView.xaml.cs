@@ -51,7 +51,7 @@ public partial class DesktopLibraryView : UserControl
     internal event Action? GameChanged;
     internal event Action? SettingsRequested;
     internal event Action<string>? CollectionEditRequested;
-    internal Func<Game, IEnumerable<(string Label, Action Run)>>? GameMenuItems { get; set; }
+    internal Func<Game, IEnumerable<(string Label, string? Icon, Action Run)>>? GameMenuItems { get; set; }
 
 
     public DesktopLibraryView()
@@ -252,9 +252,9 @@ public partial class DesktopLibraryView : UserControl
     {
         if (sender is not ContextMenu menu || menu.PlacementTarget is not ListBoxItem { Content: LibraryRow row }) return;
         menu.Items.Clear();
-        void Add(string name, Action action)
+        void Add(string name, Action action, string? icon = null)
         {
-            var item = new MenuItem { Header = name };
+            var item = new MenuItem { Header = name, Icon = icon };
             item.Click += (_, _) => action();
             menu.Items.Add(item);
         }
@@ -262,13 +262,13 @@ public partial class DesktopLibraryView : UserControl
         if (row.Game is { } game)
         {
             if (GameMenuItems is not { } actions) return;
-            foreach (var (label, run) in actions(game))
+            foreach (var (label, icon, run) in actions(game))
                 Add(label, () =>
                 {
                     GameList.SelectedItem = row;
                     SelectSidebarGame(game);
                     run();
-                });
+                }, icon);
         }
         else
         {

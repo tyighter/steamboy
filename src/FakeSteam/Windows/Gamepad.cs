@@ -8,7 +8,7 @@ namespace FakeSteam.Windows;
 
 internal enum PadAction { Previous, Next, Up, Down, Play, Details, Steam, AddTrailer, X, Refresh, Settings, Exit,
 
-    NorthEast, SouthEast, SouthWest, NorthWest, Search, Options }
+    NorthEast, SouthEast, SouthWest, NorthWest, Search, Options, ContextShortcut, ManageGame }
 
 
 
@@ -23,9 +23,9 @@ internal sealed class Gamepad : IDisposable
 
     private const ushort LeftShoulder = 0x0100, RightShoulder = 0x0200;
 
-    private const ushort View = 0x0020, Start = 0x0010;
+    private const ushort View = 0x0020, Start = 0x0010, LeftStick = 0x0040;
 
-    private const ushort RecognizedButtons=DpadUp|DpadDown|DpadLeft|DpadRight|A|B|X|Y|LeftShoulder|RightShoulder|View|Start;
+    private const ushort RecognizedButtons=DpadUp|DpadDown|DpadLeft|DpadRight|A|B|X|Y|LeftShoulder|RightShoulder|View|Start|LeftStick;
     private int slot = -1;
     internal List<ControllerSnapshot> Snapshots {get;}=[];
     internal string ActiveControllerId {get;private set;}="";
@@ -281,6 +281,8 @@ internal sealed class Gamepad : IDisposable
         if ((pressed & View) != 0) return PadAction.Settings;
 
         if ((pressed & Start) != 0) return PadAction.Search;
+
+        if ((pressed & LeftStick) != 0) return PadAction.ManageGame;
 
 
 

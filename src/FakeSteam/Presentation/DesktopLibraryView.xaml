@@ -36,9 +36,19 @@
                 <Setter.Value>
                     <ControlTemplate TargetType="MenuItem">
                         <Border x:Name="Highlight" CornerRadius="4" Background="Transparent" Padding="12,6">
-                            <ContentPresenter ContentSource="Header" RecognizesAccessKey="True"/>
+                            <DockPanel>
+                                <Viewbox x:Name="IconHost" Width="18" Height="18" Margin="0,0,10,0">
+                                    <Canvas Width="24" Height="24">
+                                        <Path Data="{Binding Icon, RelativeSource={RelativeSource TemplatedParent}}"
+                                              Stroke="{TemplateBinding Foreground}" StrokeThickness="1.8" StrokeLineJoin="Round"
+                                              StrokeStartLineCap="Round" StrokeEndLineCap="Round"/>
+                                    </Canvas>
+                                </Viewbox>
+                                <ContentPresenter ContentSource="Header" RecognizesAccessKey="True" VerticalAlignment="Center"/>
+                            </DockPanel>
                         </Border>
                         <ControlTemplate.Triggers>
+                            <Trigger Property="Icon" Value="{x:Null}"><Setter TargetName="IconHost" Property="Visibility" Value="Collapsed"/></Trigger>
                             <Trigger Property="IsHighlighted" Value="True">
                                 <Setter TargetName="Highlight" Property="Background" Value="#3A526C"/>
                             </Trigger>
@@ -76,6 +86,9 @@
                     AutomationProperties.Name="Settings" ToolTip="Settings (F2)">
                 <TextBlock Text="&#xE713;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="18"/>
             </Button>
+            <Button x:Name="UpdateFlag" Style="{StaticResource DesktopButton}" DockPanel.Dock="Right"
+                    Content="Update available" Visibility="Collapsed" VerticalAlignment="Center" Margin="0,0,10,0"
+                    Background="#134D73" AutomationProperties.LiveSetting="Polite"/>
             <TextBlock x:Name="LibraryStatus" DockPanel.Dock="Right" Foreground="#B7CADC"
                        VerticalAlignment="Center" Margin="12,0" MaxWidth="280" TextTrimming="CharacterEllipsis"
                        AutomationProperties.LiveSetting="Polite"/>

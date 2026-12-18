@@ -16,6 +16,7 @@ internal sealed class CarouselRow : Canvas
     private Func<int, CarouselVisual>? create;
     private Func<int, string>? name;
     private Action<int>? clicked;
+    internal event Action<int>? ManageRequested;
     private CarouselVisual? featured;
     private double featuredNeighborDepth;
     private int count;
@@ -25,7 +26,6 @@ internal sealed class CarouselRow : Canvas
     internal Func<int,Task<PreparedCover?>>? PrepareEnteringTile { get; set; }
 
     private int selected;
-    private int first;
     private bool focused;
     private bool square;
     private bool unfold;
@@ -122,7 +122,6 @@ internal sealed class CarouselRow : Canvas
         featuredNeighborDepth = firstCaseDepth;
         count = length;
         square = squareTiles;
-        first = 0;
         ready = false;
         unfold = animateEntry;
     }
@@ -241,13 +240,7 @@ internal sealed class CarouselRow : Canvas
             avatarLeft = leadingInset + step + Math.Sign(1 - selected) * neighborSpread +
                 width * (.5 - GameCase.LeftExtent(0, CoverAngle(1), outlined: false, square: square) * ScaleFor(1));
         }
-        var visible=Math.Max(1,(int)Math.Floor((ActualWidth-extra-avatarGap-width-16)/step)+1);
-        var anchor=Math.Min(2,visible-1);
-        // The selector stays in slot three while the row travels in either direction.
-        // At the ends it can move freely through the remaining visible items.
-        first=Math.Clamp(selected-anchor,0,Math.Max(0,count-visible));
-        var start = Math.Max(0, first - 2);
-        var end = Math.Min(count, first + visible + 2);
+        var (scroll, start, end) = TileWindow(count, selected, ActualWidth, width, step, extra + avatarGap);
         windowStart=start;windowEnd=end;
         foreach (var old in tiles.Keys.Where(index => index < start || index >= end).ToArray())
         {
@@ -269,14 +262,12 @@ internal sealed class CarouselRow : Canvas
             EnsureTile(index,index==preparedIndex?prepared:null);
             newTiles.Add(index);
         }
-        double? entryScrollOffset = null;
-        if (animate && ready && !expanding && newTiles.Count>0)
-        {
-            // Give newly revealed covers the same scroll offset as the existing row.
-            var anchorTile = tiles.Where(pair => !newTiles.Contains(pair.Key))
-                .DefaultIfEmpty().MinBy(pair => Math.Abs(pair.Key - selected));
-            if (anchorTile.Value is { } tile) entryScrollOffset = tile.Offset.X - TargetX(anchorTile.Key);
-        }
+        // Follow the nearest travelling neighbour. The selected tile has its own
+        // extra movement as the gap around the enlarged cover opens and closes.
+        var travelling = animate && ready && !expanding && newTiles.Count > 0
+            ? tiles.Where(pair => !newTiles.Contains(pair.Key))
+                .Select(pair => (Index: pair.Key, Shift: pair.Value.Offset.X - TargetX(pair.Key))).ToArray()
+            : [];
         for(var index=start;index<end;index++){
             if(!tiles.TryGetValue(index,out var tile))continue;var isNew=newTiles.Contains(index);
             // A completed background load changes only its own slot. Selection,
@@ -311,9 +302,13 @@ internal sealed class CarouselRow : Canvas
                 Unfold(current, x, index);
             else
             {
-                if (isNew && entryScrollOffset is { } shift)
+                var entering = isNew && travelling.Length > 0;
+                if (entering)
+                {
+                    var shift = travelling.MinBy(other => Math.Abs(other.Index - index)).Shift;
                     CarouselMotion.To(current.Offset, TranslateTransform.XProperty, x + shift, false);
-                CarouselMotion.To(current.Offset, TranslateTransform.XProperty, x, slide || isNew && entryScrollOffset.HasValue);
+                }
+                CarouselMotion.To(current.Offset, TranslateTransform.XProperty, x, slide || entering);
                 CarouselMotion.To(current.Offset, TranslateTransform.YProperty, square?(layoutHeight-570)*.23:0, slide);
             }
 
@@ -331,7 +326,7 @@ internal sealed class CarouselRow : Canvas
             var existingClearance = Math.Clamp(layoutHeight * .14, 32, 80);
             avatar.Width = avatarGap + existingClearance;
             FitStandingAvatar(avatar, layoutHeight);
-            var x = avatarLeft - first * step - existingClearance;
+            var x = avatarLeft - scroll - existingClearance;
             CarouselMotion.To(avatarOffset, TranslateTransform.XProperty, x, animate && ready);
             avatar.Visibility = !FeaturedLaunching && x + avatar.Width > 0 && x < ActualWidth
                 ? Visibility.Visible : Visibility.Collapsed;
@@ -352,7 +347,7 @@ internal sealed class CarouselRow : Canvas
                 var touchingX = leadingInset + selected * step + direction * span * width + extra;
                 x = touchingX + (x - touchingX) * spacedBlend;
             }
-            return x + (index > 0 ? avatarGap : 0) - first * step + (square ? (width - TileWidth(570)) / 2 : 0);
+            return x + (index > 0 ? avatarGap : 0) - scroll + (square ? (width - TileWidth(570)) / 2 : 0);
         }
 
         double ScaleFor(int index) => index != selected ? 1 : !focused ? 1.05 : FocusedScale;
@@ -451,6 +446,7 @@ internal sealed class CarouselRow : Canvas
         var root=new Grid{Cursor=Cursors.Hand,RenderTransform=offset};
         visual.Element.RenderTransformOrigin=new Point(.5,square?.23:GameScaleOrigin);visual.Element.RenderTransform=scale;root.Children.Add(visual.Element);
         AutomationProperties.SetName(root,name!(index));root.MouseLeftButtonDown+=(_,e)=>{e.Handled=true;clicked?.Invoke(index);};
+        if (!square) root.MouseRightButtonDown += (_, e) => { e.Handled = true; ManageRequested?.Invoke(index); };
         var hit = new Border { Background = Brushes.Transparent, HorizontalAlignment = HorizontalAlignment.Center,
             VerticalAlignment = VerticalAlignment.Center };
         root.Children.Add(hit);
@@ -459,13 +455,30 @@ internal sealed class CarouselRow : Canvas
         var tile=new Tile(root,visual,scale,offset,cache,hit,prepared?.Key);
         tiles[index]=tile;Children.Add(root);return tile;
     }
+    private static (double Scroll, int Start, int End) TileWindow(int length, int index,
+        double viewport, double width, double step, double leadingSpace)
+    {
+        const int overscan = 2;
+        // Keep the third-slot anchor where it fits. Stop scrolling at the actual
+        // end of the track, even when the viewport ends partway through a slot.
+        var room = viewport - width - 16;
+        var anchor = Math.Clamp(Math.Floor((room - leadingSpace) / step), 0, 2);
+        var target = index == 0 ? 0 : Math.Max((index - anchor) * step, leadingSpace + index * step - room);
+        var scroll = Math.Max(0, Math.Min(target, leadingSpace + (length - 1) * step - room));
+
+        // Invert the track position before adding overscan. The featured item and
+        // avatar can shift the first regular cover by several tightly packed slots.
+        var origin = 8 + leadingSpace - scroll;
+        var start = (int)Math.Floor((-origin - width) / step) + 1 - overscan;
+        var end = (int)Math.Ceiling((viewport - origin) / step) + overscan;
+        return (scroll, Math.Max(0, Math.Min(index, start)), Math.Min(length, Math.Max(index + 1, end)));
+    }
+
     internal int[] VisibleIndices(int length,int index,double availableWidth,double height,bool fill=false){
         if(length==0)return [];
         var width=TileWidth(height);var step=TileStep(width);
         if(fill&&length>1)step+=SpacingBlend*Math.Max(0,(availableWidth-width-16)/(length-1)-step);
-        var visible=Math.Max(1,(int)Math.Floor((availableWidth-width-16)/step)+1);
-        var first=Math.Clamp(index-Math.Min(2,visible-1),0,Math.Max(0,length-visible));
-        var start=Math.Max(0,first-2);var end=Math.Min(length,first+visible+2);
+        var (_, start, end) = TileWindow(length, index, availableWidth, width, step, 0);
         return Enumerable.Range(start,end-start).OrderBy(i=>Math.Abs(i-index)).ToArray();
     }
     internal bool HasTile(int index) => tiles.ContainsKey(index);

@@ -68,9 +68,9 @@ public partial class LauncherWindow
             HorizonView.SelectRequested += () => Execute(PadAction.Play);
             HorizonView.BackRequested += () => Execute(PadAction.Exit);
             HorizonView.SearchRequested += () => Execute(PadAction.Search);
-            HorizonView.OptionsRequested += () => Execute(PadAction.Options);
+            HorizonView.PlayRequested += () => Execute(PadAction.X);
             HorizonView.SettingsRequested += () => Execute(PadAction.Settings);
-            HorizonView.EditAvatarRequested += () => Execute(PadAction.X);
+            HorizonView.EditAvatarRequested += () => Execute(PadAction.Steam);
             HorizonView.TileChosen += index =>
             {
                 if (busy || settingsOpen) return;
@@ -103,7 +103,7 @@ public partial class LauncherWindow
 
     private void UpdateHorizonAvatarActivity()
     {
-        HorizonView.SetAvatarActive(HorizonHome && !settingsOpen && !busy && !avatarEditorOpen && IsVisible && WindowState != WindowState.Minimized);
+        HorizonView.SetAvatarActive(gameSearch is null && HorizonHome && !settingsOpen && !busy && !avatarEditorOpen && IsVisible && WindowState != WindowState.Minimized);
         UpdateOtherThemeAvatarActivity();
     }
 
@@ -126,7 +126,7 @@ public partial class LauncherWindow
         return
         [
             latest is null ? new("Recently played", "\uE81C", Enabled: false) : new(MatchedTitle(latest), Game: latest, Featured: true),
-            new(bladesAccount, "\uE77B", Image: bladesAvatar,
+            new(bladesAccount, "\uE77B", Image: bladesAvatar, Portrait: ProfilePortrait,
                 Subtitle: string.Join("  ·  ", statistics.OfType<string>()), Account: true),
             .. recent.Skip(1).Select(game => new HorizonTile(MatchedTitle(game), Game: game)),
             new("All games", "\uE7FC"),
@@ -215,10 +215,7 @@ public partial class LauncherWindow
                 }
                 return true;
             case PadAction.Play: ActivateHorizonTile(); return true;
-            case PadAction.X when HorizonProfileSelected:
-                if (EditHorizonAvatar(this)) Render(false);
-                return true;
-            case PadAction.Steam: OpenLibraryTools(); return true;
+            case PadAction.ContextShortcut: OpenGameSearch(); return true;
             case PadAction.Options when HorizonProfileSelected: Execute(PadAction.Settings); return true;
             case PadAction.Options:
                 if (Selected is not null) OpenManagement();

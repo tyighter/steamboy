@@ -6,7 +6,7 @@ public partial class LauncherWindow
 {
     private void UpdateRecoveryClicked(object sender,RoutedEventArgs e)=>OpenSteamBoyUpdates();
     private void OpenUpdateRecovery(Window owner){var executable=Environment.ProcessPath!;var prior=UpdateRecovery.VersionOf(UpdateRecovery.Previous(executable));if(prior is null){ChooseToolAction(owner,"Update recovery",["No previous version is available yet. Backups are retained after an update."]);return;}if(ChooseToolAction(owner,"Current "+typeof(LauncherWindow).Assembly.GetName().Version+" / Previous "+prior,["Keep current version","Restore previous version and restart (keep settings)"])==1){try{UpdateRecovery.StartRollback(executable,Path.Combine(settings.BaseDirectory,"launcher.json"));QuitCompletely();}catch(Exception ex)when(ex is IOException or UnauthorizedAccessException or System.ComponentModel.Win32Exception){log.Write(ex.ToString());Status.Text="Could not start update recovery: "+ex.Message;}}}
-    private static string ControllerButtonNames(ushort bits)=>string.Join(" / ",new[]{(0x1000,"A"),(0x2000,"B"),(0x4000,"X"),(0x8000,"Y"),(0x100,"LB"),(0x200,"RB"),(0x20,"View"),(0x10,"Menu"),(1,"Up"),(2,"Down"),(4,"Left"),(8,"Right")}.Where(b=>(bits&b.Item1)!=0).Select(b=>b.Item2));
+    private static string ControllerButtonNames(ushort bits)=>string.Join(" / ",new[]{(0x1000,"A"),(0x2000,"B"),(0x4000,"X"),(0x8000,"Y"),(0x100,"LB"),(0x200,"RB"),(0x20,"View"),(0x10,"Menu"),(0x40,"L3"),(1,"Up"),(2,"Down"),(4,"Left"),(8,"Right")}.Where(b=>(bits&b.Item1)!=0).Select(b=>b.Item2));
     private void ControllerSetupClicked(object sender,RoutedEventArgs e)=>OpenControllerSetup();
     private void OpenControllerSetup()
     {
@@ -28,7 +28,7 @@ public partial class LauncherWindow
     }
     private void MapControllerButtons(Window owner,ControllerSnapshot device)
     {
-        var labels=new[]{"A / Select","B / Back","X / Play","Y / Secondary action","LB / Left shoulder","RB / Right shoulder","View / Settings","Menu / Search"};int[] values=[0x1000,0x2000,0x4000,0x8000,0x100,0x200,0x20,0x10];
+        var labels=new[]{"A / Select","B / Back","X / Play","Y / Edit avatar","LB / Left shoulder","RB / Right shoulder","Back or View / Settings","Menu / Search"};int[] values=[0x1000,0x2000,0x4000,0x8000,0x100,0x200,0x20,0x10];
         var bindings=new Dictionary<int,int>();var index=0;var released=false;long cancelAt=0;var expires=Environment.TickCount64+30000;
         var sheet=new ControllerSheet(owner,"Map buttons / "+device.Name,ThemeIndex){CaptureInput=true};sheet.SetRows(labels);sheet.Status.Text="Release all buttons, then press the button for A / Select. Hold both shoulders to cancel, or press Escape.";
         sheet.InputFrame+=()=>{if(Environment.TickCount64>expires){sheet.Close();return;}var state=sheet.ControllerStates.FirstOrDefault(s=>s.Id==device.Id);if(state is null){sheet.Status.Text="Controller disconnected. Reconnect it, or press Escape to cancel.";return;}

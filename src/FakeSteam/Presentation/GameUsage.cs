@@ -33,7 +33,14 @@ internal sealed class GameUsage(Settings settings)
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
         lock (saves) saves[target] = (Environment.TickCount64 + 5000, entry);
     }
-    internal string Describe(Game game,string? account,string state)
+    internal string Describe(Game game,string? account,string state) => ActivityFor(game, state).Summary;
+
+    internal readonly record struct Activity(string State, string Duration, string LastPlayed)
+    {
+        internal string Summary => $"{State}  ·  {Duration}  ·  Last played: {LastPlayed}";
+    }
+
+    internal Activity ActivityFor(Game game, string state)
     {
         var known=steam.GetValueOrDefault(game.ArtworkId.ToString(CultureInfo.InvariantCulture));var local=Tracked.GetValueOrDefault(game.Key);
         Entry? saved;
@@ -44,6 +51,6 @@ internal sealed class GameUsage(Settings settings)
         else if(known.Minutes is null&&local is not null)time+=" in SteamBoy";
         DateTimeOffset? last=null;if(long.TryParse(known.Last??game.LastPlayed,out var seconds)&&seconds>0&&seconds<253402300800)last=DateTimeOffset.FromUnixTimeSeconds(seconds);if(local?.LastPlayed is {} own&&(last is null||own>last))last=own;
         if(saved?.LastPlayed is {} stored&&(last is null||stored>last))last=stored;
-        return $"{state}  ·  {time}  ·  Last played: {(last is {} date?date.ToLocalTime().ToString("d",CultureInfo.CurrentCulture):"Unknown")}";
+        return new(state, time, last is {} date ? date.ToLocalTime().ToString("d", CultureInfo.CurrentCulture) : "Unknown");
     }
 }

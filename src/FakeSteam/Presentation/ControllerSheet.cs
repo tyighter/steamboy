@@ -91,9 +91,9 @@ internal sealed class ControllerSheet:Window
     private readonly Brush ink,line;
     internal DialogPalette Palette { get; }
     internal int ThemeIndex { get; }
-    internal bool ThemedButtons => ThemeIndex is 0 or 2;
-    internal Brush ActionFill => ThemeIndex switch { 0 => StandardControls.Secondary, 2 => StandardControls.XmbSecondary, _ => Palette.Tile };
-    internal Brush PrimaryActionFill => ThemeIndex switch { 0 => StandardControls.Primary, 2 => StandardControls.XmbPrimary, _ => Palette.Selection };
+    internal bool ThemedButtons => ThemeIndex != 1;
+    internal Brush ActionFill => Palette.Tile;
+    internal Brush PrimaryActionFill => Palette.Selection;
 
     internal ControllerSheet(Window owner, string title, int theme, bool search = false)
         : this(owner, title, theme, search, false) { }
@@ -104,25 +104,32 @@ internal sealed class ControllerSheet:Window
         ThemeIndex = theme;
 
         Resources.MergedDictionaries.Add(new ResourceDictionary{Source=new Uri("/SteamBoy;component/Presentation/ControllerPrompts.xaml",UriKind.Relative)});
-        StandardControls.ApplyPalette(Resources, theme);
-        if (ThemedButtons) Resources[typeof(Button)] = theme == 2 ? StandardControls.XmbButton : StandardControls.Button;
+        if (ThemedButtons) Resources[typeof(Button)] = theme switch
+        {
+            0 => StandardControls.Button, 2 => StandardControls.XmbButton, _ => StandardControls.MenuButton
+        };
+        PromptInput.SetSolidGlyphs(this, theme == 5);
 
         Owner=owner;Title=title;WindowStyle=WindowStyle.None;ResizeMode=ResizeMode.NoResize;WindowStartupLocation=WindowStartupLocation.CenterOwner;Topmost=true;Width=Math.Max(400,Math.Min(1040,owner.ActualWidth-48));Height=Math.Max(280,Math.Min(820,owner.ActualHeight-48));ShowInTaskbar=false;
 
         FontFamily=new FontFamily(theme==1?"Consolas":"Segoe UI");if(theme==1){TextOptions.SetTextRenderingMode(this,TextRenderingMode.Aliased);TextOptions.SetTextFormattingMode(this,TextFormattingMode.Display);}
 
-        Palette = DialogPalette.For(theme);
+        Palette = DialogPalette.For(owner, theme);
+        Resources["PromptInk"] = Palette.Ink;
+        Resources["SettingsAccentBrush"] = Palette.Focus;
+        Heading.FontWeight = theme is 2 or 4 ? FontWeights.Light : FontWeights.SemiBold;
         Palette.Apply(Resources);
+        StandardControls.ApplyPalette(Resources, theme);
         ink = Palette.Ink;
         line = Palette.Line;
         Background = Palette.Surface;
         Foreground = ink;
-        Query.Background = Palette.Tile;
+        Query.Background = theme is 3 or 4 ? Palette.Inset : Palette.Tile;
         Query.Foreground = ink;
         Query.BorderBrush = line;
         Query.CaretBrush = ink;
 
-        var frame=new Border{Padding=new Thickness(24),BorderThickness=new Thickness(2),BorderBrush=line,CornerRadius=new CornerRadius(theme==1?4:14)};Content=frame;
+        var frame=new Border{Padding=new Thickness(24),BorderThickness=new Thickness(2),BorderBrush=line,CornerRadius=theme == 1 ? new CornerRadius(4) : Palette.FrameRadius};Content=frame;
 
         var grid=new Grid();frame.Child=grid;for(var i=0;i<7;i++)grid.RowDefinitions.Add(new(){Height=i==3?new GridLength(1,GridUnitType.Star):GridLength.Auto});
 
@@ -131,8 +138,30 @@ internal sealed class ControllerSheet:Window
         Grid.SetRow(statusPanel, 5);
         grid.Children.Add(statusPanel);
 
-        var rowRadius = theme switch { 0 => StandardControls.Radius, 2 => StandardControls.XmbRadius, 1 => new CornerRadius(2), _ => new CornerRadius(6) };
-        var style=new Style(typeof(ListBoxItem));style.Setters.Add(new Setter(Control.PaddingProperty,new Thickness(12,9,12,9)));style.Setters.Add(new Setter(Control.BorderThicknessProperty,new Thickness(2)));style.Setters.Add(new Setter(Control.BorderBrushProperty,Brushes.Transparent));style.Setters.Add(new Setter(Control.ForegroundProperty,ink));var selected=new Trigger{Property=ListBoxItem.IsSelectedProperty,Value=true};selected.Setters.Add(new Setter(Control.BorderBrushProperty,ThemedButtons?Brushes.White:line));selected.Setters.Add(new Setter(Control.BackgroundProperty,PrimaryActionFill));style.Triggers.Add(selected);var surface=new FrameworkElementFactory(typeof(Border));surface.SetValue(Border.BackgroundProperty,new TemplateBindingExtension(Control.BackgroundProperty));surface.SetValue(Border.BorderBrushProperty,new TemplateBindingExtension(Control.BorderBrushProperty));surface.SetValue(Border.BorderThicknessProperty,new TemplateBindingExtension(Control.BorderThicknessProperty));surface.SetValue(Border.PaddingProperty,new TemplateBindingExtension(Control.PaddingProperty));surface.SetValue(Border.CornerRadiusProperty,rowRadius);var content=new FrameworkElementFactory(typeof(ContentPresenter));content.SetValue(FrameworkElement.HorizontalAlignmentProperty,HorizontalAlignment.Stretch);surface.AppendChild(content);style.Setters.Add(new Setter(Control.TemplateProperty,new ControlTemplate(typeof(ListBoxItem)){VisualTree=surface}));Rows.ItemContainerStyle=style;
+        var style = new Style(typeof(ListBoxItem));
+        style.Setters.Add(new Setter(Control.PaddingProperty, new Thickness(12,9,12,9)));
+        style.Setters.Add(new Setter(Control.BorderThicknessProperty, theme == 2 ? new Thickness(3,0,0,0) : new Thickness(2)));
+        style.Setters.Add(new Setter(Control.BorderBrushProperty, Brushes.Transparent));
+        style.Setters.Add(new Setter(Control.ForegroundProperty, ink));
+        style.Setters.Add(new Setter(Control.BackgroundProperty, theme is 3 or 4 ? ActionFill : Brushes.Transparent));
+        if (theme is 3 or 4) style.Setters.Add(new Setter(MarginProperty, new Thickness(0,2,0,2)));
+
+        var selected = new Trigger { Property = ListBoxItem.IsSelectedProperty, Value = true };
+        selected.Setters.Add(new Setter(Control.BorderBrushProperty, ThemedButtons ? Palette.Focus : line));
+        selected.Setters.Add(new Setter(Control.BackgroundProperty, PrimaryActionFill));
+        if (theme == 2) selected.Setters.Add(new Setter(EffectProperty, XmbMenu.ColumnSelectionGlow));
+        style.Triggers.Add(selected);
+        var surface = new FrameworkElementFactory(typeof(Border));
+        surface.SetValue(Border.BackgroundProperty, new TemplateBindingExtension(Control.BackgroundProperty));
+        surface.SetValue(Border.BorderBrushProperty, new TemplateBindingExtension(Control.BorderBrushProperty));
+        surface.SetValue(Border.BorderThicknessProperty, new TemplateBindingExtension(Control.BorderThicknessProperty));
+        surface.SetValue(Border.PaddingProperty, new TemplateBindingExtension(Control.PaddingProperty));
+        surface.SetValue(Border.CornerRadiusProperty, theme is 2 or 5 ? new CornerRadius(0) : Palette.Radius);
+        var content = new FrameworkElementFactory(typeof(ContentPresenter));
+        content.SetValue(FrameworkElement.HorizontalAlignmentProperty, HorizontalAlignment.Stretch);
+        surface.AppendChild(content);
+        style.Setters.Add(new Setter(Control.TemplateProperty, new ControlTemplate(typeof(ListBoxItem)) { VisualTree = surface }));
+        Rows.ItemContainerStyle = style;
 
         var itemText=new FrameworkElementFactory(typeof(TextBlock));itemText.SetBinding(TextBlock.TextProperty,new System.Windows.Data.Binding());itemText.SetValue(TextBlock.TextWrappingProperty,TextWrapping.Wrap);Rows.ItemTemplate=new DataTemplate{VisualTree=itemText};
 
@@ -140,10 +169,11 @@ internal sealed class ControllerSheet:Window
 
         foreach(var prompt in new[]{("A","Select",PadAction.Play),("B","Back",PadAction.Exit),("X","Keyboard",PadAction.X),("Y","Filter",PadAction.Steam),("LB","Previous",PadAction.AddTrailer),("RB","Next",PadAction.Details),("View","Favourite",PadAction.Settings),("Menu","Retry",PadAction.Search)}){
 
-            var button=new Button{Content=prompt.Item2,Tag=prompt.Item1,Style=(Style)FindResource("XboxPrompt")};PromptButtons[prompt.Item1]=button;button.Click+=(_,_)=>Navigate(prompt.Item3);if(prompt.Item1 is "X" or "Y" or "View" or "Menu")button.SetBinding(VisibilityProperty,new System.Windows.Data.Binding("Visibility"){Source=Query});prompts.Children.Add(button);
+            var button=new Button{Content=prompt.Item2,Tag=prompt.Item1,Style=(Style)FindResource(theme == 3 ? "BladesPrompt" : "XboxPrompt"), Foreground = ink};PromptButtons[prompt.Item1]=button;button.Click+=(_,_)=>Navigate(prompt.Item3);if(prompt.Item1 is "X" or "Y" or "View" or "Menu")button.SetBinding(VisibilityProperty,new System.Windows.Data.Binding("Visibility"){Source=Query});prompts.Children.Add(button);
 
         }
 
+        if (ThemedButtons) keys.ApplyPalette(Palette);
         keys.MaxHeight = Math.Clamp(owner.ActualHeight * .5, 140, 285);
         keys.Attach(Query);
         keys.Accepted += () =>

@@ -11,6 +11,7 @@ namespace FakeSteam.Presentation;
 internal sealed class WallpaperImport(Settings settings, LauncherLog log)
 {
     internal const string RendererTitle = "SteamBoy live wallpaper";
+    internal static string NewRendererTitle() => RendererTitle + " " + Guid.NewGuid().ToString("N")[..10];
 
     internal async Task<string> ImportVideo(string source, CancellationToken token)
     {
@@ -57,10 +58,10 @@ internal sealed class WallpaperImport(Settings settings, LauncherLog log)
         }
     }
 
-    internal static Task OpenRendererWindow(string executable, string project, System.Drawing.Rectangle bounds) =>
-        Control(executable, "-control", "openWallpaper", "-file", project, "-playInWindow", RendererTitle,
+    internal static Task OpenRendererWindow(string executable, string project, string title, System.Drawing.Rectangle bounds) =>
+        Control(executable, "-control", "openWallpaper", "-file", project, "-playInWindow", title,
             "-width", bounds.Width.ToString(CultureInfo.InvariantCulture), "-height", bounds.Height.ToString(CultureInfo.InvariantCulture),
-            "-borderless", "-x", bounds.X.ToString(CultureInfo.InvariantCulture));
+            "-borderless", "-x", bounds.X.ToString(CultureInfo.InvariantCulture), "-y", bounds.Y.ToString(CultureInfo.InvariantCulture));
 
     internal static async Task<IntPtr> FindRendererWindow(string title, CancellationToken token)
     {
@@ -69,7 +70,7 @@ internal sealed class WallpaperImport(Settings settings, LauncherLog log)
         {
             token.ThrowIfCancellationRequested();
             if (FindOwnedRenderer(title) is var window && window != IntPtr.Zero) return window;
-            await Task.Delay(100, token).ConfigureAwait(false);
+            await Task.Delay(25, token).ConfigureAwait(false);
         }
         throw new IOException("Wallpaper Engine did not open the wallpaper. Start Wallpaper Engine and try again.");
     }
@@ -84,8 +85,17 @@ internal sealed class WallpaperImport(Settings settings, LauncherLog log)
         if (apply.ExitCode != 0) throw new IOException("Wallpaper Engine rejected the selected options.");
     }
 
-    internal static async Task CloseRendererWindow(string executable, string title, LauncherLog log)
+    internal static async Task CloseRendererWindow(string executable, string title, LauncherLog log, bool opening = false)
     {
+        // The open command can exit before the engine creates its window. A cancelled
+        // request still owns that pending window, even when another scene is queued.
+        if (opening)
+        {
+            for (var attempt = 0; attempt < 60 && FindOwnedRenderer(title) == IntPtr.Zero; attempt++)
+                await Task.Delay(50).ConfigureAwait(false);
+        }
+        // Do not relaunch Wallpaper Engine just to close a window the user already quit.
+        if (FindOwnedRenderer(title) == IntPtr.Zero && (!opening || !Running("wallpaper32") && !Running("wallpaper64"))) return;
         try
         {
             await Control(executable, "-control", "closeWallpaper", "-location", title).ConfigureAwait(false);
@@ -116,6 +126,7 @@ internal sealed class WallpaperImport(Settings settings, LauncherLog log)
         var caption = new StringBuilder(128);
         EnumWindows((window, _) =>
         {
+            if (Desktop.WindowProcessId(window) == Environment.ProcessId) return true;
             if (GetWindowText(window, caption, caption.Capacity) == 0) return true;
             var title = caption.ToString();
             if (!IsRendererTitle(title) || RendererExecutable(window) is not { } executable) return true;
@@ -131,8 +142,8 @@ internal sealed class WallpaperImport(Settings settings, LauncherLog log)
         (title.Length == RendererTitle.Length + 11 && title.StartsWith(RendererTitle + " ", StringComparison.Ordinal) &&
             title[(RendererTitle.Length + 1)..].All(Uri.IsHexDigit));
 
-    internal static bool IsRendererWindow(IntPtr window) =>
-        window != IntPtr.Zero && window == FindWindow(null, RendererTitle) && RendererExecutable(window) is not null;
+    internal static bool IsRendererWindow(IntPtr window, string title) =>
+        window != IntPtr.Zero && window == FindOwnedRenderer(title);
 
     private static IntPtr FindOwnedRenderer(string title)
     {

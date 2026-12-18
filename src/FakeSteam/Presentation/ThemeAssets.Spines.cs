@@ -36,11 +36,13 @@ public sealed partial class ThemeAssets
         catch(Exception ex) when(ex is IOException or UnauthorizedAccessException or JsonException or InvalidOperationException)
         { log.Write($"Could not read organized spine library: {ex.Message}"); }
     }
-    private (string? Left,string? Right,string? Top,double Depth,int Rotation,bool Logo,bool Manual,SpineAlignment Alignment,int RightRotation,CaseSideEdits SideEdits) OrganizedSpine(Game game,double depth,int rotation,bool logo)
+    private (string? Left,string? Right,string? Top,double Depth,int Rotation,bool Logo,bool Manual,SpineAlignment Alignment,int RightRotation,CaseSideEdits SideEdits) OrganizedSpine(Game game,double importedDepth,int rotation,bool logo)
     {
         organized.TryGetValue(game.Key,out var entry);
         entry ??= organized.GetValueOrDefault("artwork:"+game.ArtworkId);
-        var relative=entry?.Folder ?? Path.Combine(SpinePlatform(CasePlatform(game)),SpineName(game.Name));
+        var platform = CasePlatform(game);
+        var depth = GameCase.PlatformDepth(platform);
+        var relative=entry?.Folder ?? Path.Combine(SpinePlatform(platform),SpineName(game.Name));
         var folder=Path.GetFullPath(Path.Combine(spineLibrary,relative));
         if(!folder.StartsWith(spineLibrary.TrimEnd(Path.DirectorySeparatorChar)+Path.DirectorySeparatorChar,StringComparison.OrdinalIgnoreCase))
             return (null,null,null,depth,rotation,logo,false,default,0,default);
@@ -54,7 +56,6 @@ public sealed partial class ThemeAssets
         SpineAlignment alignment = default;
         var rightRotation = 0;
         CaseSideEdits sideEdits = default;
-        depth=entry?.Depth ?? depth;
         rotation=manual is not null ? 0 : entry?.Rotation ?? rotation;
         logo=manual is null && (entry?.Logo ?? logo);
         try
@@ -63,7 +64,14 @@ public sealed partial class ThemeAssets
             if(File.Exists(options))
             {
                 using var json=JsonDocument.Parse(File.ReadAllText(options));var item=json.RootElement;
-                if(item.TryGetProperty("depth",out var raw) && raw.TryGetDouble(out var d))depth=Math.Clamp(d,.12,.48);
+                // Older workbench saves copied the current CSS/index depth (or
+                // the old .22 default) even when only editing the artwork.
+                if (item.TryGetProperty("depth", out var raw) && raw.TryGetDouble(out var d) && double.IsFinite(d))
+                {
+                    var copied = item.TryGetProperty("steamLogo", out _) && !item.TryGetProperty("depthOverride", out _) &&
+                        (d == .22 || d == (entry?.Depth ?? importedDepth));
+                    if (!copied) depth = Math.Clamp(d, .12, .48);
+                }
                 if(item.TryGetProperty("rotation",out raw) && raw.TryGetInt32(out var angle))
                 {
                     rotation = angle;

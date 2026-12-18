@@ -15,7 +15,7 @@ namespace FakeSteam.Presentation;
 
 internal sealed record HorizonTile(string Title, string? Icon = null, string? Image = null,
     string? Subtitle = null, bool Account = false, bool Enabled = true, Game? Game = null,
-    SteamCollection? Collection = null, bool Featured = false);
+    SteamCollection? Collection = null, bool Featured = false, BitmapSource? Portrait = null);
 
 public sealed class HorizonMenu : Grid
 {
@@ -56,7 +56,7 @@ public sealed class HorizonMenu : Grid
     private readonly TextBlock[] labels;
     private readonly TextBlock rowHeading, emptyMessage, counter;
     private readonly StackPanel footer = new() { Orientation = Orientation.Horizontal };
-    private readonly Button selectPrompt, backPrompt, searchPrompt, optionsPrompt, settingsPrompt, editAvatarPrompt;
+    private readonly Button selectPrompt, backPrompt, searchPrompt, playPrompt, settingsPrompt, editAvatarPrompt;
     private readonly Dictionary<int, TileView> tiles = [];
     private HorizonTile[] entries = [];
     private IReadOnlyList<SteamCollection> collections = [];
@@ -68,8 +68,8 @@ public sealed class HorizonMenu : Grid
     private TimeSpan? motionStart;
 
     internal event Action<int>? SectionChosen;
-    internal event Action<int>? TileChosen;
-    internal event Action? SelectRequested, BackRequested, SearchRequested, OptionsRequested, SettingsRequested, EditAvatarRequested;
+    internal event Action<int>? TileChosen, ManageRequested;
+    internal event Action? SelectRequested, BackRequested, SearchRequested, PlayRequested, SettingsRequested, EditAvatarRequested;
 
     public HorizonMenu()
     {
@@ -133,11 +133,10 @@ public sealed class HorizonMenu : Grid
             else PositionCounter();
         };
         selectPrompt = Prompt("A", "Enter", "Select", () => SelectRequested?.Invoke());
-        searchPrompt = Prompt("Y", "F3", "Search", () => SearchRequested?.Invoke());
-        optionsPrompt = Prompt("Menu", "F9", "Options", () => OptionsRequested?.Invoke());
+        playPrompt = Prompt("X", "X", "Play", () => PlayRequested?.Invoke());
+        editAvatarPrompt = Prompt("Y", "Y", "Edit avatar", () => EditAvatarRequested?.Invoke());
+        searchPrompt = Prompt("Menu", "F3", "Search", () => SearchRequested?.Invoke());
         settingsPrompt = Prompt("View", "F2", "Settings", () => SettingsRequested?.Invoke());
-        editAvatarPrompt = Prompt("X", "X", "Edit avatar", () => EditAvatarRequested?.Invoke());
-        editAvatarPrompt.Visibility = Visibility.Collapsed;
         backPrompt = Prompt("B", "Esc", "Back", () => BackRequested?.Invoke());
         Canvas.SetLeft(footer, 110);
         Canvas.SetTop(footer, 716);
@@ -382,16 +381,19 @@ public sealed class HorizonMenu : Grid
         return button;
     }
 
-    internal void UpdatePrompts(bool visible, bool enabled, bool canSelect, bool canGoBack, bool canEditAvatar)
+    internal void UpdatePlayPrompt(string label, bool hasGame, bool enabled)
     {
-        PromptInput.SetKeyLabel(searchPrompt, "F3");
-        PromptInput.SetKeyLabel(optionsPrompt, "F9");
-        selectPrompt.Content = canEditAvatar ? "Choose avatar" : "Select";
-        optionsPrompt.Visibility = canEditAvatar ? Visibility.Collapsed : Visibility.Visible;
+        playPrompt.Content = label;
+        playPrompt.Visibility = hasGame ? Visibility.Visible : Visibility.Collapsed;
+        playPrompt.IsEnabled = enabled;
+    }
+
+    internal void UpdatePrompts(bool visible, bool enabled, bool canSelect, bool canGoBack, bool profileSelected)
+    {
+        selectPrompt.Content = profileSelected ? "Choose avatar" : "Select";
         footer.Visibility = visible ? Visibility.Visible : Visibility.Collapsed;
         selectPrompt.IsEnabled = enabled && canSelect;
-        searchPrompt.IsEnabled = optionsPrompt.IsEnabled = settingsPrompt.IsEnabled = backPrompt.IsEnabled = editAvatarPrompt.IsEnabled = enabled;
-        editAvatarPrompt.Visibility = canEditAvatar ? Visibility.Visible : Visibility.Collapsed;
+        searchPrompt.IsEnabled = settingsPrompt.IsEnabled = backPrompt.IsEnabled = editAvatarPrompt.IsEnabled = enabled;
         backPrompt.Visibility = canGoBack ? Visibility.Visible : Visibility.Collapsed;
     }
 
@@ -497,6 +499,8 @@ public sealed class HorizonMenu : Grid
                 var media = entry is { Featured: true, Game: { } game }
                     ? CartridgeVisual.Create(game, assets, collections) : null;
                 tile = new TileView(entry, TileFace(assets, entry, media), media, () => TileChosen?.Invoke(tileIndex));
+                if (entry.Game is not null)
+                    tile.Face.MouseRightButtonDown += (_, e) => { e.Handled = true; ManageRequested?.Invoke(tileIndex); };
                 tiles.Add(i, tile);
                 tileRow.Children.Add(tile.Host);
                 if (tile.Floor is { } floor) floorRow.Children.Add(floor);
@@ -559,7 +563,7 @@ public sealed class HorizonMenu : Grid
 
         grid.Children.Add(new Border { Background = PanelHighlight, IsHitTestVisible = false });
         var art = entry.Collection is { } collection ? assets.BoxImage(assets.CollectionCover(collection), 340) :
-            assets.BoxImage(entry.Image, 192);
+            entry.Portrait ?? assets.BoxImage(entry.Image, 192);
         if (art is not null)
         {
             var image = new Image
@@ -596,7 +600,7 @@ public sealed class HorizonMenu : Grid
         return face;
     }
 
-    private static readonly Brush PanelFill = PanelBrush(new LinearGradientBrush
+    internal static readonly Brush PanelFill = PanelBrush(new LinearGradientBrush
     {
         StartPoint = new Point(0, 0), EndPoint = new Point(.14, 1),
         GradientStops =
@@ -609,7 +613,7 @@ public sealed class HorizonMenu : Grid
         ]
     });
 
-    private static readonly Brush PanelHighlight = PanelBrush(new RadialGradientBrush
+    internal static readonly Brush PanelHighlight = PanelBrush(new RadialGradientBrush
     {
         Center = new Point(.23, 0), GradientOrigin = new Point(.23, 0), RadiusX = .82, RadiusY = .53,
         GradientStops =
@@ -643,7 +647,7 @@ public sealed class HorizonMenu : Grid
         Color = Colors.Black, BlurRadius = 13, ShadowDepth = 2, Opacity = .8
     };
 
-    private static readonly Brush ReflectionFade = PanelBrush(new LinearGradientBrush
+    internal static readonly Brush ReflectionFade = PanelBrush(new LinearGradientBrush
     {
         StartPoint = new Point(0, 0), EndPoint = new Point(0, 1),
         GradientStops = [new(Color.FromArgb(74, 0, 0, 0), 0), new(Color.FromArgb(24, 0, 0, 0), .19), new(Colors.Transparent, .52)]

@@ -14,6 +14,7 @@ public partial class LauncherWindow
 {
     private sealed class LiveWallpaperRequest
     {
+        public string Title { get; } = WallpaperImport.NewRendererTitle();
         public CancellationTokenSource Cancellation { get; } = new();
         public Task? CancellationCompletion { get; set; }
         public TaskCompletionSource Closed { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -48,7 +49,8 @@ public partial class LauncherWindow
     private void UpdateLiveWallpaper()
     {
         if (wallpaperAudioFade is not null) return;
-        if (ExitResident || (!startupComplete && !preparingForegroundMedia) || !WallpaperPlaybackVisible || wallpaperGameHandoff)
+        if (ExitResident || (!startupComplete && !preparingForegroundMedia) || !WallpaperPlaybackVisible ||
+            wallpaperGameHandoff || yieldedForAppSwitch)
         {
             StopLiveWallpaper(clearFrame: false);
             return;
@@ -66,12 +68,11 @@ public partial class LauncherWindow
         using var cancellation = request.Cancellation;
         liveWallpaperRequest = request;
         var token = cancellation.Token;
-        const string title = WallpaperImport.RendererTitle;
+        var title = request.Title;
         try
         {
             var bounds = Desktop.BackgroundWindowBounds(this);
             if (bounds.IsEmpty) throw new IOException("SteamBoy's wallpaper area is unavailable.");
-            bounds.X = checked((int)SystemParameters.VirtualScreenLeft - 4096);
             var libraries = library.Libraries;
             var fallbackPoster = theme?.Poster;
             await reclaimWallpaperWindows.WaitAsync(token);
@@ -84,10 +85,11 @@ public partial class LauncherWindow
                 CrashDiagnostics.WallpaperStage($"Starting Wallpaper Engine for {scene.Title}");
                 await WallpaperImport.EnsureRendererRunning(executable, token).ConfigureAwait(false);
                 token.ThrowIfCancellationRequested();
+                var window = IntPtr.Zero;
                 try
                 {
-                    await WallpaperImport.OpenRendererWindow(executable, scene.Project, bounds).ConfigureAwait(false);
-                    var window = await WallpaperImport.FindRendererWindow(title, token).ConfigureAwait(false);
+                    await WallpaperImport.OpenRendererWindow(executable, scene.Project, title, bounds).ConfigureAwait(false);
+                    window = await WallpaperImport.FindRendererWindow(title, token).ConfigureAwait(false);
                     CrashDiagnostics.WallpaperStage($"Moving {scene.Title} off the display");
                     await Desktop.PlaceBackgroundWindow(window, bounds, token).ConfigureAwait(false);
                     if (scene.Properties.Count > 0)
@@ -97,9 +99,9 @@ public partial class LauncherWindow
                     }
                     var poster = ReadWallpaperImage(scene.Thumbnail) ?? ThemeAssets.Image(fallbackPoster, 1920);
                     CrashDiagnostics.WallpaperStage($"Capturing first frame of {scene.Title}");
-                    await CaptureLiveWallpaper(scene, window, poster, token).ConfigureAwait(false);
+                    await CaptureLiveWallpaper(scene, window, bounds, poster, token).ConfigureAwait(false);
                 }
-                finally { await WallpaperImport.CloseRendererWindow(executable, title, log).ConfigureAwait(false); }
+                finally { await WallpaperImport.CloseRendererWindow(executable, title, log, window == IntPtr.Zero).ConfigureAwait(false); }
             }, token);
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested) { }
@@ -137,17 +139,25 @@ public partial class LauncherWindow
         }
     }
 
-    private async Task CaptureLiveWallpaper(LiveWallpaperSelection scene, IntPtr window, BitmapSource? poster,
-        CancellationToken token)
+    private async Task CaptureLiveWallpaper(LiveWallpaperSelection scene, IntPtr window,
+        System.Drawing.Rectangle bounds, BitmapSource? poster, CancellationToken token)
     {
         using var capture = new WallpaperWindowCapture(window);
         var deadline = Environment.TickCount64 + 10000;
+        var checkPlacement = Environment.TickCount64 + 500;
         var started = false;
         WriteableBitmap? image = null;
         using var cadence = new PeriodicTimer(TimeSpan.FromMilliseconds(1000d / 30));
         while (await cadence.WaitForNextTickAsync(token).ConfigureAwait(false))
         {
             if (!IsWindow(window)) throw new IOException("The Wallpaper Engine scene window closed.");
+            // The engine can reposition its window after initialization or a display change.
+            if (Environment.TickCount64 >= checkPlacement)
+            {
+                if (!Desktop.IsBackgroundWindow(window))
+                    await Desktop.PlaceBackgroundWindow(window, bounds, token).ConfigureAwait(false);
+                checkPlacement = Environment.TickCount64 + 1000;
+            }
             if (WallpaperFramesDeferred)
             {
                 deadline = Environment.TickCount64 + 10000;

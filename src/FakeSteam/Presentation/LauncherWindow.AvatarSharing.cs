@@ -40,6 +40,7 @@ public partial class LauncherWindow
     private void AvatarLinksChanged()
     {
         horizonAvatarLoaded = false;
+        RefreshAdventurePlayer();
         if (startupComplete) Render(false);
         if (avatarModsVisible) _ = ReadAvatarModOutfits();
     }

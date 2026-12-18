@@ -34,6 +34,7 @@ public partial class LauncherWindow
             performance.Frame(IsActive && IsVisible && WindowState == WindowState.Normal && !busy,
                 frame.RenderingTime, ThemeName, adventureEnabled ? null : CarouselMotion.TargetFramesPerSecond);
             RenderViewportScroll(frame.RenderingTime);
+            RenderTitleTransition(frame.RenderingTime);
         }
         UpdateHomeTitleDuringMotion();
     }
@@ -50,7 +51,7 @@ public partial class LauncherWindow
 
         if(busy||libraryTools is not null||theme is null)return;CancelHover();StopGalleryMovie();
 
-        var sheet=new ControllerSheet(this,"Library tools",ThemeIndex,true);libraryTools=sheet;Game? chosen=null;SteamCollection? chosenCollection=null;var tab=0;var filter=0;var all=AllGames();var favourites=FavouriteKeys();var recentKeys=library.Recent.Select(g=>g.Key).ToHashSet();var auditRows=new List<(Game Game,string Issue)>();var gameRows=new List<Game>();var collectionRows=new List<SteamCollection>();var running=new HashSet<string>();var recentAdded=new Dictionary<string,DateTimeOffset>();
+        var sheet=new ControllerSheet(this,"Library tools",ThemeIndex,true);libraryTools=sheet;Game? chosen=null;SteamCollection? chosenCollection=null;var tab=1;var filter=0;var all=AllGames();var favourites=FavouriteKeys();var recentKeys=library.Recent.Select(g=>g.Key).ToHashSet();var auditRows=new List<(Game Game,string Issue)>();var gameRows=new List<Game>();var collectionRows=new List<SteamCollection>();var running=new HashSet<string>();var recentAdded=new Dictionary<string,DateTimeOffset>();
 
         try{var p=Path.Combine(settings.BaseDirectory,"library-first-seen.json");if(File.Exists(p))recentAdded=JsonSerializer.Deserialize<Dictionary<string,DateTimeOffset>>(File.ReadAllText(p))??[];}catch(Exception ex)when(ex is IOException or JsonException){log.Write(ex.Message);}
 
@@ -58,7 +59,7 @@ public partial class LauncherWindow
 
         void Paint(){
 
-            sheet.Heading.Text="Library tools / "+new[]{"Search","Maintenance","Backup and recovery","Performance and diagnostics"}[tab];sheet.Query.Visibility=tab==0?Visibility.Visible:Visibility.Collapsed;
+            sheet.Heading.Text="Library tools / "+new[]{"Browse","Maintenance","Backup and recovery","Performance and diagnostics"}[tab];sheet.Query.Visibility=tab==0?Visibility.Visible:Visibility.Collapsed;
 
             if(tab==0){var query=sheet.Query.Text.Trim();collectionRows=filter==6?BrowseCollections.Where(c=>LibrarySearch.Matches(c.Name,query)).ToList():[];
 
@@ -147,8 +148,8 @@ public partial class LauncherWindow
 
         Paint();try{sheet.ShowDialog();}finally{progressTimer.Stop();libraryTools=null;pad.Reset();}
 
-        if (chosen is not null && desktopMode) { settingsOpen = false; DesktopLibrary.SelectGame(chosen); Render(); }
-        else if(chosen is not null){CloseDetails();settingsOpen=false;toolGame=chosen;OpenGameDetails();}else if(chosenCollection is not null){CloseDetails();settingsOpen=false;if(adventureEnabled)adventure?.VisitCollection(chosenCollection.Id);else if(bladesEnabled){bladesCollection=BrowseCollections.ToList().FindIndex(c=>c.Id==chosenCollection.Id);bladesPage=0;bladesInCollection=true;bladesFocus=0;Render();}else if(xmbEnabled)OpenXmbCollection(chosenCollection);else if(horizonEnabled)OpenHorizonCollectionFromSearch(chosenCollection);else if(switchEnabled)OpenSwitchCollection(chosenCollection);else OpenCollection(BrowseCollections.ToList().FindIndex(c=>c.Id==chosenCollection.Id));}else if(detailsOpen)ResumeDetailTrailer();else UpdateSelectionPreview();
+        if (chosen is not null) OpenFoundGame(chosen);
+        else if(chosenCollection is not null){CloseDetails();settingsOpen=false;if(adventureEnabled)adventure?.VisitCollection(chosenCollection.Id);else if(bladesEnabled){bladesCollection=BrowseCollections.ToList().FindIndex(c=>c.Id==chosenCollection.Id);bladesPage=0;bladesInCollection=true;bladesFocus=0;Render();}else if(xmbEnabled)OpenXmbCollection(chosenCollection);else if(horizonEnabled)OpenHorizonCollectionFromSearch(chosenCollection);else if(switchEnabled)OpenSwitchCollection(chosenCollection);else OpenCollection(BrowseCollections.ToList().FindIndex(c=>c.Id==chosenCollection.Id));}else if(detailsOpen)ResumeDetailTrailer();else UpdateSelectionPreview();
 
     }
 

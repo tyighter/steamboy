@@ -127,6 +127,7 @@ public partial class LauncherWindow
             new("Recomp Launcher", [(SettingsRow.RecompGames, RecompGamesRow)]),
             new("Console collections", [(SettingsRow.MergePcCollections, MergePcCollectionsRow), (SettingsRow.NoSteamLogos, NoSteamLogosRow), (SettingsRow.ConsoleNames, ConsoleNamesRow)]),
             new("Avatar", [(SettingsRow.HorizonAvatar, HorizonAvatarRow), (SettingsRow.AvatarSharing, AvatarSharingRow),
+                (SettingsRow.AvatarPortrait, AvatarPortraitRow),
                 (SettingsRow.HomeScreenAvatar, HomeScreenAvatarRow), (SettingsRow.HorizonAvatarExport, HorizonAvatarExportRow),
                 (SettingsRow.AvatarMods, AvatarModsRow), .. CreateAvatarModRows()]),
             new("System", [(SettingsRow.FirstRunSetup, FirstRunSetupRow), (SettingsRow.ControllerSetup, ControllerSetupRow),
@@ -186,7 +187,7 @@ public partial class LauncherWindow
         {
             (StaticWallpaperRow, "Static image wallpaper", "Choose image"),
             (ControllerSetupRow, "Controller mapping and input test", "Open"),
-            (LibraryToolsRow, "Library tools and search", "Open"),
+            (LibraryToolsRow, "Library maintenance and backups", "Open"),
             (HiddenGamesRow, "Hidden games", "Open"),
             (SyncLibraryArtworkRow, "Sync artwork to Steam", "Sync"),
             (ScanSpinesRow, "Scan for missing left spines", "Scan and review"),
@@ -368,6 +369,14 @@ public partial class LauncherWindow
             bounds.Inflate(-1.5, -1.5);
             var accent = target.TryFindResource("SettingsAccentBrush") as Brush ?? Brushes.White;
             var radius = target.TryFindResource("ThemeButtonRadius") is CornerRadius corner ? corner.TopLeft : 8;
+            if (target.TryFindResource("SettingsFocusTheme") is int theme && theme is 2 or 4 or 5)
+            {
+                if (theme == 2)
+                    context.DrawLine(new Pen(accent, 2), bounds.BottomLeft, bounds.BottomRight);
+                else
+                    context.DrawRoundedRectangle(null, new Pen((Brush)target.FindResource("DialogFocus"), 2.5), bounds, radius, radius);
+                return;
+            }
             context.DrawRoundedRectangle(null, new Pen(Brushes.Black, 4), bounds, radius, radius);
             context.DrawRoundedRectangle(null, new Pen(accent, 2.5), bounds, radius, radius);
         }

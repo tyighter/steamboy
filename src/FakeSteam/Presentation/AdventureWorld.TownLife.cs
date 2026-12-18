@@ -24,8 +24,8 @@ internal sealed partial class AdventureWorld
     }
     private void DrawWestRoadMarker(DrawingContext dc,int row)
     {
-        DrawRoadArrow(dc,1.1*Tile,(10+row*17)*Tile,false);
-        DrawRoadArrow(dc,(TownWidth-1.1)*Tile,(10+row*17)*Tile,true);
+        DrawRoadArrow(dc,1.1*Tile,(10+row*BlockDepth)*Tile,false);
+        DrawRoadArrow(dc,(TownWidth-1.1)*Tile,(10+row*BlockDepth)*Tile,true);
     }
     private void DrawRoadArrow(DrawingContext dc,double x,double y,bool east){
         if(east){dc.PushTransform(new ScaleTransform(-1,1,x,y));}

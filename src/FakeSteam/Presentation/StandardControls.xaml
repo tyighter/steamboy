@@ -5,14 +5,8 @@
     <SolidColorBrush x:Key="StandardPrimaryHover" Color="#37B2EE"/>
     <CornerRadius x:Key="ThemeButtonRadius">8</CornerRadius>
     <CornerRadius x:Key="XmbButtonRadius">12</CornerRadius>
-    <LinearGradientBrush x:Key="XmbButtonFill" StartPoint="0,0" EndPoint="0,1">
-        <GradientStop Color="#56718C" Offset="0"/>
-        <GradientStop Color="#243B54" Offset="1"/>
-    </LinearGradientBrush>
-    <LinearGradientBrush x:Key="XmbPrimaryFill" StartPoint="0,0" EndPoint="0,1">
-        <GradientStop Color="#647B95" Offset="0"/>
-        <GradientStop Color="#283E57" Offset="1"/>
-    </LinearGradientBrush>
+    <SolidColorBrush x:Key="XmbButtonFill" Color="#242E6D9D"/>
+    <SolidColorBrush x:Key="XmbPrimaryFill" Color="#614F93BF"/>
 
     <ControlTemplate x:Key="StandardButtonTemplate" TargetType="Button">
         <Grid>
@@ -24,7 +18,7 @@
                               HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"
                               VerticalAlignment="{TemplateBinding VerticalContentAlignment}"
                               RecognizesAccessKey="True"/>
-            <Border x:Name="KeyboardFocus" BorderBrush="White" BorderThickness="2" Margin="-2"
+            <Border x:Name="KeyboardFocus" BorderBrush="{DynamicResource DialogFocus}" BorderThickness="2" Margin="-2"
                     CornerRadius="{DynamicResource ThemeButtonRadius}" Visibility="Collapsed" IsHitTestVisible="False"/>
         </Grid>
         <ControlTemplate.Triggers>
@@ -58,5 +52,50 @@
     <Style x:Key="XmbButton" TargetType="Button" BasedOn="{StaticResource StandardButton}">
         <Setter Property="Background" Value="{StaticResource XmbButtonFill}"/>
         <Setter Property="Foreground" Value="#F5FAFF"/>
+    </Style>
+    <ControlTemplate x:Key="SettingsCategory" TargetType="Button">
+        <Border x:Name="Surface" CornerRadius="{DynamicResource CategoryRadius}"
+                Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}"
+                BorderThickness="{TemplateBinding BorderThickness}">
+            <Grid>
+                <Border x:Name="Hover" Background="{DynamicResource DialogFocus}" Opacity="0"
+                        CornerRadius="{DynamicResource CategoryRadius}"/>
+                <DockPanel Margin="{TemplateBinding Padding}" VerticalAlignment="Center">
+                    <TextBlock Text="{TemplateBinding Tag}" FontFamily="Segoe MDL2 Assets" FontSize="21"
+                               VerticalAlignment="Center" Margin="0,0,15,0" Width="24" TextAlignment="Center"/>
+                    <TextBlock Text="{TemplateBinding Content}" TextWrapping="Wrap" VerticalAlignment="Center"/>
+                </DockPanel>
+            </Grid>
+        </Border>
+        <ControlTemplate.Triggers>
+            <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Hover" Property="Opacity" Value=".12"/></Trigger>
+            <Trigger Property="IsPressed" Value="True"><Setter TargetName="Hover" Property="Opacity" Value=".24"/></Trigger>
+        </ControlTemplate.Triggers>
+    </ControlTemplate>
+    <ControlTemplate x:Key="SettingsValueToggle" TargetType="CheckBox">
+        <DockPanel Background="Transparent" MinHeight="32">
+            <Border x:Name="SwitchState" DockPanel.Dock="Right" Margin="12,0,0,0"
+                    Padding="13,5" VerticalAlignment="Center" BorderThickness="1" BorderBrush="Transparent">
+                <StackPanel Orientation="Horizontal">
+                    <Path x:Name="Check" Data="M 1,8 L 6,13 L 16,2" StrokeThickness="2" StrokeLineJoin="Round"
+                          Stroke="{DynamicResource DialogAccent}" VerticalAlignment="Center" Visibility="Hidden"/>
+                    <TextBlock x:Name="StateText" Text="Off" Width="48" FontSize="20" TextAlignment="Right"
+                               Foreground="{DynamicResource DialogMuted}"/>
+                </StackPanel>
+            </Border>
+            <TextBlock Text="{TemplateBinding Content}" TextWrapping="Wrap" VerticalAlignment="Center"/>
+        </DockPanel>
+        <ControlTemplate.Triggers>
+            <Trigger Property="IsChecked" Value="True">
+                <Setter TargetName="StateText" Property="Text" Value="On"/>
+                <Setter TargetName="StateText" Property="Foreground" Value="{DynamicResource DialogAccent}"/>
+                <Setter TargetName="Check" Property="Visibility" Value="Visible"/>
+            </Trigger>
+            <Trigger Property="IsEnabled" Value="False"><Setter Property="Opacity" Value=".45"/></Trigger>
+        </ControlTemplate.Triggers>
+    </ControlTemplate>
+    <Style x:Key="MenuButton" TargetType="Button" BasedOn="{StaticResource StandardButton}">
+        <Setter Property="Background" Value="{DynamicResource DialogTile}"/>
+        <Setter Property="Foreground" Value="{DynamicResource DialogInk}"/>
     </Style>
 </ResourceDictionary>

@@ -1,0 +1,90 @@
+<UserControl x:Class="FakeSteam.Presentation.GameSearchPage"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:local="clr-namespace:FakeSteam.Presentation"
+             Background="{DynamicResource DialogSurface}" Foreground="{DynamicResource DialogInk}"
+             KeyboardNavigation.TabNavigation="Cycle" Focusable="False">
+    <UserControl.Resources>
+        <Style x:Key="CoverButton" TargetType="ToggleButton">
+            <Setter Property="Focusable" Value="False"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="Margin" Value="6"/>
+            <Setter Property="Foreground" Value="{DynamicResource DialogInk}"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="ToggleButton">
+                        <Border x:Name="Frame" Background="{DynamicResource DialogInset}" BorderThickness="3"
+                                BorderBrush="Transparent" CornerRadius="{DynamicResource DialogFrameRadius}" Padding="7">
+                            <ContentPresenter/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Frame" Property="BorderBrush" Value="{DynamicResource DialogAccent}"/>
+                            </Trigger>
+                            <Trigger Property="IsChecked" Value="True">
+                                <Setter TargetName="Frame" Property="Background" Value="{DynamicResource DialogSelection}"/>
+                                <Setter TargetName="Frame" Property="BorderBrush" Value="{DynamicResource DialogFocus}"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+    </UserControl.Resources>
+    <Grid>
+        <local:HorizonLandscape x:Name="Landscape" Visibility="Collapsed" Opacity=".55"/>
+        <Path x:Name="Wave" Visibility="Collapsed" Stretch="Fill" Stroke="#28C4ECFF" StrokeThickness="1.5"
+              Data="M0,0 M0,57 C33,23 57,82 100,35 M100,100" IsHitTestVisible="False"/>
+    <Viewbox>
+        <Grid Width="1440" Height="810">
+            <Grid Margin="46,18,46,22">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="64"/>
+                    <RowDefinition/>
+                    <RowDefinition Height="338"/>
+                    <RowDefinition Height="53"/>
+                </Grid.RowDefinitions>
+                <DockPanel Margin="6,0">
+                    <TextBlock x:Name="Heading" Text="Search games" FontSize="36" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                    <TextBlock x:Name="Count" DockPanel.Dock="Right" FontSize="23" AutomationProperties.LiveSetting="Polite" VerticalAlignment="Center"/>
+                    <TextBlock x:Name="SelectionTitle" Margin="24,0" FontSize="21" TextWrapping="Wrap" TextAlignment="Center"
+                               VerticalAlignment="Center" TextTrimming="CharacterEllipsis" Foreground="{DynamicResource DialogMuted}"/>
+                </DockPanel>
+                <Grid Grid.Row="1">
+                    <StackPanel x:Name="Empty" VerticalAlignment="Center" HorizontalAlignment="Center">
+                        <Path Data="M3,3 H8 V21 H3 Z M10,3 H15 V21 H10 Z M17,4 L21,3 L25,20 L21,21 Z"
+                              StrokeThickness="4" Width="84" Height="72" Stretch="Uniform"
+                              Stroke="{DynamicResource DialogLine}" StrokeLineJoin="Round"/>
+                        <TextBlock x:Name="Hint" Margin="0,22,0,0" Foreground="{DynamicResource DialogMuted}" FontSize="24" TextAlignment="Center"/>
+                    </StackPanel>
+                    <UniformGrid x:Name="Results" Rows="1" HorizontalAlignment="Center"/>
+                </Grid>
+                <StackPanel Grid.Row="2" Width="636" VerticalAlignment="Center">
+                    <Border Background="{DynamicResource DialogInset}" BorderBrush="{DynamicResource DialogLine}"
+                            CornerRadius="{DynamicResource DialogFrameRadius}" BorderThickness="2" Padding="16,6" Margin="0,0,0,10">
+                        <DockPanel>
+                            <Path Data="M16,10 A6,6 0 1 1 4,10 A6,6 0 1 1 16,10 M14.5,14.5 L21,21"
+                                  Width="26" Height="26" Stretch="Uniform" Stroke="{DynamicResource DialogAccent}"
+                                  StrokeThickness="3" Margin="0,0,14,0" VerticalAlignment="Center"/>
+                            <Grid>
+                                <TextBlock x:Name="Placeholder" Text="Enter a title" Foreground="{DynamicResource DialogMuted}"
+                                           FontSize="28" VerticalAlignment="Center" Margin="5,0" IsHitTestVisible="False"/>
+                                <TextBox x:Name="Query" AutomationProperties.Name="Game title" MaxLength="256" FontSize="28"
+                                         Background="Transparent" BorderThickness="0" Foreground="{DynamicResource DialogInk}"
+                                         CaretBrush="{DynamicResource DialogInk}" VerticalContentAlignment="Center"/>
+                            </Grid>
+                        </DockPanel>
+                    </Border>
+                    <Border x:Name="KeyboardHost" Height="261"/>
+                </StackPanel>
+                <Border Grid.Row="3" BorderBrush="{DynamicResource DialogLine}" BorderThickness="0,1,0,0" Margin="0,8,0,0">
+                    <DockPanel VerticalAlignment="Bottom">
+                        <StackPanel x:Name="Paging" DockPanel.Dock="Left" Orientation="Horizontal"/>
+                        <StackPanel x:Name="Actions" HorizontalAlignment="Right" Orientation="Horizontal"/>
+                    </DockPanel>
+                </Border>
+            </Grid>
+        </Grid>
+    </Viewbox>
+    </Grid>
+</UserControl>

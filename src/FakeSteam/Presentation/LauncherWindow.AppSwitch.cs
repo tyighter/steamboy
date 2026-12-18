@@ -15,6 +15,10 @@ public partial class LauncherWindow
     private async void YieldToOtherApp()
     {
         if (!CanYieldToOtherApp()) return;
+        // A scene can briefly activate before its tool-window style is applied.
+        // Treating that as Alt+Tab would cancel the very scene being opened.
+        if (liveWallpaperRequest is { } request &&
+            WallpaperImport.IsRendererWindow(Desktop.GetForegroundWindow(), request.Title)) return;
 
         // WM_ACTIVATEAPP can arrive before the new foreground window is available.
         // Our own off-screen renderer is part of returning from a game, not an app switch.
@@ -33,8 +37,9 @@ public partial class LauncherWindow
             await Task.Delay(50);
         if (!fullscreen || yieldedForAppSwitch || !CanYieldToOtherApp()) return;
 
-        // Keep the WPF surface and its media alive when switching apps. Only yield Z order.
+        // Keep the last frame on the WPF surface while another app is in front.
         yieldedForAppSwitch = true;
+        UpdateLiveWallpaper();
         QueueWindowLayer([this], topmost: false, sendToBack: true);
         GuideLauncher.SetVisible(false);
         CrashDiagnostics.Note("App switch · yielded fullscreen Z order");
@@ -44,7 +49,7 @@ public partial class LauncherWindow
         Environment.TickCount64 <= returnFocusUntil && !Desktop.AltDown() && !yieldedForAppSwitch &&
         !screenSnipYielding && !managementWorking && !settingsOpen && !avatarEditorOpen &&
         (Desktop.IsDesktopWindow(foreground) || Desktop.IsSteamReturnWindow(foreground) ||
-            liveWallpaperRequest != null && WallpaperImport.IsRendererWindow(foreground));
+            liveWallpaperRequest is { } request && WallpaperImport.IsRendererWindow(foreground, request.Title));
 
     private Task? returnActivation;
     private long nextReturnAttempt;
@@ -114,6 +119,7 @@ public partial class LauncherWindow
     {
         if (!yieldedForAppSwitch || !IsActive) return;
         yieldedForAppSwitch = false;
+        UpdateLiveWallpaper();
         GuideLauncher.SetVisible(IsVisible && WindowState != WindowState.Minimized);
         if (fullscreen && Topmost && WindowState == WindowState.Normal && !sessionWork && !steamUiHandoff)
             QueueWindowLayer([this], topmost: true);

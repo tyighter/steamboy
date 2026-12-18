@@ -20,6 +20,7 @@
 
                 <ResourceDictionary Source="ControllerPrompts.xaml"/>
                 <ResourceDictionary Source="StandardControls.xaml"/>
+                <ResourceDictionary Source="DetailActions.xaml"/>
 
             </ResourceDictionary.MergedDictionaries>
 
@@ -68,6 +69,17 @@
                 <Setter Property="FontSize" Value="14"/>
             </Style>
             <Style TargetType="Button" BasedOn="{StaticResource LauncherStandardButton}"/>
+            <ControlTemplate x:Key="DetailThumbnail" TargetType="Button">
+                <Border x:Name="Frame" BorderBrush="{TemplateBinding BorderBrush}"
+                        BorderThickness="{TemplateBinding BorderThickness}" Padding="2">
+                    <ContentPresenter/>
+                </Border>
+                <ControlTemplate.Triggers>
+                    <Trigger Property="IsMouseOver" Value="True">
+                        <Setter TargetName="Frame" Property="Opacity" Value=".82"/>
+                    </Trigger>
+                </ControlTemplate.Triggers>
+            </ControlTemplate>
 
         </ResourceDictionary>
 
@@ -160,17 +172,27 @@
                         </TransformGroup>
                     </Grid.RenderTransform>
 
-                    <Border x:Name="HomeTitleGlass" HorizontalAlignment="Left" VerticalAlignment="Top" Padding="14,8"
-                            CornerRadius="12" BorderBrush="#28FFFFFF" BorderThickness="1" IsHitTestVisible="False">
-                        <Border.Background>
-                            <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
-                                <GradientStop Color="#D018202C" Offset="0"/>
-                                <GradientStop Color="#B8101720" Offset="1"/>
-                            </LinearGradientBrush>
-                        </Border.Background>
+                    <Canvas>
+                        <Path Stroke="#28FFFFFF" StrokeThickness="1">
+                            <Path.Data>
+                                <RectangleGeometry x:Name="HomeTitleShape" RadiusX="12" RadiusY="12"/>
+                            </Path.Data>
+                            <Path.Fill>
+                                <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
+                                    <GradientStop Color="#D018202C" Offset="0"/>
+                                    <GradientStop Color="#B8101720" Offset="1"/>
+                                </LinearGradientBrush>
+                            </Path.Fill>
+                        </Path>
+                        <Image x:Name="PreviousHomeTitle" Stretch="None"/>
+                    </Canvas>
+                    <Border x:Name="HomeTitleGlass" HorizontalAlignment="Left" VerticalAlignment="Top"
+                            Padding="14,8" BorderThickness="1">
                         <StackPanel>
-                            <TextBlock x:Name="GameTitle" FontSize="114.4" FontWeight="Light" TextWrapping="Wrap"
-                                       TextTrimming="WordEllipsis" MaxHeight="270" AutomationProperties.LiveSetting="Polite"/>
+                            <Viewbox Stretch="Uniform" StretchDirection="DownOnly" HorizontalAlignment="Left">
+                                <TextBlock x:Name="GameTitle" FontSize="114.4" FontWeight="Light" TextWrapping="NoWrap"
+                                           AutomationProperties.LiveSetting="Polite"/>
+                            </Viewbox>
                             <TextBlock x:Name="Details" FontSize="25.875" Foreground="#D4D4D4" Margin="1,7,0,0" TextWrapping="Wrap"/>
                             <TextBlock x:Name="Description" FontSize="27.6" Foreground="#DDD" Margin="1,11,0,0"
                                        MaxWidth="1081" HorizontalAlignment="Left" TextWrapping="Wrap"
@@ -262,7 +284,7 @@
               TextElement.FontFamily="Segoe UI">
 
             <local:BladesMenu x:Name="DetailBladesFrame" Visibility="Collapsed" IsHitTestVisible="False"/>
-            <Border x:Name="DetailThemeRail" Panel.ZIndex="1" IsHitTestVisible="False" Visibility="Collapsed" HorizontalAlignment="Left" Width="24"/>
+            <local:HorizonLandscape x:Name="DetailLandscape" Visibility="Collapsed"/>
 
             <Grid x:Name="DetailsBody" Margin="54,42,54,21">
 
@@ -306,6 +328,22 @@
 
                 </Grid>
 
+                <Grid x:Name="DetailWaves" Grid.RowSpan="3" IsHitTestVisible="False" Visibility="Collapsed"
+                      Margin="-54,-42,-54,-21" ClipToBounds="True">
+                    <Path Stretch="Fill" Height="{Binding ActualHeight, ElementName=DetailsPanel}" Opacity=".35"
+                          Data="M0,0 M0,54 C29,27 57,77 100,30 L100,40 C59,68 29,33 0,66 Z M100,100">
+                        <Path.Fill>
+                            <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
+                                <GradientStop Color="#012EBAFF" Offset=".3"/>
+                                <GradientStop Color="#578FDBFF" Offset=".51"/>
+                                <GradientStop Color="#0046A7FF" Offset=".66"/>
+                            </LinearGradientBrush>
+                        </Path.Fill>
+                    </Path>
+                    <Path Stretch="Fill" Stroke="#28C4ECFF" StrokeThickness="1.5"
+                          Data="M0,0 M0,57 C33,23 57,82 100,35 M100,100"/>
+                </Grid>
+
                 <Border x:Name="DetailDescriptionDivider" Grid.Row="1" Height="1" VerticalAlignment="Top" Margin="-54,13,-54,0"
 
                         Background="#4DFFFFFF" IsHitTestVisible="False"/>
@@ -330,6 +368,17 @@
 
                     </Grid.ColumnDefinitions>
 
+                    <Border x:Name="DetailHeaderRule" Grid.ColumnSpan="4" Height="1" VerticalAlignment="Bottom"
+                            Visibility="Collapsed" IsHitTestVisible="False"/>
+                    <Border x:Name="BladeGameCard" Grid.Row="1" Grid.ColumnSpan="2" Visibility="Collapsed"
+                            CornerRadius="18,44,18,18" BorderThickness="2" IsHitTestVisible="False">
+                        <Border CornerRadius="16,42,16,16">
+                            <Border.Background>
+                                <ImageBrush ImageSource="{Binding Source, ElementName=DetailBackdrop}" Stretch="UniformToFill"/>
+                            </Border.Background>
+                            <Border x:Name="BladeCardTint" CornerRadius="16,42,16,16"/>
+                        </Border>
+                    </Border>
                     <Grid x:Name="DetailArtwork" Grid.Row="1" VerticalAlignment="Bottom" HorizontalAlignment="Left">
                         <Image x:Name="DetailPoster" Width="220" Height="330" Stretch="UniformToFill"/>
                         <Grid x:Name="DetailCaseHost" Visibility="Collapsed" IsHitTestVisible="False"/>
@@ -342,6 +391,12 @@
                             <RowDefinition Height="Auto"/>
                         </Grid.RowDefinitions>
 
+                    <Grid x:Name="DetailTile" Grid.RowSpan="3" Visibility="Collapsed" IsHitTestVisible="False"
+                          ClipToBounds="True" Margin="-16,-16,-16,-16">
+                        <Image Source="{Binding Source, ElementName=DetailBackdrop}" Opacity=".48" Stretch="UniformToFill"/>
+                        <Border x:Name="DetailTileShade"/>
+                        <Border x:Name="DetailTileHighlight"/>
+                    </Grid>
                     <Image x:Name="DetailLogo" Margin="0,0,0,8"
 
                            HorizontalAlignment="Left" VerticalAlignment="Bottom" Stretch="Uniform"
@@ -351,7 +406,9 @@
                         <Border x:Name="DetailBladeMetadataGlass"
                                 Visibility="Collapsed" IsHitTestVisible="False" HorizontalAlignment="Left"
                                 CornerRadius="8" Padding="12,6" BorderThickness="1">
-                            <StackPanel x:Name="DetailBladeMetadata"/>
+                            <Viewbox x:Name="DetailMetadataFit" StretchDirection="DownOnly" HorizontalAlignment="Left">
+                                <StackPanel x:Name="DetailBladeMetadata"/>
+                            </Viewbox>
                         </Border>
                     </Grid>
 
@@ -375,7 +432,7 @@
 
                         <Button x:Name="DetailPlayButton" Click="DetailPlayClicked" AutomationProperties.Name="Play"
 
-                                Background="{StaticResource StandardPrimaryFill}" Foreground="White" Margin="0" BorderThickness="0"
+                                Background="{StaticResource StandardPrimaryFill}" Foreground="White" Margin="0" BorderThickness="0" Padding="10" FontFamily="Segoe UI Light"
 
                                 HorizontalAlignment="Stretch" VerticalAlignment="Stretch">
 
@@ -383,12 +440,12 @@
 
                                 <ControlTemplate TargetType="Button">
 
-                                    <Border x:Name="PlayTile" Background="{TemplateBinding Background}" Padding="10">
+                                    <Border x:Name="PlayTile" Background="{TemplateBinding Background}" Padding="{TemplateBinding Padding}">
 
                                         <DockPanel>
                                             <TextBlock DockPanel.Dock="Right" Text="{TemplateBinding Tag}" FontSize="24" VerticalAlignment="Center" Margin="6,0,0,0"/>
                                             <Viewbox Stretch="Uniform" StretchDirection="DownOnly" VerticalAlignment="Center" HorizontalAlignment="Left">
-                                                <TextBlock Text="{TemplateBinding Content}" FontFamily="Segoe UI Light" FontSize="27"/>
+                                                <TextBlock Text="{TemplateBinding Content}" FontFamily="{TemplateBinding FontFamily}" FontWeight="{TemplateBinding FontWeight}" FontSize="27"/>
                                             </Viewbox>
                                         </DockPanel>
 
@@ -398,7 +455,7 @@
 
                                         <Trigger Property="IsMouseOver" Value="True">
 
-                                            <Setter TargetName="PlayTile" Property="Background" Value="{StaticResource StandardPrimaryHover}"/>
+                                            <Setter TargetName="PlayTile" Property="Background" Value="{DynamicResource DetailPlayHover}"/>
 
                                         </Trigger>
 
@@ -482,7 +539,7 @@
 
                         <Border x:Name="GallerySlot"/>
 
-                        <DockPanel Grid.Row="1" LastChildFill="True" Margin="0,8,0,0">
+                        <DockPanel x:Name="DetailFilmstrip" Grid.Row="1" LastChildFill="True" Margin="0,8,0,0">
 
                             <Button x:Name="TrailerButton" DockPanel.Dock="Left" Content="Open video"
 
@@ -502,6 +559,18 @@
 
                     </Grid>
 
+                    <Grid x:Name="DetailMediaArtwork" Visibility="Collapsed" Grid.Row="1" Grid.Column="3"
+                          ClipToBounds="True" IsHitTestVisible="False">
+                        <Image x:Name="DetailFallbackArt" Stretch="UniformToFill"/>
+                        <Border>
+                            <Border.Background>
+                                <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
+                                    <GradientStop Color="#08000000" Offset=".3"/>
+                                    <GradientStop Color="#CA000000" Offset="1"/>
+                                </LinearGradientBrush>
+                            </Border.Background>
+                        </Border>
+                    </Grid>
                     <TextBlock x:Name="MediaStatus" Grid.Row="1" Grid.Column="3" Margin="12,10,0,0" Foreground="#DAD0D8"
 
                                FontSize="16" TextWrapping="Wrap" VerticalAlignment="Top"/>
@@ -555,6 +624,64 @@
 
 
 
+                <Canvas x:Name="DetailReflection" Grid.Row="1" Visibility="Collapsed" IsHitTestVisible="False" ClipToBounds="True">
+                    <Border x:Name="DetailReflectionSurface" Width="{Binding ActualWidth, ElementName=DetailPoster}"
+                            Height="{Binding ActualHeight, ElementName=DetailPoster}">
+                        <Image Source="{Binding Source, ElementName=DetailPoster}" Stretch="UniformToFill" RenderTransformOrigin=".5,.5">
+                            <Image.RenderTransform><ScaleTransform ScaleY="-1"/></Image.RenderTransform>
+                        </Image>
+                    </Border>
+                </Canvas>
+                <Border x:Name="BladeSummary" Grid.Row="1" Visibility="Collapsed" IsHitTestVisible="False"
+                        CornerRadius="18" BorderThickness="2"/>
+                <Border x:Name="DetailActivity" Grid.Row="1" HorizontalAlignment="Left" Visibility="Collapsed"
+                        IsHitTestVisible="False" Padding="14,8" TextElement.Foreground="#E4EDF7">
+                    <Viewbox StretchDirection="DownOnly" HorizontalAlignment="Left" VerticalAlignment="Top">
+                        <Grid x:Name="DetailActivityRows" Width="320">
+                            <Grid.Resources>
+                                <Style TargetType="TextBlock" x:Key="ActivityLabel">
+                                    <Setter Property="FontSize" Value="18"/>
+                                    <Setter Property="Opacity" Value=".8"/>
+                                    <Setter Property="Margin" Value="0,0,0,1"/>
+                                </Style>
+                                <Style TargetType="Path">
+                                    <Setter Property="Stroke" Value="{Binding BorderBrush, ElementName=DetailActivity}"/>
+                                    <Setter Property="StrokeThickness" Value="1.8"/>
+                                    <Setter Property="StrokeLineJoin" Value="Round"/>
+                                    <Setter Property="StrokeStartLineCap" Value="Round"/>
+                                    <Setter Property="StrokeEndLineCap" Value="Round"/>
+                                    <Setter Property="VerticalAlignment" Value="Center"/>
+                                </Style>
+                            </Grid.Resources>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="44"/>
+                                <ColumnDefinition/>
+                            </Grid.ColumnDefinitions>
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="Auto"/>
+                                <RowDefinition Height="Auto"/>
+                                <RowDefinition Height="Auto"/>
+                            </Grid.RowDefinitions>
+                            <Path Data="M3,16 L7,5 H23 L27,16 V24 H3 Z M3,16 H27 M20,20 H23"/>
+                            <Path Grid.Row="1" Data="M15,3 A12,12 0 1 0 15.01,3 M15,8 V15 L20,18"/>
+                            <Path Grid.Row="2" Data="M4,6 H26 V26 H4 Z M4,12 H26 M9,3 V9 M21,3 V9 M9,17 H12 M16,17 H20 M9,21 H12"/>
+                            <StackPanel Grid.Column="1">
+                                <TextBlock Text="Status" Style="{StaticResource ActivityLabel}"/>
+                                <TextBlock x:Name="DetailInstallState" FontSize="24" FontWeight="SemiBold" TextWrapping="Wrap"/>
+                            </StackPanel>
+                            <StackPanel Grid.Column="1" Grid.Row="1" Margin="0,18">
+                                <TextBlock Text="Play time" Style="{StaticResource ActivityLabel}"/>
+                                <TextBlock x:Name="DetailPlaytime" FontSize="24" FontWeight="SemiBold" TextWrapping="Wrap"/>
+                            </StackPanel>
+                            <StackPanel Grid.Column="1" Grid.Row="2">
+                                <TextBlock Text="Last played" Style="{StaticResource ActivityLabel}"/>
+                                <TextBlock x:Name="DetailLastPlayed" FontSize="24" FontWeight="SemiBold" TextWrapping="Wrap"/>
+                            </StackPanel>
+                        </Grid>
+                    </Viewbox>
+                </Border>
+                <Border x:Name="DetailFooterRule" Grid.Row="2" Height="1" VerticalAlignment="Top"
+                        Visibility="Collapsed" IsHitTestVisible="False"/>
                 <Border x:Name="DescriptionOutline" Grid.Row="1" Margin="0,21,0,0" BorderThickness="4"
                         HorizontalAlignment="Left" VerticalAlignment="Top"
 
@@ -564,6 +691,11 @@
 
                                   HorizontalScrollBarVisibility="Disabled" Focusable="False">
 
+                        <ScrollViewer.Resources>
+                            <Style TargetType="ScrollBar" BasedOn="{StaticResource {x:Type ScrollBar}}">
+                                <Setter Property="Foreground" Value="{Binding Foreground, ElementName=FullDescription}"/>
+                            </Style>
+                        </ScrollViewer.Resources>
                         <TextBlock x:Name="FullDescription" FontSize="24" FontFamily="Segoe UI Light" Margin="0,0,15,0"
 
                                    TextWrapping="Wrap" LineHeight="34" Foreground="#FAF4F6"/>
@@ -590,9 +722,11 @@
 
                         <Button x:Name="DetailBackPrompt" Content="Back" Click="ExitClicked" Tag="B"/>
 
-                        <Button x:Name="DetailShortcutPlayPrompt" Content="Play" Click="XClicked" Visibility="Collapsed" Tag="X"
+                        <Button x:Name="DetailShortcutPlayPrompt" Content="Play" Click="XClicked" Tag="X"
 
                                 IsEnabled="{Binding IsEnabled, ElementName=DetailPlayButton}"/>
+
+                        <Button Content="Edit avatar" Click="YClicked" Tag="Y"/>
 
                         <Button x:Name="DetailLauncherPrompt" Click="DetailLauncherClicked" Tag="LB" Visibility="Collapsed"/>
                         <Button x:Name="ScreenshotterPrompt" Content="Screenshotter" Click="ScreenshotterClicked" Tag="RB"/>
@@ -639,6 +773,12 @@
                             <Grid x:Name="GalleryStageHost">
                                 <Grid x:Name="GalleryStage" ClipToBounds="True" Background="#201920">
 
+                                    <Grid x:Name="GalleryFallback" Visibility="Collapsed" IsHitTestVisible="False">
+                                        <Image Source="{Binding Source, ElementName=DetailFallbackArt}" Stretch="UniformToFill" Opacity=".85"/>
+                                        <Border Background="#AB09111B" VerticalAlignment="Bottom" Padding="16,12">
+                                            <TextBlock x:Name="GalleryFallbackText" FontSize="20" Foreground="White" TextWrapping="Wrap"/>
+                                        </Border>
+                                    </Grid>
                                     <Image x:Name="GalleryImage" Stretch="Uniform" HorizontalAlignment="Right"/>
 
                                     <MediaElement x:Name="GalleryMovie" Stretch="Uniform" HorizontalAlignment="Right" LoadedBehavior="Manual"
@@ -674,6 +814,9 @@
                                     <Button Content="{Binding Content, ElementName=DetailShortcutPlayPrompt}" Click="XClicked" Tag="X"
 
                                             IsEnabled="{Binding IsEnabled, ElementName=DetailPlayButton}"/>
+
+                                    <Button Content="Edit avatar" Click="YClicked" Tag="Y"/>
+                                    <Button Content="Settings" Click="SettingsClicked" Tag="View"/>
 
                                     <Button Content="{Binding Content, ElementName=ScreenshotterPrompt}"
 
@@ -711,11 +854,46 @@
 
         <Canvas x:Name="HoverLayer" IsHitTestVisible="False" ClipToBounds="True"/>
 
+        <Grid x:Name="HomeUpdateLayer" Visibility="Collapsed" IsEnabled="{Binding IsEnabled, ElementName=HomeLayout}">
+            <Grid.RowDefinitions>
+                <RowDefinition Height="3*"/>
+                <RowDefinition Height="5*"/>
+                <RowDefinition Height="92*"/>
+            </Grid.RowDefinitions>
+            <Viewbox x:Name="HomeUpdateHost" Grid.Row="1" HorizontalAlignment="Right" Margin="0,0,24,0">
+                <Button x:Name="HomeUpdateFlag" Click="UpdateRecoveryClicked" Style="{x:Null}" Cursor="Hand"
+                        Focusable="False" AutomationProperties.LiveSetting="Polite" AutomationProperties.Name="SteamBoy update available">
+                    <Button.Template>
+                        <ControlTemplate TargetType="Button">
+                            <Border x:Name="Badge" Background="{DynamicResource DialogSurface}"
+                                    CornerRadius="{DynamicResource DialogRadius}" BorderThickness="1.5"
+                                    BorderBrush="{DynamicResource DialogAccent}" Padding="13,6">
+                                <StackPanel Orientation="Horizontal">
+                                    <Path Data="M 8,0 V 11 M 3,6 L 8,11 13,6 M 1,12 V 16 H 15 V 12"
+                                          Stroke="{DynamicResource DialogAccent}" StrokeThickness="2"
+                                          VerticalAlignment="Center" Margin="0,0,9,0"/>
+                                    <TextBlock Text="Update available" Foreground="{DynamicResource DialogInk}"
+                                               FontSize="17" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                                </StackPanel>
+                            </Border>
+                            <ControlTemplate.Triggers>
+                                <Trigger Property="IsMouseOver" Value="True">
+                                    <Setter TargetName="Badge" Property="Background" Value="{DynamicResource DialogSelection}"/>
+                                </Trigger>
+                            </ControlTemplate.Triggers>
+                        </ControlTemplate>
+                    </Button.Template>
+                </Button>
+            </Viewbox>
+        </Grid>
+
       </Grid>
 
         <local:DesktopLibraryView x:Name="DesktopLibrary" Visibility="Collapsed"/>
 
-        <Border x:Name="SettingsShade" Background="#50000000" Visibility="{Binding Visibility, ElementName=SettingsPanel}"/>
+        <Border x:Name="SettingsShade" Background="#50000000" Visibility="{Binding Visibility, ElementName=SettingsPanel}">
+            <local:HorizonLandscape x:Name="SettingsLandscape" Visibility="Collapsed"/>
+        </Border>
 
         <Grid x:Name="SettingsOverlay" Visibility="{Binding Visibility, ElementName=SettingsPanel}" Margin="0,24,0,88">
 
@@ -741,7 +919,7 @@
 <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
 <TextBlock x:Name="DesktopSettingsCategoryTitle" Grid.Column="1" Visibility="Collapsed" FontSize="18"
            FontWeight="SemiBold" Margin="14,0,0,12" AutomationProperties.HeadingLevel="Level2"/>
-<DockPanel Grid.RowSpan="2" Margin="0,0,16,0">
+<DockPanel x:Name="SettingsNavigationPane" Grid.RowSpan="2" Margin="0,0,16,0">
     <StackPanel DockPanel.Dock="Bottom" Margin="0,12,0,0">
         <Button x:Name="SettingsUpdateFlag" Click="UpdateRecoveryClicked" Visibility="Collapsed" Margin="0,0,0,6"
                 Background="#343018" BorderBrush="#A58B43" BorderThickness="1" HorizontalContentAlignment="Left">
@@ -783,7 +961,8 @@
 
                                                     <ControlTemplate TargetType="ToggleButton">
 
-                                                        <Border Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="1">
+                                                        <Border Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="1"
+                                                                CornerRadius="{DynamicResource SettingsPickerRadius}">
 
                                                             <ContentPresenter/>
 
@@ -807,7 +986,7 @@
 
                                                    AllowsTransparency="True" Focusable="False">
 
-                                                <Border Background="{DynamicResource SettingsControlBrush}" BorderBrush="{DynamicResource SettingsAccentBrush}" BorderThickness="1"
+                                                <Border Background="{DynamicResource DialogSurface}" BorderBrush="{DynamicResource SettingsAccentBrush}" BorderThickness="1"
 
                                                         MinWidth="{Binding ActualWidth, RelativeSource={RelativeSource TemplatedParent}}">
 
@@ -837,7 +1016,7 @@
 
                                                 <ControlTemplate TargetType="ComboBoxItem">
 
-                                                    <Border x:Name="Option" Background="{DynamicResource SettingsControlBrush}" BorderThickness="1" BorderBrush="Transparent" Padding="{TemplateBinding Padding}">
+                                                    <Border x:Name="Option" Background="{DynamicResource DialogSurface}" BorderThickness="1" BorderBrush="Transparent" Padding="{TemplateBinding Padding}">
 
                                                         <ContentPresenter/>
 
@@ -906,6 +1085,10 @@
                                 <TextBlock x:Name="AvatarSharingStatus" Text="Off" FontSize="15" TextTrimming="CharacterEllipsis"/>
                             </StackPanel>
                         </DockPanel>
+                    </Border>
+                    <Border x:Name="AvatarPortraitRow" BorderThickness="1" Padding="12,8" Visibility="Collapsed">
+                        <CheckBox x:Name="AvatarPortraitCheck" Content="Use main avatar portrait as profile picture" FontSize="18"
+                                  ToolTip="Only in SteamBoy. Your Steam account picture stays the same." Click="AvatarPortraitClicked"/>
                     </Border>
                     <Border x:Name="HomeScreenAvatarRow" BorderThickness="1" Padding="12,8" Visibility="Collapsed">
                         <CheckBox x:Name="HomeScreenAvatarCheck" Content="Home screen avatar" FontSize="18" Click="HomeScreenAvatarClicked"/>
@@ -1202,7 +1385,7 @@
 
                     </Border></StackPanel>
 <StackPanel x:Name="SystemSettingsGroup" Margin="0,0,0,18"><TextBlock Text="Library &amp; system" FontSize="21" FontWeight="SemiBold" Margin="8,6,0,6"/><Border x:Name="ControllerSetupRow" BorderThickness="1" Padding="12,8" Margin="0,4,0,0"><Button Content="Controllers / Mapping and input test" Click="ControllerSetupClicked" HorizontalAlignment="Center"/></Border>
-<Border x:Name="LibraryToolsRow" BorderThickness="1" Padding="12,8" Margin="0,4,0,0"><Button Content="Library tools / Search" Click="LibraryToolsClicked" HorizontalAlignment="Center"/></Border>
+                <Border x:Name="LibraryToolsRow" BorderThickness="1" Padding="12,8" Margin="0,4,0,0"><Button Content="Library maintenance and backups" Click="LibraryToolsClicked" HorizontalAlignment="Center"/></Border>
 <Border x:Name="HiddenGamesRow" BorderThickness="1" Padding="12,8" Margin="0,4,0,0">
     <Button Content="Open" Click="HiddenGamesClicked"/>
 </Border>
@@ -1267,17 +1450,17 @@
                     <Setter Property="Template">
                         <Setter.Value>
                             <ControlTemplate TargetType="ListBoxItem">
-                                <Border x:Name="Surface" Background="#303D4655" BorderBrush="Transparent"
+                                <Border x:Name="Surface" Background="{DynamicResource DialogTile}" BorderBrush="Transparent"
                                         BorderThickness="1" CornerRadius="6" Padding="8" Margin="0,0,5,5">
                                     <ContentPresenter/>
                                 </Border>
                                 <ControlTemplate.Triggers>
                                     <Trigger Property="IsMouseOver" Value="True">
-                                        <Setter TargetName="Surface" Property="Background" Value="#604A5566"/>
+                                        <Setter TargetName="Surface" Property="Background" Value="{DynamicResource SettingsHoverBrush}"/>
                                     </Trigger>
                                     <Trigger Property="IsSelected" Value="True">
-                                        <Setter TargetName="Surface" Property="BorderBrush" Value="#CFD6DF"/>
-                                        <Setter TargetName="Surface" Property="Background" Value="#60545F70"/>
+                                        <Setter TargetName="Surface" Property="BorderBrush" Value="{DynamicResource DialogFocus}"/>
+                                        <Setter TargetName="Surface" Property="Background" Value="{DynamicResource DialogSelection}"/>
                                     </Trigger>
                                 </ControlTemplate.Triggers>
                             </ControlTemplate>
@@ -1301,8 +1484,8 @@
                             <TextBlock Text="{Binding ProjectLabel}" ToolTip="{Binding ProjectLabel}"
                                        Foreground="{DynamicResource SettingsTextBrush}" FontSize="14" TextTrimming="CharacterEllipsis"/>
                             <TextBlock Text="{Binding Platform}" Foreground="{DynamicResource SettingsTextBrush}" Opacity=".75" FontSize="14" TextTrimming="CharacterEllipsis"/>
-                            <TextBlock Text="{Binding Update}" Foreground="#FFC883" TextWrapping="Wrap"/>
-                            <TextBlock Text="{Binding SetupNotice}" Foreground="#FFC883" TextWrapping="Wrap"/>
+                            <TextBlock Text="{Binding Update}" Foreground="{DynamicResource DialogAccent}" TextWrapping="Wrap"/>
+                            <TextBlock Text="{Binding SetupNotice}" Foreground="{DynamicResource DialogAccent}" TextWrapping="Wrap"/>
                             <Expander Header="Linked games" IsExpanded="{Binding ShowMembers, Mode=TwoWay}"
                                       Visibility="{Binding VariantsVisibility}" Foreground="{DynamicResource SettingsTextBrush}">
                                 <ItemsControl ItemsSource="{Binding MemberNames}" Margin="15,3,0,3"/>
@@ -1339,11 +1522,6 @@
 
             <Border x:Name="HomeFooterSurface" VerticalAlignment="Bottom" Margin="38,0,38,28" Background="Transparent">
             <DockPanel x:Name="HomeFooter" LastChildFill="True" VerticalAlignment="Bottom">
-                <Button x:Name="XmbAvatarButton" DockPanel.Dock="Left" Tag="X" Click="XmbAvatarClicked"
-                        Style="{StaticResource XboxPrompt}" Visibility="Collapsed" AutomationProperties.Name="Edit avatar">
-                    Edit avatar
-                </Button>
-
                 <WrapPanel x:Name="HomePrompts" DockPanel.Dock="Right" HorizontalAlignment="Right">
 
                     <WrapPanel.Resources>
@@ -1358,13 +1536,13 @@
 
                     <Button x:Name="XButton" Content="Play" Click="XClicked" Tag="X"/>
 
-                    <Button x:Name="SteamButton" Content="Steam" Click="SteamClicked" Tag="Y"/>
+                    <Button x:Name="SteamButton" Content="Edit avatar" Click="YClicked" Tag="Y"/>
 
                     <Button x:Name="PreviousCollectionButton" Content="Previous collection" Click="PreviousCollectionClicked" Tag="LB" Visibility="Collapsed"/>
 
                     <Button x:Name="NextCollectionButton" Content="Next collection" Click="NextCollectionClicked" Tag="RB" Visibility="Collapsed"/>
 
-                    <Button x:Name="LibraryToolsPrompt" Content="Search / Library" Click="LibraryToolsClicked" Tag="Menu"/>
+                    <Button x:Name="LibraryToolsPrompt" Content="Search" Click="GameSearchClicked" Tag="Menu"/>
 
                     <Button x:Name="SettingsButton" Content="Settings" Click="SettingsClicked" Tag="View"/>
 
@@ -1383,9 +1561,9 @@
 
         </Grid>
 
-        <Grid x:Name="MatchPicker" Visibility="Collapsed" Background="#B9000000" KeyboardNavigation.TabNavigation="Cycle">
+        <Grid x:Name="MatchPicker" TextElement.Foreground="{DynamicResource DialogInk}" Visibility="Collapsed" Background="#B9000000" KeyboardNavigation.TabNavigation="Cycle">
 
-            <Border Background="{DynamicResource DialogSurface}" BorderBrush="{DynamicResource DialogLine}" BorderThickness="1" CornerRadius="7" Padding="22,15"
+            <Border Background="{DynamicResource DialogSurface}" BorderBrush="{DynamicResource DialogLine}" BorderThickness="1" CornerRadius="{DynamicResource DialogFrameRadius}" Padding="22,15"
 
                     Margin="20" MaxWidth="680" MaxHeight="555" VerticalAlignment="Center">
 
@@ -1419,7 +1597,7 @@
 
                         <TextBox x:Name="MatchSearch" AutomationProperties.Name="Search LaunchBox titles"
 
-                                 Foreground="White" Background="{DynamicResource DialogTile}" BorderBrush="{DynamicResource DialogLine}" Padding="7,4"
+                                 Foreground="{DynamicResource DialogInk}" Background="{DynamicResource DialogTile}" BorderBrush="{DynamicResource DialogLine}" Padding="7,4"
 
                                  TextChanged="MatchSearchChanged" IsEnabled="False"/>
 
@@ -1429,7 +1607,7 @@
 
                                TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite"/>
 
-                    <ListBox x:Name="MatchCandidates" Grid.Row="3" Background="Transparent" Foreground="White"
+                    <ListBox x:Name="MatchCandidates" Grid.Row="3" Background="Transparent" Foreground="{DynamicResource DialogInk}"
 
                              BorderThickness="0" Padding="0" ScrollViewer.HorizontalScrollBarVisibility="Disabled"
 
@@ -1449,9 +1627,9 @@
 
                                         <ControlTemplate TargetType="ListBoxItem">
 
-                                            <Border x:Name="MatchRow" Background="#352936" BorderThickness="2"
+                                            <Border x:Name="MatchRow" Background="{DynamicResource DialogTile}" BorderThickness="2"
 
-                                                    BorderBrush="Transparent" CornerRadius="3" Padding="10,5" Margin="0,1,6,1">
+                                                    BorderBrush="Transparent" CornerRadius="{DynamicResource DialogRadius}" Padding="10,5" Margin="0,1,6,1">
 
                                                 <ContentPresenter/>
 
@@ -1461,9 +1639,9 @@
 
                                                 <Trigger Property="IsSelected" Value="True">
 
-                                                    <Setter TargetName="MatchRow" Property="BorderBrush" Value="White"/>
+                                                    <Setter TargetName="MatchRow" Property="BorderBrush" Value="{DynamicResource DialogFocus}"/>
 
-                                                    <Setter TargetName="MatchRow" Property="Background" Value="#504157"/>
+                                                    <Setter TargetName="MatchRow" Property="Background" Value="{DynamicResource DialogSelection}"/>
 
                                                 </Trigger>
 
@@ -1489,7 +1667,7 @@
                                             Background="{DynamicResource DialogInset}" CornerRadius="3">
                                         <Image Stretch="Uniform" Loaded="MatchPosterLoaded"/>
                                     </Border>
-                                    <TextBlock DockPanel.Dock="Right" Text="{Binding CurrentLabel}" Foreground="#EEDEEF"
+                                    <TextBlock DockPanel.Dock="Right" Text="{Binding CurrentLabel}" Foreground="{DynamicResource DialogAccent}"
 
                                                VerticalAlignment="Center" Margin="10,0,0,0"/>
 
@@ -1550,7 +1728,26 @@
                     <ListBox x:Name="ManagementItems" Grid.Row="1" Background="Transparent" Foreground="White" BorderThickness="0" ScrollViewer.HorizontalScrollBarVisibility="Disabled" SelectionChanged="ManagementSelectionChanged" PreviewTouchDown="ManagementTouchDown" PreviewMouseLeftButtonUp="ManagementMouseUp">
 
                         <ListBox.Resources>
-                            <ItemsPanelTemplate x:Key="ArtworkSourceGrid"><UniformGrid Columns="3" Rows="2"/></ItemsPanelTemplate>
+                            <ItemsPanelTemplate x:Key="ManagementList"><StackPanel Orientation="Vertical"/></ItemsPanelTemplate>
+                            <DataTemplate x:Key="ManagementRow">
+                                <DockPanel MinHeight="30" LastChildFill="True">
+                                    <Viewbox Width="25" Height="25" Margin="0,0,16,0">
+                                        <Canvas Width="24" Height="24">
+                                            <Path Data="{Binding Icon}" Stroke="{DynamicResource ManagementIconInk}"
+                                                  StrokeThickness="1.65" StrokeLineJoin="Round" StrokeStartLineCap="Round" StrokeEndLineCap="Round"/>
+                                        </Canvas>
+                                    </Viewbox>
+                                    <Path x:Name="More" DockPanel.Dock="Right" Data="M1,1 L7,7 1,13" Visibility="Collapsed"
+                                          Stroke="{DynamicResource ManagementIconInk}" StrokeThickness="2" Opacity=".75"
+                                          Margin="10,0,0,0" VerticalAlignment="Center"/>
+                                    <TextBlock Text="{Binding Label}" FontSize="18" FontWeight="Medium" VerticalAlignment="Center" TextWrapping="Wrap"/>
+                                </DockPanel>
+                                <DataTemplate.Triggers>
+                                    <DataTrigger Binding="{Binding HasSubmenu}" Value="True">
+                                        <Setter TargetName="More" Property="Visibility" Value="Visible"/>
+                                    </DataTrigger>
+                                </DataTemplate.Triggers>
+                            </DataTemplate>
                             <ItemsPanelTemplate x:Key="ManagementGrid"><UniformGrid Columns="3"/></ItemsPanelTemplate>
                             <ItemsPanelTemplate x:Key="TwoColumnTiles"><UniformGrid Columns="2"/></ItemsPanelTemplate>
                             <ItemsPanelTemplate x:Key="AvatarProfileGrid"><UniformGrid Columns="4" Rows="2"/></ItemsPanelTemplate>
@@ -1558,7 +1755,7 @@
                                 <StackPanel MinHeight="89" VerticalAlignment="Center">
                                     <Viewbox Width="34" Height="34" Margin="0,3,0,7">
                                         <Canvas Width="24" Height="24">
-                                            <Path Data="{Binding Icon}" Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=ListBoxItem}}"
+                                            <Path Data="{Binding Icon}" Stroke="{DynamicResource ManagementIconInk}"
                                                   StrokeThickness="1.65" StrokeLineJoin="Round" StrokeStartLineCap="Round" StrokeEndLineCap="Round"/>
                                         </Canvas>
                                     </Viewbox>
@@ -1613,20 +1810,28 @@
                                             <Border x:Name="Tile" BorderThickness="2" BorderBrush="{DynamicResource ManagementTileLine}"
                                                     CornerRadius="{DynamicResource ManagementTileRadius}"
                                                     Background="{DynamicResource ManagementTileFill}" Padding="{TemplateBinding Padding}">
-                                                <ContentPresenter HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"/>
+                                                <ContentPresenter x:Name="TileContent" HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"/>
                                             </Border>
                                             <ControlTemplate.Triggers>
                                                 <Trigger Property="IsMouseOver" Value="True">
                                                     <Setter TargetName="Tile" Property="BorderBrush" Value="{DynamicResource DialogMuted}"/>
                                                 </Trigger>
                                                 <Trigger Property="IsSelected" Value="True">
-                                                    <Setter TargetName="Tile" Property="BorderBrush" Value="White"/>
+                                                    <Setter TargetName="Tile" Property="BorderBrush" Value="{DynamicResource ManagementFocusLine}"/>
+                                                    <Setter TargetName="TileContent" Property="Effect" Value="{DynamicResource ManagementFocusGlow}"/>
                                                     <Setter TargetName="Tile" Property="Background" Value="{DynamicResource ManagementSelection}"/>
                                                 </Trigger>
                                             </ControlTemplate.Triggers>
                                         </ControlTemplate>
                                     </Setter.Value>
                                 </Setter>
+                                <Style.Triggers>
+                                    <Trigger Property="ContentTemplate" Value="{StaticResource ManagementRow}">
+                                        <Setter Property="Padding" Value="13,5"/>
+                                        <Setter Property="Margin" Value="1"/>
+                                        <Setter Property="AutomationProperties.Name" Value="{Binding Label}"/>
+                                    </Trigger>
+                                </Style.Triggers>
                             </Style>
                         </ListBox.ItemContainerStyle>
 
@@ -1649,7 +1854,7 @@
 
         </Grid>
 
-        <Grid x:Name="ScreenshotReview" Visibility="Collapsed" Background="{DynamicResource DialogSurface}" Focusable="True"
+        <Grid x:Name="ScreenshotReview" TextElement.Foreground="{DynamicResource DialogInk}" Visibility="Collapsed" Background="{DynamicResource DialogSurface}" Focusable="True"
 
               KeyboardNavigation.TabNavigation="Cycle">
 
@@ -1722,6 +1927,8 @@
         </Grid>
 
         <Canvas x:Name="DetailCoverTransition" Visibility="Collapsed" IsHitTestVisible="False" ClipToBounds="True"/>
+
+        <Border x:Name="GameSearchHost" Visibility="Collapsed"/>
 
         <Grid x:Name="LaunchShield" Visibility="Collapsed" Background="Transparent">
             <Grid x:Name="LaunchSceneSurface" IsHitTestVisible="False">

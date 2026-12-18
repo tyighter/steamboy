@@ -1,6 +1,7 @@
 AvatarMods.md
 Update-AvatarMods.ps1
 tools/AvatarMods/prepare.py
+tools/AvatarMods/GBA/adventure.py
 tools/AvatarMods/GBA/appearance.py
 tools/AvatarMods/GBA/pixels.py
 tools/AvatarMods/GBA/poses.py
@@ -47,3 +48,5 @@ tools/AvatarMods/TotK/runtime/Syroot.BinaryData.dll
 tools/AvatarMods/TotK/runtime/Syroot.Maths.dll
 tools/AvatarMods/TotK/runtime/Syroot.NintenTools.NSW.Bntx.dll
 tools/AvatarMods/TotK/runtime/ZstdSharp.dll
+tools/AvatarMods/AvatarPython.ps1
+tools/AvatarMods/requirements-win311.lock

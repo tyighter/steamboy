@@ -28,6 +28,7 @@ public partial class LauncherWindow
     private readonly Dictionary<string, (TextBlock Status, Button Button)> avatarGameRows = [];
     private readonly Dictionary<string, (TextBlock Status, Button Button)> avatarOutfitRows = [];
     private Dictionary<string, HorizonAvatarEditor.OutfitDesignation?> avatarModOutfits = [];
+    private TextBlock? adventureSpriteState;
     private TextBlock? avatarModUpdateState;
     private Button? avatarModUpdate;
     private bool avatarModsVisible;
@@ -93,27 +94,31 @@ public partial class LauncherWindow
     private void InstallAvatarMod(AvatarModGame game)
     {
         var folder = FindModFolder(game);
-        while (true)
+        if (folder is not null)
         {
-            if (folder is not null)
-            {
-                var choice = ChooseToolAction(this, game.Name,
-                    [$"Install in {folder}", "Choose another game folder", "Cancel"]);
-                if (choice == 0) break;
-                if (choice != 1) return;
-            }
-            var picker = new Microsoft.Win32.OpenFolderDialog { Title = $"Select the {game.Name} installation folder" };
-            if (picker.ShowDialog(this) != true) return;
-            folder = FindModFolder(game, picker.FolderName);
+            var choice = ChooseToolAction(this, game.Name,
+                [$"Install in {folder}", "Browse for another folder", "Cancel"]);
+            if (choice == 1) folder = null;
+            else if (choice != 0) return;
+        }
+
+        var initial = Path.GetDirectoryName(ModDirectory(game));
+        if (!Directory.Exists(initial)) initial = null;
+        while (folder is null)
+        {
+            var picker = new ImageFilePicker(settings, log, pad, $"Browse for the {game.Name} game folder",
+                FilePickerKind.ShortcutFolder, initial) { Owner = this, Topmost = true };
+            if (picker.ShowDialog() != true || picker.ResultPath is not { } selected) return;
+            folder = FindModFolder(game, selected);
             if (folder is null)
             {
-                avatarModNotice = $"Missing {game.Required} or required game tools. See AvatarMods.md.";
-                RefreshAvatarModButtons();
-                return;
+                initial = selected;
+                if (ChooseToolAction(this, $"Missing {game.Required} or other required game files",
+                    ["Browse again", "Cancel"]) != 0) return;
             }
         }
         if (ChooseToolAction(this, "Set up avatar tools?",
-            ["Download Python packages and install the mod", "Cancel"]) != 0) return;
+            ["Set up SteamBoy’s tools and install the mod", "Cancel"]) != 0) return;
         ExportAndUpdateAvatarMods([game.Key], folder);
     }
 
@@ -160,6 +165,8 @@ public partial class LauncherWindow
             avatarGameRows[game.Key] = Row(games[i], game.Name, "Install mod",
                 () => InstallAvatarMod(game));
         }
+        (adventureSpriteState, _) = Row(SettingsRow.AdventureSprite, "Adventure player", "Build sprite",
+            () => ExportAndUpdateAvatarMods([], spriteOnly: true));
         var outfits = new[] { SettingsRow.AvatarModsStarter, SettingsRow.AvatarModsClimb, SettingsRow.AvatarModsMid,
             SettingsRow.AvatarModsCold, SettingsRow.AvatarModsHot, SettingsRow.AvatarModsWet };
         for (var i = 0; i < HorizonAvatarProfiles.OutfitSlots.Length; i++)
@@ -227,6 +234,14 @@ public partial class LauncherWindow
         if (!avatarModsVisible || avatarModUpdate is null || avatarModUpdateState is null) return;
         var script = AvatarModScript();
         var updating = avatarModJobs.Values.Any(job => job.Running);
+        if (adventureSpriteState is not null)
+        {
+            avatarModActions[SettingsRow.AdventureSprite].IsEnabled = script is not null && !avatarModsExporting && !updating;
+            var spriteJob = avatarProfiles is null ? null : avatarModJobs.GetValueOrDefault($"sprites-{avatarProfiles.Main.Id:N}");
+            adventureSpriteState.Text = script is null ? "Avatar tools missing. Extract the full SteamBoy ZIP."
+                : spriteJob?.Running == true ? spriteJob.Message
+                : spriteJob?.Message ?? "Uses your Main Avatar. SteamBoy sets up the included sprite tools offline on first use.";
+        }
         avatarModUpdate.IsEnabled = !avatarModsExporting && !updating &&
             InstalledAvatarMods().Any();
         avatarModUpdateState.Text = avatarModsExporting ? "Exporting the Main Avatar and designated outfits…"
@@ -241,8 +256,8 @@ public partial class LauncherWindow
             status.Text = avatarModJobs.GetValueOrDefault(game.Key)?.Message ??
                 (script is null ? "Avatar tools missing. Extract the full SteamBoy ZIP."
                 : installed > 0 && enabled && available ? $"Installed in {folder}"
-                : available ? $"Ready to install in {folder}" : "Select the game folder. Requires 64-bit Python 3.11.");
-            button.Content = installed > 0 && enabled && available ? "Reinstall" : "Install mod";
+                : available ? $"Game folder found: {folder}" : "No saved or default game folder. Browse to locate it.");
+            button.Content = !available ? "Browse…" : installed > 0 && enabled ? "Reinstall" : "Install mod";
             button.IsEnabled = script is not null && !avatarModsExporting && !updating;
         }
         var readOnly = avatarProfiles?.Main.ReadOnly == true;
@@ -256,9 +271,9 @@ public partial class LauncherWindow
         }
     }
 
-    private async void ExportAndUpdateAvatarMods(string[] targets, string? installFolder = null)
+    private async void ExportAndUpdateAvatarMods(string[] targets, string? installFolder = null, bool spriteOnly = false)
     {
-        if (targets.Length == 0 ||
+        if ((!spriteOnly && targets.Length == 0) ||
             avatarModsExporting || avatarModJobs.Values.Any(job => job.Running)) return;
         avatarModsExporting = true;
         avatarModNotice = null;
@@ -275,6 +290,11 @@ public partial class LauncherWindow
                 avatar, (_, _) => Task.CompletedTask, () => { }, (_, _) => null, exportModel: true, exportOnly: true);
             if (editor.ShowDialog() == true)
             {
+                if (spriteOnly)
+                {
+                    QueueSprites(profile, install: true);
+                    return;
+                }
                 if (installFolder is not null)
                 {
                     var updated = new Dictionary<string, string>(ModLocations) { [targets.Single()] = installFolder };

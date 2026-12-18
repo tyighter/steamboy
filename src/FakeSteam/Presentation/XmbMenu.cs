@@ -36,6 +36,7 @@ public sealed class XmbMenu : Grid
     public int ScrollDirection {get;set;}=1;
     public event Action<int>? ColumnChosen;
     public event Action<int>? GameChosen;
+    internal event Action<int>? ManageRequested;
     public event Action<int>? VerticalStep;
     public event Action? SettingsChosen;
 
@@ -63,6 +64,7 @@ public sealed class XmbMenu : Grid
         stage.Children.Add(gridTitle);
         At(posterGrid, 210, 155);
         stage.Children.Add(posterGrid);
+        posterGrid.ManageRequested += index => ManageRequested?.Invoke(index);
         posterGrid.Chosen += index => GameChosen?.Invoke(index);
         MouseWheel += (_, e) => { VerticalStep?.Invoke(e.Delta < 0 ? 1 : -1); e.Handled = true; };
     }
@@ -214,7 +216,7 @@ public sealed class XmbMenu : Grid
         }
     }
 
-    private static readonly DropShadowEffect ColumnSelectionGlow = CreateColumnSelectionGlow();
+    public static DropShadowEffect ColumnSelectionGlow { get; } = CreateColumnSelectionGlow();
 
     private static DropShadowEffect CreateColumnSelectionGlow()
     {
@@ -305,6 +307,7 @@ public sealed class XmbMenu : Grid
                     CacheMode = new BitmapCache { RenderAtScale = 1.5 },
                     RenderTransform = new ScaleTransform(.5, .5), RenderTransformOrigin = new Point(.5, .5)
                 };
+                newFrame.MouseRightButtonDown += (_, e) => { e.Handled = true; ManageRequested?.Invoke(index); };
                 newFrame.MouseLeftButtonDown += (_, e) => { GameChosen?.Invoke(index); e.Handled = true; };
                 view = gameViews[index] = newFrame;
                 games.Children.Add(view);

@@ -1,4 +1,4 @@
-﻿using System.Diagnostics;
+using System.Diagnostics;
 using System.Runtime.InteropServices;
 using System.Text;
 using System.Windows;
@@ -159,50 +159,51 @@ internal static class Desktop
         var scale = Math.Min(1, Math.Min(1920.0 / bounds.Width, 1080.0 / bounds.Height));
         bounds.Size = new System.Drawing.Size(Math.Max(1, (int)(bounds.Width * scale)),
             Math.Max(1, (int)(bounds.Height * scale)));
+        // Use physical pixels here and in SetWindowPos, including on mixed-DPI desktops.
+        bounds.X = SystemInformation.VirtualScreen.Left - bounds.Width - 256;
         return bounds;
     }
 
+    private const int ExtendedStyle = -20, AppWindow = 0x40000, ToolWindow = 0x80, NoActivate = 0x08000000;
+    private const int BackgroundStyle = ToolWindow | NoActivate;
+
+    [DllImport("user32.dll", EntryPoint = "GetWindowLongW")]
+    private static extern int GetWindowLong(IntPtr window, int index);
+
+    [DllImport("user32.dll", EntryPoint = "SetWindowLongW", SetLastError = true)]
+    private static extern int SetWindowLong(IntPtr window, int index, int value);
+
+    internal static bool IsBackgroundWindow(IntPtr window) =>
+        (GetWindowLong(window, ExtendedStyle) & (AppWindow | BackgroundStyle)) == BackgroundStyle &&
+        GetWindowRect(window, out var rect) && rect.Right <= SystemInformation.VirtualScreen.Left &&
+        IsWindowVisible(window) && GetForegroundWindow() != window;
+
     internal static async Task PlaceBackgroundWindow(IntPtr window, System.Drawing.Rectangle bounds, CancellationToken token)
     {
-        // Wallpaper Engine may apply its own placement after creating the window.
-        // Keep it behind the launcher, without attaching to the renderer's input queue.
-        const uint asyncWindowPos = 0x4000;
-        long nextPlacement = 0;
+        // Hide before changing shell styles so Explorer drops an existing taskbar button.
+        // Capture needs a shown, non-minimized window, so show it offscreen without activation.
+        const uint asyncWindowPos = 0x4000, frameChanged = 0x20, showWindow = 0x40;
+        bounds.X = Math.Min(bounds.X, SystemInformation.VirtualScreen.Left - bounds.Width - 256);
         var deadline = Environment.TickCount64 + 5000;
-        var desktop = SystemInformation.VirtualScreen;
-        var hideRequested = false;
-        var showRequested = false;
         do
         {
             token.ThrowIfCancellationRequested();
-            if (!GetWindowRect(window, out var rect))
-                throw new IOException("The Wallpaper Engine window closed during setup.");
-            if (Environment.TickCount64 >= nextPlacement && (nextPlacement == 0 || rect.Right > desktop.Left))
+            if (!GetWindowRect(window, out _)) throw new IOException("The Wallpaper Engine window closed during setup.");
+            var style = GetWindowLong(window, ExtendedStyle);
+            var desired = (style & ~AppWindow) | BackgroundStyle;
+            if ((style != desired || GetForegroundWindow() == window) && IsWindowVisible(window))
             {
-                if (!SetWindowPos(window, new IntPtr(1), bounds.X, bounds.Y, bounds.Width, bounds.Height,
-                    SwpNoActivate | asyncWindowPos)) // HWND_BOTTOM
-                    throw new IOException("Could not move the Wallpaper Engine window off the display.");
-                nextPlacement = Environment.TickCount64 + 200;
+                if (!ShowWindowAsync(window, 0)) throw new IOException("Could not hide the wallpaper window.");
+                await Task.Delay(25, token).ConfigureAwait(false);
+                continue;
             }
-            if (rect.Right <= desktop.Left)
-            {
-                var visible = IsWindowVisible(window);
-                var foreground = GetForegroundWindow() == window;
-                if (visible && !foreground && (!hideRequested || showRequested)) return;
-                // A window opened by Wallpaper Engine can keep focus after being moved off-screen.
-                // Make it relinquish focus, then show it again before creating the capture session.
-                if (foreground && !hideRequested)
-                {
-                    if (!ShowWindowAsync(window, 0)) throw new IOException("Could not release the wallpaper window's focus.");
-                    hideRequested = true;
-                }
-                else if (hideRequested && !showRequested && !visible && !foreground)
-                {
-                    if (!ShowWindowAsync(window, 8)) throw new IOException("Could not show the wallpaper window in the background.");
-                    showRequested = true;
-                }
-            }
+            if (style != desired && SetWindowLong(window, ExtendedStyle, desired) == 0 && Marshal.GetLastWin32Error() != 0)
+                throw new IOException("Could not keep the wallpaper window out of the task switcher.");
+            if (!SetWindowPos(window, new IntPtr(1), bounds.X, bounds.Y, bounds.Width, bounds.Height,
+                SwpNoActivate | asyncWindowPos | frameChanged | showWindow)) // HWND_BOTTOM
+                throw new IOException("Could not move the Wallpaper Engine window off the display.");
             await Task.Delay(50, token).ConfigureAwait(false);
+            if (IsBackgroundWindow(window)) return;
         } while (Environment.TickCount64 < deadline);
         throw new TimeoutException("Wallpaper Engine did not move its window off the display.");
     }

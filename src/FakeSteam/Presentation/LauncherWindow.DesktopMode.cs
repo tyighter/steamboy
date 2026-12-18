@@ -34,8 +34,9 @@ public partial class LauncherWindow
 
         DesktopLibrary.GameChanged += QueueDesktopSelection;
         DesktopLibrary.SettingsRequested += () => Execute(PadAction.Settings);
+        DesktopLibrary.UpdateFlag.Click += UpdateRecoveryClicked;
         DesktopLibrary.GameMenuItems = game => GameManagementItems(game)
-            .Select(item => (item.Label, (Action)(() => OpenDesktopGameAction(game, item))));
+            .Select(item => (item.Label, item.Icon, (Action)(() => OpenDesktopGameAction(game, item))));
         DesktopLibrary.CollectionEditRequested += id => Dispatcher.BeginInvoke(DispatcherPriority.ContextIdle, () =>
         {
             // Let the context menu finish closing before the editor takes modal focus.
@@ -177,7 +178,7 @@ public partial class LauncherWindow
                 if (detailsOpen) DetailsPanel.Focus();
                 return true;
             case PadAction.Details:
-            case PadAction.Steam:
+            case PadAction.ContextShortcut:
             case PadAction.AddTrailer:
                 return detailsOpen && NavigateDetails(action);
             default:
@@ -215,7 +216,8 @@ public partial class LauncherWindow
                 return true;
             }
         }
-        if (e.Key is Key.F2 or Key.F5 or Key.F8 or Key.Escape) return false;
+        if (e.Key is Key.F2 or Key.F5 or Key.F8 or Key.Escape ||
+            e.Key is Key.X or Key.Y && Keyboard.FocusedElement is not TextBox && Keyboard.Modifiers == ModifierKeys.None) return false;
         return DesktopLibrary.IsKeyboardFocusWithin &&
             (!ReferenceEquals(Keyboard.FocusedElement, DetailsPanel) || e.Key == Key.Tab);
     }

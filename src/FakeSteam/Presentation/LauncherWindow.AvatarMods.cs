@@ -117,11 +117,12 @@ public partial class LauncherWindow
         RefreshAvatarModButtons();
     }
 
-    private void QueueSprites(HorizonAvatarProfiles.Slot slot)
+    private void QueueSprites(HorizonAvatarProfiles.Slot slot, bool install = false)
     {
         if (AvatarModScript() is not { } script) return;
         var key = $"sprites-{slot.Id:N}";
         if (!avatarModJobs.TryGetValue(key, out var job)) avatarModJobs[key] = job = new();
+        job.Install |= install;
         if (job.Running) job.Queued = true;
         else _ = RunAvatarModUpdate(key, job, script, slot);
     }
@@ -154,7 +155,7 @@ public partial class LauncherWindow
             job.Force = false;
             var install = job.Install;
             job.Install = false;
-            job.Message = "Updating avatar mods…";
+            job.Message = sheetSlot is not null ? "Building avatar sprites." : "Updating avatar mods…";
             try
             {
                 var powershell = Path.Combine(Environment.SystemDirectory, "WindowsPowerShell", "v1.0", "powershell.exe");
@@ -203,15 +204,18 @@ public partial class LauncherWindow
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or Win32Exception or InvalidOperationException)
             {
                 log.Write($"Avatar mod update ({key}): {ex.Message}");
-                job.Message = key == FullDexFireRed.Key ? "Check the FireRed 1.0 ROM, Python tools and SteamBoy log."
-                    : "Mod setup failed. Check Python 3.11 and the SteamBoy log, then reinstall.";
+                job.Message = sheetSlot is not null ? "Sprite export failed. See the SteamBoy log and retry with Build sprite."
+                    : key == FullDexFireRed.Key ? "FireRed setup failed. See the SteamBoy log for the ROM or tool error."
+                    : "Mod setup failed. See the SteamBoy log and retry setup.";
                 if (sheetSlot != null && !closing.IsCancellationRequested)
-                    Status.Text = "Avatar saved. Sprite export failed. Check Python 3.11, NumPy and Pillow in the SteamBoy log.";
+                    Status.Text = "Sprite export failed. See the SteamBoy log, then choose Avatar mods > Build sprite.";
             }
         } while (job.Queued && !closing.IsCancellationRequested);
         job.Running = false;
         if (!closing.IsCancellationRequested)
         {
+            if (key == FullDexFireRed.Key || sheetSlot is not null && avatarProfiles?.Main == sheetSlot)
+                RefreshAdventurePlayer(repair: false);
             UpdatePrimaryActionLabels();
             RefreshAvatarModButtons();
         }

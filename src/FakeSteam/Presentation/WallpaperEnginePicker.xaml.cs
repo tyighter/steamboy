@@ -80,7 +80,13 @@ public partial class WallpaperEnginePicker : Window
         };
         Loaded += (_, _) =>
         {
-            if (Owner is LauncherWindow launcher) DialogPalette.For(launcher.DialogThemeIndex).Apply(Resources);
+            if (Owner is LauncherWindow launcher)
+            {
+                var palette = launcher.MenuPalette;
+                palette.Apply(Resources);
+                Resources["PromptInk"] = palette.Ink;
+                PromptInput.SetSolidGlyphs(this, launcher.DialogThemeIndex == 5);
+            }
             StandardControls.ApplyPalette(Resources, (Owner as LauncherWindow)?.DialogThemeIndex ?? 0);
             Desktop.Fit(this, settings.Monitor);
             Wallpapers.Focus();

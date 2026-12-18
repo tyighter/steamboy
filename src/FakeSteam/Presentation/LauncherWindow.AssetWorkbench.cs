@@ -59,6 +59,7 @@ public partial class LauncherWindow
             tabStrip.Children.Add(tabs[i] = button);
         }
         sheet.SetSidePreview(stage, tabStrip, minimumControlsWidth: 236);
+        var platformDepth = GameCase.PlatformDepth(assets.CasePlatform(game));
         var depth=art.Depth;var rotation=art.SpineRotation;var rightRotation=art.RightSideRotation;var useLogo=false;var angle=0d;var mediaMode=false;var flatMode=false;var alignment=art.Alignment;var saved=false;
         var sideEdits = art.SideEdits;
         GameCase.Face? SideFace() => activeTab is >= 1 and <= 3 ? (GameCase.Face)(activeTab - 1) : null;
@@ -128,7 +129,8 @@ public partial class LauncherWindow
                     items.Add(CropAction(flatMode ? "Preview game box" : "Preview flat artwork", "mode"));
                     if (face == GameCase.Face.Left)
                     {
-                        items.Add(CropAction($"Spine thickness: {depth:0.00}", "depth"));
+                        var mode = depth == platformDepth ? "Auto" : "Custom";
+                        items.Add(CropAction($"Thickness: {depth / GameCase.UnitsPerMillimetre:0.#} mm ({mode})", "depth"));
                         items.Add(CropAction(useLogo ? "Use chosen spine image" : "Use live Steam logo", "steam-logo"));
                     }
                 }
@@ -137,7 +139,7 @@ public partial class LauncherWindow
             {
                 var selected = index == activeTab;
                 tabs[index].Background = selected ? sheet.PrimaryActionFill : sheet.ActionFill;
-                tabs[index].BorderBrush = selected ? sheet.Palette.Ink : sheet.ThemedButtons ? Brushes.Transparent : sheet.Palette.Line;
+                tabs[index].BorderBrush = selected ? sheet.Palette.Focus : sheet.ThemedButtons ? Brushes.Transparent : sheet.Palette.Line;
                 if (sheet.ThemedButtons) tabs[index].BorderThickness = new Thickness(selected ? 2 : 0);
                 tabs[index].FontWeight = selected ? FontWeights.SemiBold : FontWeights.Normal;
             }
@@ -151,6 +153,7 @@ public partial class LauncherWindow
                 ? mediaImageDraft is not null ? useSquare ? "Saving also updates the square cover in SteamBoy." : "Saving this image also updates the horizontal cover in Steam."
                     : HasMediaArtwork() ? "Use the D-pad to move and A to select. Drag or scroll the preview with a mouse."
                     : "Choose an image to start cropping."
+                : activeTab == 1 ? "On Thickness, use Left and Right or the mouse wheel to adjust. Select it to restore the platform default."
                 : "Use the D-pad to move and A to select. Use Left and Right to adjust View angle.";
         }
         List<ListBoxItem> CropRows()
@@ -214,6 +217,13 @@ public partial class LauncherWindow
                 BorderThickness = new Thickness(sheet.ThemedButtons ? 0 : 1)
             };
             button.Click += (_, _) => _ = ChooseRow(ids.IndexOf(id));
+            if (id == "depth") button.PreviewMouseWheel += (_, args) =>
+            {
+                if (sheet.Working) return;
+                sheet.Rows.SelectedIndex = ids.IndexOf(id);
+                Adjust(Math.Sign(args.Delta));
+                args.Handled = true;
+            };
             var row = new ListBoxItem { Content = button, Padding = new Thickness(6, 2, 6, 2) };
             if (sheet.ThemedButtons) row.Background = Brushes.Transparent;
             return row;
@@ -476,7 +486,8 @@ public partial class LauncherWindow
                 angleSlider.Value += step * 5;
             else if (ids.ElementAtOrDefault(sheet.Rows.SelectedIndex) == "depth")
             {
-                depth = Math.Clamp(Math.Round(depth + step * .01, 2), .12, .48);
+                var millimetres = Math.Round(depth / GameCase.UnitsPerMillimetre) + step;
+                depth = Math.Clamp(millimetres * GameCase.UnitsPerMillimetre, .12, .48);
                 Rows(); Preview();
             }
         }
@@ -529,6 +540,9 @@ public partial class LauncherWindow
                 return;
             }
             try{switch(id){
+            case "depth":
+                depth = platformDepth;
+                Rows(); Preview(); break;
             case "mode":
                 flatMode = !flatMode;
                 Rows();Preview();break;
@@ -673,7 +687,16 @@ public partial class LauncherWindow
                         if (top is not null) SaveWorkbenchImage(top, Path.Combine(folder, "top.png"));
                         var path = Path.Combine(folder, "spine.json");
                         var node = File.Exists(path) ? JsonNode.Parse(File.ReadAllText(path))!.AsObject() : new JsonObject();
-                        node["depth"] = depth;
+                        if (depth == platformDepth)
+                        {
+                            node.Remove("depth");
+                            node.Remove("depthOverride");
+                        }
+                        else
+                        {
+                            node["depth"] = depth;
+                            node["depthOverride"] = true;
+                        }
                         node["rotation"] = rotation;
                         node["rightRotation"] = rightRotation;
                         node["logo"] = useLogo || left is null && art.SpineLogo;

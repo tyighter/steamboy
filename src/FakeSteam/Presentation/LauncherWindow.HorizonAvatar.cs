@@ -14,6 +14,9 @@ public partial class LauncherWindow
     private bool horizonAvatarLoaded;
     private bool exportHorizonAvatar;
     private BitmapSource? horizonAvatar;
+    private BitmapSource? mainPortrait;
+    private bool useAvatarPortrait;
+    private string AvatarPortraitPreference => Path.Combine(settings.BaseDirectory, "avatar-profile-picture.json");
     private HomeAvatarFigure? homeAvatarFigure;
     private volatile bool avatarEditorOpen;
     private int avatarEditorSession;
@@ -60,6 +63,7 @@ public partial class LauncherWindow
         if (horizonAvatarLoaded) return horizonAvatar;
         horizonAvatarLoaded = true;
         horizonAvatar = null;
+        mainPortrait = null;
         horizonAvatarManifest = null;
         try
         {
@@ -67,6 +71,7 @@ public partial class LauncherWindow
             {
                 if (saved.Png is { } png) horizonAvatar = PrepareHorizonAvatar(png);
                 horizonAvatarManifest = saved.Manifest;
+                if (saved.Portrait is { } portrait) mainPortrait = PrepareHorizonAvatar(portrait);
             }
         }
         catch (Exception ex) when (IsAvatarFileError(ex)) { log.Write($"Horizon avatar: {ex.Message}"); }
@@ -110,7 +115,7 @@ public partial class LauncherWindow
                         changed |= SelectHorizonAvatar(window, slot, unsaved, selected => next = selected);
                         return next;
                     },
-                    openAccount, exportHorizonAvatar || (AvatarProfiles.Main == slot
+                    openAccount, adventureEnabled || exportHorizonAvatar || (AvatarProfiles.Main == slot
                         ? InstalledAvatarMods().Any() : SmashAvatarModEnabled() || File.Exists(FullDexFireRed.Receipt(settings.BaseDirectory))), outfitSlot,
                     deleteProfile: window => DeleteLocalAvatar(window, slot, ProfileName(slot, current)));
                 if (editor.ShowDialog() == true) changed = true;
@@ -225,18 +230,21 @@ public partial class LauncherWindow
     {
         AvatarProfiles.RequireEditable(slot);
         var path = Path.Combine(AvatarProfiles.DirectoryFor(slot), HorizonAvatarProfiles.AvatarFile);
-        var image = await Task.Run(async () =>
+        var (image, portrait) = await Task.Run(async () =>
         {
             var prepared = avatar.Png is null ? null : PrepareHorizonAvatar(avatar.Png);
+            var face = avatar.Portrait is null ? null : PrepareHorizonAvatar(avatar.Portrait);
             await WriteLocalArtwork(JsonSerializer.SerializeToUtf8Bytes(avatar), path, token);
-            return prepared;
+            return (prepared, face);
         }, token);
         AvatarProfiles.Register(slot);
         QueueAvatarShare(slot);
         if (AvatarProfiles.Main != slot) return;
         horizonAvatarLoaded = true;
         horizonAvatar = image;
+        mainPortrait = portrait;
         horizonAvatarManifest = avatar.Manifest;
+        RefreshAdventurePlayer(repair: false);
     }
 
     private void UpdateOtherThemeAvatar()
@@ -244,7 +252,6 @@ public partial class LauncherWindow
         var standard = ThemeIndex == 0 && !desktopMode && shelf == Shelf.Recent &&
             recent.Count > 0 && !detailsOpen && !settingsOpen;
         var xmb = xmbEnabled && !desktopMode && !detailsOpen && !settingsOpen;
-        XmbAvatarButton.Visibility = xmb ? Visibility.Visible : Visibility.Collapsed;
         var wantsAvatar = homeScreenAvatarEnabled && (standard || xmb);
         var image = wantsAvatar ? ReadHorizonAvatar() : null;
         if (!wantsAvatar || image is null && !SonaAccount.ValidManifest(horizonAvatarManifest))
@@ -287,8 +294,34 @@ public partial class LauncherWindow
         UpdateOtherThemeAvatarActivity();
     }
 
-    private void LoadHomeScreenAvatarPreference() =>
+    private BitmapSource? ProfilePortrait
+    {
+        get
+        {
+            if (!useAvatarPortrait) return null;
+            ReadHorizonAvatar();
+            return mainPortrait;
+        }
+    }
+
+    private void LoadHomeScreenAvatarPreference()
+    {
         homeScreenAvatarEnabled = ReadArtworkPreference(HomeScreenAvatarPreference, true);
+        useAvatarPortrait = ReadArtworkPreference(AvatarPortraitPreference, false);
+    }
+
+    private void AvatarPortraitClicked(object sender, RoutedEventArgs e) =>
+        SetAvatarPortrait(AvatarPortraitCheck.IsChecked == true);
+
+    private void SetAvatarPortrait(bool enabled)
+    {
+        if (SaveArtworkPreference(AvatarPortraitPreference, enabled))
+        {
+            useAvatarPortrait = enabled;
+            Render(false);
+        }
+        AvatarPortraitCheck.IsChecked = useAvatarPortrait;
+    }
 
     private void HomeScreenAvatarClicked(object sender, RoutedEventArgs e) =>
         SetHomeScreenAvatar(HomeScreenAvatarCheck.IsChecked == true);
@@ -304,7 +337,7 @@ public partial class LauncherWindow
     }
 
     private void UpdateOtherThemeAvatarActivity() =>
-        homeAvatarFigure?.SetActive((IsVisible || preparingForegroundMedia) && !busy && !settingsOpen && !avatarEditorOpen &&
+        homeAvatarFigure?.SetActive(gameSearch is null && (IsVisible || preparingForegroundMedia) && !busy && !settingsOpen && !avatarEditorOpen &&
             !detailsOpen && WindowState != WindowState.Minimized && !closing.IsCancellationRequested);
 
     private static BitmapSource PrepareHorizonAvatar(byte[] png)

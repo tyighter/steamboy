@@ -95,6 +95,20 @@ class Check {
     var block=launcher.GetType().GetMethod("BlockAvatarModLaunch",Hidden)!;
     Require((bool)block.Invoke(launcher,[avatarGame])! && !(bool)block.Invoke(launcher,[game])!,
         "The avatar update guard blocks only the affected game");
+    // Exercise Play without launching a game. The active mod job stops the launch at its guard.
+    var status = (TextBlock)Get("Status");
+    var decode = assembly.GetType("FakeSteam.Windows.Gamepad")!.GetMethod("ButtonAction", BindingFlags.Static | BindingFlags.NonPublic)!;
+    var press = launcher.GetType().GetMethod("Execute", Hidden)!;
+    Set("startupComplete", true);
+    foreach (var details in new[] { false, true })
+    {
+        Set("detailsOpen", details);
+        Set("detailGame", details ? avatarGame : null!);
+        Set("recent", new[] { avatarGame });
+        status.Text = "";
+        press.Invoke(launcher, [decode.Invoke(null, [(ushort)0x4000])]);
+        Require(status.Text.StartsWith("Avatar mods are updating"), "X reaches Play from " + (details ? "details" : "the library"));
+    }
     jobs.Clear();
     refresh.Invoke(launcher,null);
     Require(play.IsEnabled && ((FrameworkElement)Get("AvatarModStatusPanel")).Visibility==Visibility.Collapsed,

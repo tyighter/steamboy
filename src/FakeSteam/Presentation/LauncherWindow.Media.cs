@@ -211,33 +211,58 @@ public partial class LauncherWindow
         {
             if (double.IsFinite(DetailsBody.Width)) width = Math.Min(width, DetailsBody.Width);
             var contentHeight = Math.Max(1, height - DetailHeaderRow.Height.Value);
-            var artworkWidth = width * .57;
-            DetailsMediaColumn.Width = new GridLength(width - artworkWidth);
-            DetailPoster.Width = Math.Floor(Math.Min(width * .22, contentHeight / 1.5));
-            DetailPoster.Height = Math.Round(DetailPoster.Width * 1.5, MidpointRounding.AwayFromZero);
-            DetailInformation.MaxHeight = contentHeight;
-            DetailLogo.MaxHeight = DetailPoster.Height * .45;
-            DetailPosterColumn.Width = new GridLength(DetailPoster.Width);
-            DetailInformationColumn.Width = new GridLength(Math.Max(0, artworkWidth - DetailPoster.Width));
-            DetailSpacerColumn.Width = new GridLength(0);
+            var scale = Math.Clamp(Math.Min(width / 1450, contentHeight / 550), .42, 1.5);
+            var gap = Math.Round(22 * scale);
+            var left = Math.Floor(width * .52);
+            var controls = Math.Round(74 * scale);
+            var cardHeight = Math.Max(1, contentHeight - gap * 2 - controls);
+            var cover = Math.Max(1, Math.Floor(Math.Min(left * .4, (cardHeight - gap * 2) / 1.5)));
+            var inset = new Thickness(0, gap, 0, controls + gap);
+            BladeGameCard.Margin = inset;
+            SetDetail(DetailArtwork, MarginProperty, inset);
+            DetailPoster.Width = cover;
+            DetailPoster.Height = Math.Round(cover * 1.5);
             DetailPoster.Margin = new Thickness(0);
-            MediaGallery.Margin = new Thickness(14, 0, 0, 0);
-            MediaGallery.Height = DetailPoster.Height;
+            DetailPosterColumn.Width = new GridLength(cover + gap * 2);
+            DetailInformationColumn.Width = new GridLength(1, GridUnitType.Star);
+            DetailSpacerColumn.Width = new GridLength(gap);
+            DetailsMediaColumn.Width = new GridLength(width - left - gap);
+            var informationWidth = Math.Max(1, left - cover - gap * 3);
+            SetDetail(DetailInformation, MarginProperty, new Thickness(0, gap * 2, gap, controls + gap * 2));
+            DetailInformation.MaxHeight = contentHeight;
+            DetailLogo.MaxHeight = cardHeight * .67;
+            DetailLogo.MaxWidth = informationWidth;
+            DetailBladeMetadata.MaxWidth = DetailBladeMetadataGlass.MaxWidth = informationWidth;
+            DetailMetadataFit.MaxHeight = Math.Max(1, cardHeight * .27);
+            SetDetail(DetailActionCluster, HeightProperty, controls - 10);
+            DetailActionCluster.MaxWidth = left;
+            DetailActionCluster.MaxHeight = controls;
+            MediaGallery.Margin = new Thickness(0, gap, 0, 0);
+            MediaGallery.Height = Math.Max(1, contentHeight - gap);
+            SetDetail(DetailFilmstrip, LayoutTransformProperty, new ScaleTransform(scale, scale));
             DetailGalleryPreviewRow.Height = new GridLength(1, GridUnitType.Star);
-            var actionLimit = Math.Max(1, Math.Min(contentHeight * .45, artworkWidth - DetailPoster.Width - 36));
-            DetailActionCluster.MaxWidth = actionLimit;
-            DetailActionCluster.MaxHeight = contentHeight;
             DetailTitleText.MaxWidth = Math.Max(1, width - 40);
             DetailTitleFit.MaxHeight = Math.Max(1, DetailHeaderRow.Height.Value - 10);
-            var informationWidth = Math.Max(0, artworkWidth - DetailPoster.Width - 36);
-            DetailLogo.MaxWidth = Math.Min(informationWidth, width * .27);
-            DetailBladeMetadataGlass.MaxWidth = informationWidth;
+
+            BladeSummary.Margin = new Thickness(0, gap, 0, 0);
+            DetailActivity.Width = Math.Min(width * .28, 368 * scale);
+            DetailActivity.Margin = new Thickness(2, gap + 2, 0, 2);
+            SetDetail(DetailActivity, Border.PaddingProperty, new Thickness(gap, gap * .7, gap, gap * .7));
+            SetDetail(DescriptionOutline, Border.PaddingProperty, new Thickness(gap, gap * .55, gap, gap * .55));
+            DescriptionOutline.Margin = new Thickness(DetailActivity.Width + 5, gap + 2, 2, 2);
             DetailsTitle.FontSize = Math.Clamp(width * .027, 22, 48);
-            Credits.FontSize = DetailsSubtitle.FontSize = Math.Clamp(width * .012, 13, 21);
+            Credits.FontSize = DetailsSubtitle.FontSize = Math.Clamp(width * .015, 15, 24);
+            GameFacts.FontSize = Math.Clamp(width * .013, 14, 20);
             FullDescription.FontSize = Math.Clamp(width * .015, 15, 25);
+        }
+        else if (!desktopMode && (switchEnabled || horizonEnabled || xmbEnabled))
+        {
+            SizeConsoleDetails(width, height);
         }
         else
         {
+            DetailHeaderRow.Height = new GridLength(0);
+            GameFacts.FontSize = 17;
             DetailPosterColumn.Width = DetailInformationColumn.Width = GridLength.Auto;
             DetailSpacerColumn.Width = new GridLength(1, GridUnitType.Star);
             MediaGallery.Height = double.NaN;
@@ -251,7 +276,8 @@ public partial class LauncherWindow
             var textAndPlayWidth = Math.Max(1, width * .58 - DetailPoster.Width - (desktopMode ? 16 : 41));
             // Fix the text width independently so a larger Play tile cannot cause more wrapping.
             var playLimit = Math.Min(height * .49, textAndPlayWidth * (desktopMode ? 1 : .46));
-            DetailActionCluster.MaxWidth = DetailActionCluster.MaxHeight = playLimit;
+            DetailActionCluster.MaxWidth = !desktopMode && ThemeIndex == 0 ? textAndPlayWidth : playLimit;
+            DetailActionCluster.MaxHeight = !desktopMode && ThemeIndex == 0 ? Math.Min(playLimit, textAndPlayWidth / 4.6) : playLimit;
             DetailTitleText.MaxWidth = Math.Max(1, textAndPlayWidth - 20);
             DetailTitleFit.MaxHeight = Math.Max(1, height - Math.Min(DetailActionCluster.Height, playLimit) - 28);
             DetailLogo.MaxWidth = Math.Max(0, Math.Min(width * .27, width * .58 - DetailPoster.Width - 44));
@@ -259,6 +285,30 @@ public partial class LauncherWindow
             DetailsTitle.FontSize = Math.Clamp(Math.Min(width * .030, height * .15), 20, 60);
             Credits.FontSize = DetailsSubtitle.FontSize = Math.Clamp(width * .016, 13, 30);
             FullDescription.FontSize = Math.Clamp(width * .018, 16, 32);
+        }
+        if (SeparateActivity && !bladesEnabled)
+        {
+            var top = horizonEnabled ? 8 : 24;
+            var gap = horizonEnabled ? 8 : 22;
+            DetailActivity.Width = DetailPoster.Width;
+            DetailActivity.Margin = new Thickness(0, top, 0, 8);
+            DescriptionOutline.Margin = new Thickness(DetailPoster.Width + gap, top, 0, 8);
+            if (ThemeIndex == 0)
+            {
+                DetailsTitle.FontSize = Math.Clamp(Math.Min(width * .026, height * .12), 20, 52);
+                FullDescription.FontSize = Math.Clamp(width * .015, 16, 29);
+            }
+        }
+        if (!desktopMode && !adventureEnabled)
+        {
+            var promptSize = Math.Clamp(width / 90, 14, 20);
+            var prompts = bladesEnabled && bladeDetailPrompts != null
+                ? bladeDetailPrompts.Buttons : DetailPrompts.Children.OfType<Button>();
+            foreach (var prompt in prompts)
+                SetDetail(prompt, Control.FontSizeProperty, bladesEnabled ? 20d : promptSize);
+            DetailMediaArtwork.Margin = MediaGallery.Margin;
+            DetailMediaArtwork.Height = MediaGallery.Height;
+            DetailMediaArtwork.VerticalAlignment = MediaGallery.VerticalAlignment;
         }
         FullDescription.LineHeight = FullDescription.FontSize * 1.35;
     }
@@ -286,7 +336,7 @@ public partial class LauncherWindow
         if (waitForPreview)
         {
             await Task.Delay(PreviewCloseMilliseconds);
-            if (closing.IsCancellationRequested || busy || settingsOpen || detailsOpen || Selected?.Key != game.Key) return;
+            if (closing.IsCancellationRequested || busy || settingsOpen || detailsOpen || managementOpen || matchRequest is not null || Selected?.Key != game.Key) return;
         }
         var from = CarouselMotion.Enabled && !detailsOpen && !statusMedia ? CaptureHomeCover(game) : null;
         CloseDetails();
@@ -297,14 +347,14 @@ public partial class LauncherWindow
         MediaStatus.Text = "Loading screenshots and trailers…";
         MediaStatus.Visibility = Visibility.Visible;
         DetailStatus.Text = "";
-        if (desktopMode) ApplyDetailsMetadata(game, DisplayMetadata(game));
+        if (desktopMode || !adventureEnabled) ApplyDetailsMetadata(game, DisplayMetadata(game));
         DetailPoster.Source = theme?.BoxImage(theme.CoverArt(game), 450);
         UpdateDetailCase();
         SetDetailPosterCorners();
         DetailLogo.Source = theme?.BoxImage(theme.SteamArt(game, SteamArtworkSlot.Logo), 900);
         GalleryImage.Source = null;
         var backdrop = theme?.SteamArt(game, SteamArtworkSlot.Hero);
-        if (desktopMode) backdrop ??= theme?.SteamArt(game, SteamArtworkSlot.Wide);
+        if (desktopMode || !adventureEnabled) backdrop ??= theme?.SteamArt(game, SteamArtworkSlot.Wide);
         DetailBackdrop.Source = theme?.BoxImage(backdrop, 1800);
         MediaGallery.Visibility = Visibility.Hidden;
         GalleryFrame.Visibility = Visibility.Hidden;
@@ -345,6 +395,7 @@ public partial class LauncherWindow
             gallery = media.Items;
             MediaStatus.Text = gallery.Count == 0 ? "No screenshots or trailers available." : "";
             MediaStatus.Visibility = gallery.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+            UpdateMediaArtwork();
             if (DetailStatus.Text.Length == 0 && (!desktopMode || gallery.Count > 0) && !gallery.Any(item => item.IsTrailer))
                 DetailStatus.Text = "No trailer listed for this game.";
             for (var i = 0; i < gallery.Count; i++) AddThumbnail(i);
@@ -364,6 +415,7 @@ public partial class LauncherWindow
             if (token.IsCancellationRequested) return;
             log.Write($"Could not load details media for {game.Key}: {ex.Message}");
             MediaStatus.Text = "Screenshots and trailers could not be loaded.";
+            UpdateMediaArtwork();
         }
     }
 
@@ -373,12 +425,15 @@ public partial class LauncherWindow
         var year = Regex.Match(metadata?.ReleaseDate ?? "", @"\b(?:18|19|20)\d{2}\b").Value;
         var studio = metadata?.Developer ?? metadata?.Publisher;
         Credits.Inlines.Clear();
+        var themed = !desktopMode && !adventureEnabled;
         if (year.Length > 0) Credits.Inlines.Add(new System.Windows.Documents.Run(year) { FontWeight = FontWeights.Bold });
         if (!string.IsNullOrWhiteSpace(studio))
-            Credits.Inlines.Add(new System.Windows.Documents.Run((year.Length > 0 ? "  " : "") + studio) { FontStyle = FontStyles.Italic });
+            Credits.Inlines.Add(new System.Windows.Documents.Run((year.Length == 0 ? "" : themed ? "  ·  " : "  ") + studio)
+                { FontStyle = themed ? FontStyles.Normal : FontStyles.Italic });
         Credits.Visibility = Credits.Inlines.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
         DetailsSubtitle.Text = string.Join("  ·  ", (metadata?.Platform ?? "").Split([';', '|', ','],
             StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).Take(3));
+        DetailsSubtitle.Visibility = themed && DetailsSubtitle.Text.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
         FullDescription.Text = metadata?.Description ?? "";
         FullDescription.Visibility = FullDescription.Text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
     }
@@ -386,7 +441,7 @@ public partial class LauncherWindow
     private void AddThumbnail(int index)
     {
         var item = gallery[index];
-        var frame = new Grid { Width = 122, Height = 68, Background = Brushes.Black };
+        var frame = new Grid { Width = 122, Height = 68, Background = Brushes.Black, ClipToBounds = true };
         var thumbnail = new Image { Stretch = Stretch.UniformToFill };
         frame.Children.Add(thumbnail);
         if (item.IsTrailer)
@@ -397,6 +452,11 @@ public partial class LauncherWindow
             });
         var button = new Button { Content = frame, Padding = new Thickness(1), Margin = new Thickness(6, 0, 0, 4),
             BorderThickness = new Thickness(3), Focusable = false, ToolTip = item.Title };
+        if (!desktopMode && !adventureEnabled)
+        {
+            button.Template = (ControlTemplate)FindResource("DetailThumbnail");
+            button.Background = Brushes.Transparent;
+        }
         System.Windows.Automation.AutomationProperties.SetName(button, item.Title);
         button.Click += (_, _) =>
         {
@@ -455,7 +515,7 @@ public partial class LauncherWindow
 
     private async Task StartSelectedTrailer(bool allowBrowser)
     {
-        if (detailsReturning || settingsOpen || managementWorking || matchRequest is not null) return;
+        if (gameSearch is not null || detailsReturning || settingsOpen || managementWorking || matchRequest is not null) return;
         if (gallery.ElementAtOrDefault(galleryIndex) is not { IsTrailer: true } item) return;
         var youtube = item.External ? YouTubeId(item.Source) : null;
         var saved = gameMedia.SavedTrailer(item);
@@ -614,7 +674,7 @@ public partial class LauncherWindow
 
     private void RestoreDetailsInput()
     {
-        if (desktopMode || !detailsOpen || settingsOpen || managementOpen || matchRequest is not null || screenshotReview is not null ||
+        if (gameSearch is not null || desktopMode || !detailsOpen || settingsOpen || managementOpen || matchRequest is not null || screenshotReview is not null ||
             !IsActive || !DetailsPanel.IsVisible || !DetailsPanel.IsEnabled || DetailsPanel.IsKeyboardFocusWithin) return;
         DetailsPanel.Focus();
     }
@@ -627,6 +687,8 @@ public partial class LauncherWindow
         CancelTrailerPreparation();
         gallery = [];
         galleryIndex = -1;
+        GalleryFallback.Visibility = DetailMediaArtwork.Visibility = Visibility.Collapsed;
+        DetailFallbackArt.Source = null;
         GalleryImage.Source = null;
         MediaStrip.Children.Clear();
     }
@@ -643,15 +705,9 @@ public partial class LauncherWindow
             ToggleScreenshotter();
             return true;
         }
-        if (action == PadAction.Steam)
+        if (action == PadAction.ContextShortcut)
         {
             _ = OpenMatchPicker();
-            return true;
-        }
-        if (action == PadAction.X)
-        {
-            SetMediaExpanded(false);
-            _ = Play();
             return true;
         }
         if (mediaExpanded)
@@ -954,23 +1010,52 @@ public partial class LauncherWindow
         UpdateDetailFocus();
     }
 
+    private Brush? bladeSelectedAction, bladeIdleAction;
+
+    private void UpdateActionSelection(Button button, Border outline, DetailFocus focus)
+    {
+        var selected = detailFocus == focus;
+        var wasSelected = System.Windows.Controls.Primitives.Selector.GetIsSelected(button);
+        System.Windows.Controls.Primitives.Selector.SetIsSelected(button, selected);
+        outline.BorderBrush = selected ? detailFocusInk : Brushes.Transparent;
+        if (bladesEnabled && !desktopMode)
+        {
+            button.Background = selected ? bladeSelectedAction : bladeIdleAction;
+            if (button.Template.FindName("Shine", button) is not Border shine) return;
+            if (!selected || !CarouselMotion.Enabled || BladesGemCheck.IsChecked != true)
+                shine.Background = null;
+            else if (!wasSelected)
+            {
+                // One short reflection on entry. Polling the game state must not restart it.
+                var sweep = new TranslateTransform(-1, 0);
+                var light = new LinearGradientBrush { StartPoint = new Point(0, 0), EndPoint = new Point(1, .2),
+                    RelativeTransform = sweep };
+                light.GradientStops.Add(new GradientStop(Colors.Transparent, .22));
+                light.GradientStops.Add(new GradientStop(Color.FromArgb(132,255,255,255), .5));
+                light.GradientStops.Add(new GradientStop(Colors.Transparent, .78));
+                shine.Background = light;
+                sweep.BeginAnimation(TranslateTransform.XProperty, CarouselMotion.AtTargetFrameRate(
+                    new DoubleAnimation(-1, 1, CarouselMotion.Duration) { FillBehavior = FillBehavior.Stop }));
+            }
+        }
+    }
+
     private void UpdateDetailFocus()
     {
-        var focusInk=bladesEnabled&&!desktopMode?SettingsBrush("#304517"):Brushes.White;
+        var focusInk = detailFocusInk;
         var audible = detailFocus == DetailFocus.Media;
         GalleryMovie.IsMuted = !audible;
         if (detailsWeb?.Player.CoreWebView2 is { } browser) browser.IsMuted = !audible;
         var playFocused = detailFocus == DetailFocus.Play;
-        DetailPlayOutline.BorderBrush = playFocused ? focusInk : Brushes.Transparent;
-        DetailManageOutline.BorderBrush=detailFocus==DetailFocus.Manage?focusInk:Brushes.Transparent;
-        DetailControllerOutline.BorderBrush = detailFocus == DetailFocus.Controller ? focusInk : Brushes.Transparent;
+        UpdateActionSelection(DetailPlayButton, DetailPlayOutline, DetailFocus.Play);
+        UpdateActionSelection(DetailManageButton, DetailManageOutline, DetailFocus.Manage);
+        UpdateActionSelection(DetailControllerButton, DetailControllerOutline, DetailFocus.Controller);
         DetailConfirmPlayPrompt.Visibility = playFocused||detailFocus is DetailFocus.Manage or DetailFocus.Controller ? Visibility.Visible : Visibility.Collapsed;
         DetailConfirmPlayPrompt.Content = DetailActionPrompt(GameActionLabel);
-        DetailShortcutPlayPrompt.Visibility = playFocused ? Visibility.Collapsed : Visibility.Visible;
         DescriptionOutline.BorderBrush = detailFocus == DetailFocus.Description ? focusInk : Brushes.Transparent;
         for (var i = 0; i < MediaStrip.Children.Count; i++)
             ((Button)MediaStrip.Children[i]).BorderBrush = i != galleryIndex ? Brushes.Transparent :
-                detailFocus == DetailFocus.Media ? Brushes.White : Brushes.Gray;
+                detailFocus == DetailFocus.Media ? focusInk : Brushes.Gray;
         UpdateGalleryNavigation();
     }
 
@@ -982,11 +1067,14 @@ public partial class LauncherWindow
             ? Visibility.Visible : Visibility.Collapsed;
     }
 
+    // The Switch and Horizon gallery wells are painted inside DetailsHero (z-index 1).
+    private int InlineGalleryLayer => !desktopMode && (switchEnabled || horizonEnabled) ? 1 : 0;
+
     private void SetMediaExpanded(bool open, bool animate = true)
     {
         if (mediaExpanded == open || open && galleryIndex < 0) return;
         mediaExpanded = open;
-        Panel.SetZIndex(GalleryLayer, open ? 3 : 0);
+        Panel.SetZIndex(GalleryLayer, open ? 3 : InlineGalleryLayer);
         ExpandedMediaShade.Visibility = ExpandedMediaControls.Visibility = open ? Visibility.Visible : Visibility.Collapsed;
         SizeMediaViewer(animate);
         UpdateDetailFocus();
@@ -1007,7 +1095,9 @@ public partial class LauncherWindow
         {
             Canvas.SetLeft(GalleryFrame, double.NaN);
             Canvas.SetRight(GalleryFrame, 0);
-            Canvas.SetTop(GalleryFrame, 0);
+            // A still loading or unavailable screenshot has no aspect ratio yet.
+            Canvas.SetTop(GalleryFrame, !mediaExpanded && DetailHasHeader
+                ? GallerySlot.TranslatePoint(new Point(), GalleryLayer).Y : 0);
         }
         GalleryImage.HorizontalAlignment = GalleryMovie.HorizontalAlignment =
             mediaExpanded || inlineBlades ? HorizontalAlignment.Center : HorizontalAlignment.Right;
@@ -1015,9 +1105,10 @@ public partial class LauncherWindow
         var width = mediaExpanded ? Math.Max(GallerySlot.ActualWidth, DetailsBody.ActualWidth * .94) : GallerySlot.ActualWidth;
         var height = mediaExpanded ? Math.Clamp(width * 9 / 16 + 44, GallerySlot.ActualHeight,
             Math.Max(GallerySlot.ActualHeight, DetailsBody.ActualHeight)) : GallerySlot.ActualHeight;
-        if (!mediaExpanded && aspect is { } ratio)
+        // Blades uses a fixed screen with centred, letterboxed artwork.
+        if (!mediaExpanded && !inlineBlades && aspect is { } ratio)
         {
-            if (!inlineBlades && detailsWeb is { Player: Microsoft.Web.WebView2.Wpf.WebView2 })
+            if (!DetailHasHeader && detailsWeb is { Player: Microsoft.Web.WebView2.Wpf.WebView2 })
             {
                 var titleRight = TitleBlock.TranslatePoint(new Point(TitleBlock.ActualWidth, 0), GalleryLayer).X;
                 width = Math.Clamp(GalleryLayer.ActualWidth - titleRight, Math.Min(width, YouTubeMinimumSize), width);
@@ -1025,7 +1116,13 @@ public partial class LauncherWindow
             var fit = FitMedia(width, height, ratio);
             width = fit.Width;
             height = fit.Height;
-            if (!inlineBlades)
+            if (DetailHasHeader)
+            {
+                Canvas.SetRight(GalleryFrame, (GallerySlot.ActualWidth - width) / 2);
+                Canvas.SetTop(GalleryFrame, GallerySlot.TranslatePoint(new Point(), GalleryLayer).Y +
+                    (GallerySlot.ActualHeight - height) / 2);
+            }
+            else
                 Canvas.SetTop(GalleryFrame, GallerySlot.TranslatePoint(new Point(), GalleryLayer).Y +
                     GallerySlot.ActualHeight - height);
         }
@@ -1078,10 +1175,7 @@ public partial class LauncherWindow
         // The canvas viewer can expand past its slot. Keep it synced when only the slot position changes.
         var origin = GallerySlot.TranslatePoint(new Point(), GalleryLayer);
         if (Canvas.GetLeft(GalleryFrame) != origin.X) Canvas.SetLeft(GalleryFrame, origin.X);
-        var top = SelectedGalleryAspect is not null && double.IsFinite(GalleryFrame.Height)
-            ? origin.Y + Math.Max(0, GallerySlot.ActualHeight - GalleryFrame.Height)
-            : origin.Y;
-        if (Canvas.GetTop(GalleryFrame) != top) Canvas.SetTop(GalleryFrame, top);
+        if (Canvas.GetTop(GalleryFrame) != origin.Y) Canvas.SetTop(GalleryFrame, origin.Y);
     }
 
     private Rect SelectedCoverBounds()
@@ -1234,7 +1328,8 @@ public partial class LauncherWindow
 
     private void UpdateSelectionPreview()
     {
-        if (desktopMode || adventureEnabled || xmbEnabled || bladesEnabled || horizonEnabled || switchEnabled || !homeTrailersEnabled || closing.IsCancellationRequested || !IsActive || busy || detailsOpen || settingsOpen ||
+        if (gameSearch is not null || desktopMode || adventureEnabled || xmbEnabled || bladesEnabled || horizonEnabled || switchEnabled || !homeTrailersEnabled || closing.IsCancellationRequested || !IsActive || busy || detailsOpen || settingsOpen ||
+            managementOpen || matchRequest is not null ||
             WindowState != WindowState.Normal || Selected is not { } game)
         {
             CancelHover();

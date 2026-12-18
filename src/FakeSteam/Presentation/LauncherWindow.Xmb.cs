@@ -39,8 +39,6 @@ public partial class LauncherWindow
         }
         HomeScroll.Visibility = HomeTitleHost.Visibility = HoverLayer.Visibility = Visibility.Hidden;
         if (settingsOpen) return;
-        PromptInput.SetKeyLabel(XmbAvatarButton, "X");
-        XmbAvatarButton.IsEnabled = !busy;
         SceneSurface.Effect = null;
         var gridOpen = xmbGridCollection is not null;
         PreviousCollectionButton.Visibility = NextCollectionButton.Visibility = gridOpen ? Visibility.Collapsed : Visibility.Visible;
@@ -51,9 +49,6 @@ public partial class LauncherWindow
         BackButton.Visibility = gridOpen ? Visibility.Visible : Visibility.Collapsed;
         PlayButton.Content = xmbColumn == XmbSettingsColumn ? "Settings" : "Open";
         PlayButton.IsEnabled = !busy && (XmbItemCount > 0 || xmbColumn == XmbSettingsColumn);
-        var canEditCollection = CollectionToEdit is not null;
-        SteamButton.Content = canEditCollection ? "Edit collection" : "Next initial";
-        SteamButton.IsEnabled = canEditCollection || XmbGames.Count > 1;
         XmbView.ShowBoxes = XmbBoxesCheck.IsChecked == true;
         XmbView.ShowFeaturedMedia = cartridgeMediaEnabled && xmbColumn == 0 && !gridOpen;
         XmbView.AngledFeaturedMedia = StandardAnglesCheck.IsChecked == true;
@@ -118,10 +113,7 @@ public partial class LauncherWindow
         var inGrid = xmbGridCollection is not null;
         switch (action)
         {
-            case PadAction.X:
-                if (EditHorizonAvatar(this)) Render(false);
-                return true;
-            case PadAction.Steam: JumpXmbLetter(1); return true;
+            case PadAction.ContextShortcut: JumpXmbLetter(1); return true;
             case PadAction.Refresh: JumpXmbLetter(-1); return true;
             case PadAction.Previous: if (inGrid) MoveXmbGame(-1); else SelectXmbColumn(xmbColumn - 1); return true;
             case PadAction.Next: if (inGrid) MoveXmbGame(1); else SelectXmbColumn(xmbColumn + 1); return true;
@@ -142,5 +134,4 @@ public partial class LauncherWindow
         }
     }
 
-    private void XmbAvatarClicked(object sender, RoutedEventArgs e) => Execute(PadAction.X);
 }

@@ -33,6 +33,7 @@ class Model:
                                  offset=a.get('byteOffset',0)).reshape(-1,n)
 
         self.parts = {}
+        bundled_lenses = []
         for node in doc['nodes']:
             if 'mesh' not in node:
                 continue
@@ -48,8 +49,11 @@ class Model:
                 if mat.get('alphaMode') == 'BLEND':
                     if name == 'glasses':
                         part = 'lenses'
-                    elif name != 'hair' or any(doc['materials'][p['material']].get('alphaMode') != 'BLEND'
-                                               for p in mesh['primitives']):
+                    elif name in ('hair','headwear') and any(
+                            doc['materials'][p['material']].get('alphaMode') != 'BLEND'
+                            for p in mesh['primitives']):
+                        part = 'bundled'
+                    elif name != 'hair':
                         continue
                 a = prim['attributes']
                 xyz = read(a['POSITION'])
@@ -58,7 +62,22 @@ class Model:
                 pbr = mat['pbrMetallicRoughness']
                 t = doc['textures'][pbr['baseColorTexture']['index']]['source']
                 tex = Image.open(io.BytesIO(view(doc['images'][t]['bufferView']))).convert('RGB')
-                self.parts.setdefault(part,[]).append((xyz,uv,tris,np.asarray(tex)))
+                piece = (xyz,uv,tris,np.asarray(tex))
+                if part == 'bundled':
+                    # Shared vertex buffers also contain the cap. Inspect
+                    # only triangles referenced by this translucent surface.
+                    points = xyz[np.unique(tris)]
+                    if not len(points):
+                        continue
+                    lo,hi = points.min(0),points.max(0)
+                    if (lo[0]<-.05 and hi[0]>.05 and lo[2]>.06 and
+                            1.21<lo[1] and hi[1]<1.37 and hi[1]-lo[1]>.025 and
+                            1.25<(lo[1]+hi[1])/2<1.33):
+                        bundled_lenses.append(piece)
+                else:
+                    self.parts.setdefault(part,[]).append(piece)
+        if bundled_lenses and 'glasses' not in self.parts:
+            self.parts['lenses'] = bundled_lenses
         if 'head' not in self.parts:
             raise ValueError('No avatar head found')
 

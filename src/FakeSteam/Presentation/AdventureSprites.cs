@@ -10,11 +10,52 @@ internal static class AdventureSprites
     private static readonly Lazy<BitmapSource[]> Props = new(() => Atlas("town-props.png",3,2));
     private static readonly Lazy<BitmapSource[]> Biomes = new(() => Atlas("town-biomes-v1.png",3,2));
     private static readonly Lazy<BitmapSource[]> Keeper = new(() => Atlas("gamesmaster-towns-v3.png",2,3));
-    private static readonly Lazy<BitmapSource[]> KeeperWorld = new(() => Atlas("gamesmaster-world-v4.png",3,1));
-    private static readonly Lazy<BitmapSource[]> KeeperSprites = new(() => KeeperWorld.Value.Select(AnchorHero).ToArray());
-    private static readonly Lazy<BitmapSource[]> KeeperPortraits = new(() => Enumerable.Range(0,3).Select(i=>CrispPortrait(CropVisible(Keeper.Value[i*2]))).ToArray());
-    public static BitmapSource GamesmasterFor(int town)=>KeeperSprites.Value[Math.Clamp(town,0,2)];
-    public static BitmapSource PortraitFor(int town)=>KeeperPortraits.Value[Math.Clamp(town,0,2)];
+    private static readonly Lazy<BitmapSource[]> KeeperSprites = new(() => Atlas("village-keepers.png",6,1));
+    private static readonly Lazy<BitmapSource[]> KeeperPortraits = new(() =>
+    {
+        BitmapSource Portrait(int i) => CrispPortrait(CropVisible(Keeper.Value[i*2]));
+        var host = Portrait(0);
+        return [host, Portrait(1), Portrait(2), Mantle(host,55,85,142), Mantle(host,160,62,53), Mantle(host,119,68,129)];
+    });
+    public static BitmapSource GamesmasterFor(int town)=>KeeperSprites.Value[town];
+    public static BitmapSource PortraitFor(int town)=>KeeperPortraits.Value[town];
+
+    // Palette swap only the blue-green wool. Preserve the source's folds and gold trim.
+    private static BitmapSource Mantle(BitmapSource source,int red,int green,int blue)
+    {
+        int width=source.PixelWidth, height=source.PixelHeight;
+        var pixels=new byte[width*height*4];
+        source.CopyPixels(pixels,width*4,0);
+        for(int i=width*(height/2)*4;i<pixels.Length;i+=4)
+        {
+            int b=pixels[i],g=pixels[i+1],r=pixels[i+2];
+            if(g-r<12 || b-r<14) continue;
+            byte Tone(int channel)=>(byte)Math.Min(255,channel*(b+g)/174);
+            pixels[i]=Tone(blue); pixels[i+1]=Tone(green); pixels[i+2]=Tone(red);
+        }
+        var image=BitmapSource.Create(width,height,96,96,PixelFormats.Bgra32,null,pixels,width*4);
+        image.Freeze();
+        return image;
+    }
+
+    private static readonly Lazy<BitmapSource[]> Shops = new(() => Atlas("village-shops.png",4,5));
+    private static readonly Lazy<BitmapSource[]> Halls = new(() => Atlas("village-halls.png",5,1));
+    public static BitmapSource Hall(int region)=>Halls.Value[region];
+    private static readonly Lazy<BitmapSource[]> Houses = new(() => Atlas("village-houses.png",4,5));
+    private static readonly Lazy<BitmapSource[]> Scenery = new(() =>
+        Atlas("village-props.png",8,5).Select((cell,i)=>
+        {
+            // Props share a foot line on the sheet. Trim headroom before fitting smaller props.
+            int top=(i%8) switch {2=>29,3=>31,5=>33,6=>18,7=>8,_=>0};
+            var crop=new CroppedBitmap(cell,new Int32Rect(0,top,40,48-top));
+            crop.Freeze();
+            return (BitmapSource)crop;
+        }).ToArray());
+    private static readonly Lazy<BitmapSource[]> Surfaces = new(() => Atlas("village-surfaces.png",6,5));
+    public static BitmapSource House(int design,int palette,bool shop)=>(shop?Shops:Houses).Value[palette*4+design];
+    public static BitmapSource Prop(int region,int kind)=>Scenery.Value[region*8+kind];
+    public static BitmapSource Surface(int region,int kind)=>Surfaces.Value[region*6+kind];
+
     private static readonly Dictionary<(int,int,int),BitmapSource> Villagers=[];
     public static BitmapSource Villager(int palette,int direction,int frame){
         var key=(palette,direction,frame);if(Villagers.TryGetValue(key,out var cached))return cached;

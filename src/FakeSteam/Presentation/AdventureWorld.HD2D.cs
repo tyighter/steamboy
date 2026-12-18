@@ -19,14 +19,6 @@ internal sealed partial class AdventureWorld
         var shade=new LinearGradientBrush(Color.FromArgb(112,18,24,35),Colors.Transparent,65);shade.Freeze();dc.DrawGeometry(shade,null,shadow);ContactShadow(dc,foot);
     }
     private void DrawDoorLight(DrawingContext dc,double x,double y){if(!HDActive)return;dc.DrawEllipse(Glow(Color.FromArgb(96,255,196,111)),null,new Point(x,y+8),52,34);}
-    private void DrawWindowLights(DrawingContext dc,double x,double y,Vector scale){
-        if(!HDActive)return;
-        foreach(var wx in new[]{10d,110d})foreach(var wy in TownDevelopment(games.Count)>=3?new[]{86d,114d}:new[]{114d}){
-            var center=new Point(x+60+(wx-60)*scale.X,y+180+(wy-180)*scale.Y);
-            dc.DrawEllipse(Glow(Color.FromArgb(145,255,187,84)),null,center,27,31);
-            dc.DrawRectangle(Brush("#BDFFE4A4"),null,new Rect(center.X-3,center.Y-6,6,12));
-        }
-    }
     private Image? depthImage;private VisualBrush? depthBrush;
     private static readonly LinearGradientBrush DepthMask=CreateDepthMask();
     private static LinearGradientBrush CreateDepthMask(){var mask=new LinearGradientBrush{StartPoint=new(0,0),EndPoint=new(0,1)};foreach(var stop in new[]{(0d,(byte)240),(.17,(byte)180),(.39,(byte)0),(.69,(byte)0),(.91,(byte)170),(1d,(byte)220)})mask.GradientStops.Add(new(Color.FromArgb(stop.Item2,255,255,255),stop.Item1));mask.Freeze();return mask;}

@@ -118,7 +118,7 @@ internal sealed partial class AdventureWorld
                 for(var i=0;i<=collections.Count;i++)
                 {
                     var p=MapTown(i);
-                    if(IsReadySettlement(i))DrawCastleOnMap(map,p.X*Tile,p.Y*Tile);else MapVillage(map,p.X*Tile,p.Y*Tile,i%5,i==0?recents.Count:collections[i-1].Games.Count);
+                    if(IsReadySettlement(i))DrawCastleOnMap(map,p.X*Tile,p.Y*Tile);else MapVillage(map,p.X*Tile,p.Y*Tile,RegionFor(i),i==0?recents.Count:collections[i-1].Games.Count);
                 }
             }
             atlas.Freeze();
@@ -148,7 +148,8 @@ internal sealed partial class AdventureWorld
         var buildings=new[]{0,1,3,5,7,9}[tier];
         for(var i=0;i<buildings;i++){
             var p=positions[i];var central=i==0&&tier>=4;var width=central?64:36;var height=central?72:41;
-            dc.PushTransform(new TranslateTransform(x+p.X-width/2,y+p.Y-height*.65));dc.PushTransform(new ScaleTransform(width/206d,height/220d));AdventureTiles.House(dc,28,22,(style+i*3)%5,TownDevelopment(count));dc.Pop();dc.Pop();
+            var icon=AdventureSprites.House((i+style)%4,(style+i*3)%5,tier==5 || central);
+            AdventurePixelArt.Draw(dc,icon,new Rect(x+p.X-width/2,y+p.Y-height*.65,width,height));
         }
         if(tier>=4){
             // Gates and lamps distinguish a busy town from a cluster of cottages.

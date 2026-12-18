@@ -71,7 +71,7 @@ public sealed class SwitchMenu : Border
     private bool dark, paletteSet;
     private Brush ink = Brushes.Black, muted = Brushes.DimGray, blue = Brushes.Blue, placeholder = Brushes.LightGray;
 
-    internal event Action<int>? TileChosen;
+    internal event Action<int>? TileChosen, ManageRequested;
     internal event Action<int>? TabChosen;
     internal event Action<int>? TileStep;
     internal event Action<int>? TabStepRequested;
@@ -298,6 +298,8 @@ public sealed class SwitchMenu : Border
             RenderTransform = new ScaleTransform(1, 1),
             Child = ActionButton(tiles[index].Title, new Border(), () => TileChosen?.Invoke(index))
         };
+        if (tiles[index].Game is not null)
+            frame.MouseRightButtonDown += (_, e) => { e.Handled = true; ManageRequested?.Invoke(index); };
         PaintCoverFace(frame, index);
         return frame;
     }

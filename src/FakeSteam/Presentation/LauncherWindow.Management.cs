@@ -14,6 +14,7 @@ public partial class LauncherWindow
 {
     private sealed record ManagementItem(string Label, string Action, string? Value = null, BitmapSource? Cover = null)
     {
+        public bool HasSubmenu => Action is "add" or "remove" or "images" or "image";
         public string? Icon => (Action, Value) switch
         {
             ("steamgrid", _) => "M3,3 H10 V10 H3 Z M14,3 H21 V10 H14 Z M3,14 H10 V21 H3 Z M14,14 H21 V21 H14 Z",
@@ -33,6 +34,8 @@ public partial class LauncherWindow
             ("cartridge", _) => "M4,4 H20 L22,7 V19 H2 V7 Z M6,8 H18 V14 H6 Z M6,19 V21 M18,19 V21",
             ("n64-badges", _) => "M4,5 H14 L21,12 L13,20 L4,11 Z M8,9 H8.1 M9,10 L12,14 M12,14 L16,10",
             ("launch-arguments", _) => "M3,4 H21 V20 H3 Z M6,8 L10,12 L6,16 M12,16 H18",
+            ("recomp-link", _) => "M10,8 L14,4 A4.25,4.25 0 0 1 20,10 L16,14 M8,10 L4,14 A4.25,4.25 0 0 0 10,20 L14,16 M8,16 L16,8",
+            ("recomp-repair", _) => "M14,3 L11,6 L12,10 L16,11 L20,7 A6,6 0 0 1 13,15 L7,21 A2.8,2.8 0 0 1 3,17 L9,11 A6,6 0 0 1 14,3 Z",
             ("hide", _) => "M2,12 Q12,0 22,12 Q12,24 2,12 Z M9,12 A3,3 0 1 0 15,12 A3,3 0 1 0 9,12 M3,3 L21,21",
             ("uninstall", _) => "M3,6 H21 M9,6 V3 H15 V6 M5,6 L6,21 H18 L19,6 M10,10 V17 M14,10 V17",
             ("minimize", _) => "M3,4 H21 V20 H3 Z M8,15 H16",
@@ -48,8 +51,11 @@ public partial class LauncherWindow
         };
     }
     internal int DialogThemeIndex => ThemeIndex;
+    internal DialogPalette MenuPalette => DialogPalette.For(ThemeIndex,
+        ThemeIndex == 5 ? switchDark : ThemeIndex == 3 && BladesWhiteTextCheck.IsChecked == true,
+        BladesGemCheck.IsChecked == true);
     private int artworkSlotIndex;
-    private const int ManagementColumns = 3;
+    private bool ManagementList => managementPage is "root" or "images" or "image-source";
     private int managementRootIndex;
     private bool managementOpen,managementWorking;
     private string managementPage="root";
@@ -94,23 +100,38 @@ public partial class LauncherWindow
     private void ApplyManagementPalette()
     {
         ManagementCard.MinHeight = 0;
+        ManagementCard.MaxWidth = 620;
+        ManagementCard.MaxHeight = 700;
         ManagementItems.Height = double.NaN;
-        var palette = DialogPalette.For(ThemeIndex);
-        ManagementCard.Background = palette.Surface;
-        ManagementCard.BorderBrush = palette.Line;
+        var palette = MenuPalette;
+        ManagementCard.CornerRadius = palette.FrameRadius;
+        var xmb = ThemeIndex == 2;
+        ManagementCard.Background = xmb ? SettingsBrush("#ED0B203F") : palette.Surface;
+        ManagementCard.BorderBrush = xmb ? SettingsBrush("#6394CEFD") : palette.Line;
+        ManagementTitle.FontWeight = xmb ? FontWeights.Light : FontWeights.SemiBold;
         ManagementCard.SetValue(System.Windows.Documents.TextElement.ForegroundProperty, palette.Ink);
         ManagementItems.Foreground = palette.Ink;
         ManagementGame.Foreground = palette.Muted;
         palette.Apply(ManagementCard.Resources);
+        ManagementCard.Resources["PromptInk"] = palette.Ink;
+        foreach (var button in SettingsDescendants(ManagementCard).OfType<Button>())
+        {
+            button.Style = (Style)FindResource(ThemeIndex == 3 ? "BladesPrompt" : "XboxPrompt");
+            button.Foreground = palette.Ink;
+        }
         ApplyManagementTilePalette(ManagementCard.Resources, palette);
     }
 
     private void ApplyManagementTilePalette(ResourceDictionary resources, DialogPalette palette)
     {
-        resources["ManagementTileFill"] = ThemeIndex switch { 0 => StandardControls.Secondary, 2 => StandardControls.XmbSecondary, _ => palette.Tile };
-        resources["ManagementTileLine"] = ThemeIndex is 0 or 2 ? Brushes.Transparent : palette.Line;
-        resources["ManagementTileRadius"] = ThemeIndex switch { 0 => StandardControls.Radius, 2 => StandardControls.XmbRadius, _ => new CornerRadius(6) };
-        resources["ManagementSelection"] = ThemeIndex switch { 0 => StandardControls.Primary, 2 => StandardControls.XmbPrimary, _ => palette.Selection };
+        resources["ManagementIconInk"] = ThemeIndex == 5 ? palette.Accent : palette.Ink;
+        resources["ManagementTileFill"] = ThemeIndex == 2 ? Brushes.Transparent : palette.Tile;
+        resources["ManagementTileLine"] = ThemeIndex is 0 or 2 or 5 ? Brushes.Transparent : palette.Line;
+        resources["ManagementTileRadius"] = ThemeIndex switch { 1 => new CornerRadius(6), 5 => new CornerRadius(16), _ => palette.Radius };
+        resources["ManagementSelection"] = ThemeIndex == 2 ? SettingsBrush("#1A93D3FF") : palette.Selection;
+        resources["ManagementFocusLine"] = ThemeIndex == 2 ? SettingsBrush("#5593D3FF") : palette.Focus;
+        if (ThemeIndex == 2) resources["ManagementFocusGlow"] = XmbMenu.ColumnSelectionGlow;
+        else resources.Remove("ManagementFocusGlow");
     }
 
     private void OpenQuitMenu()
@@ -189,6 +210,36 @@ public partial class LauncherWindow
         };
     }
 
+    private void SetupHomeManagement()
+    {
+        Cases.ManageRequested += index => ManageHomeGame(() => FocusGame(Shelf.Recent, index));
+        MembersRow.ManageRequested += index => ManageHomeGame(() => FocusGame(Shelf.Members, index));
+        XmbView.ManageRequested += index => ManageHomeGame(() => xmbGameIndex = index);
+        BladesView.ManageRequested += focus => ManageHomeGame(() => bladesFocus = focus);
+        HorizonView.ManageRequested += index => ManageHomeGame(() => horizonIndex = index);
+        SwitchView.ManageRequested += index => ManageHomeGame(() => switchIndex = index);
+        AdventureHost.MouseRightButtonDown += (_, e) =>
+        {
+            if (adventure?.CurrentGame is null) return;
+            e.Handled = true;
+            ManageHomeGame();
+        };
+    }
+
+    private void ManageHomeGame(Action? focusTile = null)
+    {
+        if (!startupComplete || busy || desktopMode || detailsOpen || settingsOpen || managementOpen ||
+            collectionOpening || collectionClosing || CoverTransitionActive || ReleaseNotesPanel.IsVisible ||
+            screenshotReview is not null || matchRequest is not null || pointerGesture) return;
+
+        // Right-click can target a different tile. Keep the selection in sync for submenus and Back.
+        focusTile?.Invoke();
+        if (Selected is null) return;
+        CancelHover(animate: false);
+        if (focusTile is not null) Render(false);
+        OpenManagement();
+    }
+
     private List<ManagementItem> GameManagementItems(Game game)
     {
         var items = new List<ManagementItem>();
@@ -211,7 +262,7 @@ public partial class LauncherWindow
 
     private void OpenManagement(string page="root")
     {
-        if(busy||Selected is not { } game)return;
+        if (busy || (managementOpen ? managementGame : Selected) is not { } game) return;
         ApplyManagementPalette();
         var returningToRoot = page == "root" && managementOpen && managementPage != "root";
         if (page != "root" && managementPage == "root") managementRootIndex = ManagementItems.SelectedIndex;
@@ -233,10 +284,16 @@ public partial class LauncherWindow
             items.Add(new("Game icon", "image", nameof(SteamArtworkSlot.Icon)));
             items.Add(new("Square cover", "image", nameof(SteamArtworkSlot.Square)));
         }
-        var collectionsPage = page is "add" or "remove";
         ManagementItems.ItemsSource = null;
-        ManagementItems.ItemsPanel = (ItemsPanelTemplate)ManagementItems.Resources["ManagementGrid"];
-        ManagementItems.ItemTemplate = (DataTemplate)ManagementItems.Resources[collectionsPage ? "CollectionManagementTile" : "ManagementTile"];
+        if (ManagementList)
+        {
+            ManagementCard.MaxWidth = 480;
+            ManagementCard.MaxHeight = 780;
+            ManagementCard.Resources["ManagementTileFill"] = Brushes.Transparent;
+            ManagementCard.Resources["ManagementTileLine"] = Brushes.Transparent;
+        }
+        ManagementItems.ItemsPanel = (ItemsPanelTemplate)ManagementItems.Resources[ManagementList ? "ManagementList" : "ManagementGrid"];
+        ManagementItems.ItemTemplate = (DataTemplate)ManagementItems.Resources[ManagementList ? "ManagementRow" : "CollectionManagementTile"];
         ManagementItems.ItemsSource = items;
         ManagementItems.SelectedIndex = items.Count == 0 ? -1
             : returningToRoot ? Math.Clamp(managementRootIndex, 0, items.Count - 1) : 0;
@@ -253,7 +310,9 @@ public partial class LauncherWindow
         managementGame = null;
         ManagementLayer.Visibility = Visibility.Collapsed;
         ManagementItems.ItemsSource = null;
-        if (wasOpen) RestoreDetailsInput();
+        if (!wasOpen) return;
+        if (detailsOpen) RestoreDetailsInput();
+        else if (managementPage != "quit") Dispatcher.BeginInvoke(new Action(UpdateSelectionPreview));
     }
     private void NavigateManagement(PadAction action){
         if(managementWorking)return;
@@ -272,7 +331,7 @@ public partial class LauncherWindow
         var count = ManagementItems.Items.Count;
         if (count == 0) return;
         var index = Math.Max(0, ManagementItems.SelectedIndex);
-        var columns = managementPage == "quit" ? 2 : ManagementColumns;
+        var columns = ManagementList ? 1 : managementPage == "quit" ? 2 : 3;
         ManagementItems.SelectedIndex = MoveTileSelection(action, index, count, columns);
     }
 
@@ -336,8 +395,6 @@ public partial class LauncherWindow
         ManagementTitle.Text = $"Set {item.Label}";
         ManagementStatus.Text = "";
         ManagementItems.ItemsSource = null;
-        ManagementItems.ItemsPanel = (ItemsPanelTemplate)ManagementItems.Resources["ArtworkSourceGrid"];
-        ManagementItems.ItemTemplate = (DataTemplate)ManagementItems.Resources["ManagementTile"];
         ManagementItems.ItemsSource = new ManagementItem[]
         {
             new("Browse SteamGridDB", "steamgrid", item.Value),

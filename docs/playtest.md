@@ -5,6 +5,8 @@
 3. Open desktop Steam and sign in to the account you want to use.
 4. Run **SteamBoy.exe** and follow the setup screen.
 
+Press **Menu/Start** or **F3** to search a fullscreen theme. Type a title, then press **Menu/Start** or **Enter** to browse matching covers. Press **A** to open game details, **Down** to return to the keyboard, or **B** to go back. Right-click a game on the home screen or press **L3** to manage it.
+
 To use the windowed library, enable **Desktop mode** under **Settings → System**. Click a collection arrow to expand its sidebar list, or click the collection name to browse its cover grid. Select a game in either view to see its details. Right-click a collection heading to expand or collapse all sections. The top-right gear opens Desktop mode settings.
 
 SteamBoy discovers your Steam libraries, existing shortcuts, collections, and cached artwork. If you switch Steam accounts, refresh the library with F5. To browse additional artwork from SteamGridDB, add your own API key through **Settings → System → Steam and artwork setup**. The shortcut import folder is optional.

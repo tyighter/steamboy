@@ -20,6 +20,13 @@ jobs:
       - name: Build playtest ZIP
         shell: pwsh
         run: ./tools/Build-PublicRelease.ps1 -OutputDirectory "$env:RUNNER_TEMP/steamboy-playtest"
+      - name: Verify offline avatar tools without system Python
+        shell: powershell
+        run: |
+          $zip = Get-ChildItem "$env:RUNNER_TEMP/steamboy-playtest/SteamBoy-*.zip" -File
+          $package = Join-Path $env:RUNNER_TEMP 'SteamBoy clean install'
+          Expand-Archive -LiteralPath $zip.FullName -DestinationPath $package
+          ./tests/AvatarModSetup/Run.ps1 -PackageRoot $package
       - uses: actions/upload-artifact@v4
         with:
           name: SteamBoy-Windows-playtest

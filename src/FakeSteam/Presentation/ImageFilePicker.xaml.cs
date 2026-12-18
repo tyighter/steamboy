@@ -57,17 +57,21 @@ public partial class ImageFilePicker : Window
         Loaded+=async(_,_)=>{
             var palette = Owner switch
             {
-                LauncherWindow launcher => DialogPalette.For(launcher.DialogThemeIndex),
+                LauncherWindow launcher => launcher.MenuPalette,
                 ControllerSheet sheet => sheet.Palette,
                 _ => DialogPalette.For(0)
             };
             palette.Apply(Resources);
-            StandardControls.ApplyPalette(Resources, Owner switch
+            Resources["PromptInk"] = palette.Ink;
+            var theme = Owner switch
             {
                 LauncherWindow launcher => launcher.DialogThemeIndex,
                 ControllerSheet sheet => sheet.ThemeIndex,
                 _ => 0
-            });
+            };
+            StandardControls.ApplyPalette(Resources,theme);
+            PromptInput.SetSolidGlyphs(this, theme == 5);
+            if (theme != 1) NetworkKeyboard.ApplyPalette(palette);
             Desktop.Fit(this,settings.Monitor);var available=await Task.Run(()=>Directory.Exists(defaultDirectory));await LoadFolder(available?defaultDirectory:projectDirectory, available ? initialSelection : null);if(!available)PickerStatus.Text="Starting folder unavailable. Opened the project folder instead.";Entries.Focus();};
         Closed+=(_,_)=>{input.Stop();closing.Cancel();previewRequest?.Cancel();VideoPreview.Close();pad.Reset();};
     }

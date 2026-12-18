@@ -34,7 +34,7 @@ internal sealed class BladePosterGrid : Grid
     internal const double ListVerticalInset = 6;
     private double ViewHeight=>Math.Max(0,Height-(ListMode?2*ListVerticalInset:0));
     internal int Columns=>ListMode?1:Math.Max(1,(int)Math.Floor((Width-24)/ColumnPitch));
-    internal event Action<int>? Chosen;
+    internal event Action<int>? Chosen, ManageRequested;
     internal FrameworkElement? ArtworkElement(int index) =>
         views.GetValueOrDefault(index) is Canvas cell ? cell.Children[0] as FrameworkElement : null;
     internal BladePosterGrid(){
@@ -121,6 +121,8 @@ internal sealed class BladePosterGrid : Grid
                 var cell=new Canvas{Width=CenterGrid?poster.Width:ListMode?Width:190,Height=pitch};
                 cell.Children.Add(poster);
                 if(labels){var title=new TextBlock{Text=items[i].Title,Width=185,FontSize=18,Foreground=TextInk,Effect=BladesMenu.LetterHalo(TextInk==Brushes.White),TextTrimming=TextTrimming.CharacterEllipsis};Canvas.SetTop(title,cardHeight+5);cell.Children.Add(title);}
+                if (items[i].Game is not null)
+                    cell.MouseRightButtonDown += (_, e) => { e.Handled = true; ManageRequested?.Invoke(index); };
                 cell.MouseLeftButtonDown+=(_,e)=>{Chosen?.Invoke(index);e.Handled=true;};view=cell;views[i]=view;rows.Children.Add(view);
             }
             var column = i % Columns;

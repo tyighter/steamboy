@@ -207,6 +207,25 @@ public sealed partial class ThemeAssets
         return platforms.Length == 1 ? platforms[0] : ConsoleCollections.Key(CatalogPlatform(game).Platform);
     }
 
+    internal string SearchPlatform(Game game)
+    {
+        // Use the same per-game override and console roles as the case, even for
+        // native Steam releases filed under a console and recomp shortcuts.
+        var key = CasePlatform(game);
+        if (key is "" or "nonsteam" or "nonsteamshortcut" && game.IsShortcut &&
+            CoverMetadata?.Invoke(game)?.Platform is { } matched)
+            key = ConsoleCollections.Key(matched);
+
+        if (CollectionRoles.Platforms.Contains(key))
+        {
+            var collection = ArtworkCollections.FirstOrDefault(c => Roles.Platform(c) == key &&
+                (c.ConsolePlatform == key || ConsoleCollections.Key(c.Name) == key));
+            return collection?.Name ?? ShortcutConsole.All.First(console => console.Key == key).Name;
+        }
+        if (game.EpicAppId is not null) return "Epic Games";
+        return GetMetadata(game).Platform;
+    }
+
     internal Func<Game, SteamArtworkSlot, string?>? MatchedArtwork { get; set; }
     public string? SteamArt(Game game, SteamArtworkSlot slot)
     {
@@ -346,7 +365,7 @@ public sealed partial class ThemeAssets
         settings.Games.TryGetValue(game.Key, out var edit);
         spines.TryGetValue(game.ArtworkId, out var spine);
         var customSpine = edit?.Spine;
-        var organized=OrganizedSpine(game,spine.Depth==0 ? .22 : spine.Depth,spine.Rotation,spine.Logo);
+        var organized=OrganizedSpine(game,spine.Depth,spine.Rotation,spine.Logo);
         return new GameArt(CoverArt(game), customSpine is null ? organized.Left ?? spine.Path : settings.Resolve(customSpine),
             organized.Depth,GetMetadata(game),customSpine is null ? organized.Rotation : 0,
             customSpine is null && organized.Logo,organized.Right,organized.Top,customSpine is not null || organized.Manual,

@@ -34,7 +34,7 @@ internal sealed partial class AdventureWorld
     }
     private void RenderPerspectiveGround(DrawingVisual world,int width,int height){
         var needed=new Rect(-220-sceneOrigin.X,-360-sceneOrigin.Y,perspectiveWidth+440,perspectiveHeight+510);
-        var key=$"{townIndex}/{town}/{games.Count}/{TownWidth}/{perspectiveWidth}/{perspectiveHeight}/{GroundPixelSize}";
+        var key=$"{townIndex}/{townStyle}/{town}/{games.Count}/{TownWidth}/{perspectiveWidth}/{perspectiveHeight}/{GroundPixelSize}";
         if(groundPixels is null||terrainKey!=key||!terrainWorldBounds.Contains(needed)){
             terrainWorldBounds=needed;terrainWorldBounds.Inflate(TerrainMargin,TerrainMargin);terrainPixelSize=GroundPixelSize;
             var sw=(int)Math.Ceiling(terrainWorldBounds.Width/terrainPixelSize);var sh=(int)Math.Ceiling(terrainWorldBounds.Height/terrainPixelSize);
@@ -70,7 +70,9 @@ internal sealed partial class AdventureWorld
         }
     }
     private ImageSource HouseCard(int index){
-        var kind=PokemonBuildingKind(index);var key=PokemonTown?$"pokemon/{kind}/{index%2}":ZeldaTown?$"zelda/{index%3}":$"standard/{ReadyToPlayTown&&index==0}/{(townStyle+index*3)%5}/{TownDevelopment(games.Count)}/{HDActive}";
+        int design=(index%LotsPerRow+townStyle+2*(index/LotsPerRow))%4;
+        int palette=(townStyle+index*3+index/LotsPerRow)%5;
+        var kind=PokemonBuildingKind(index);var key=PokemonTown?$"pokemon/{kind}/{index%2}":ZeldaTown?$"zelda/{index%3}":$"standard/{ReadyToPlayTown&&index==0}/{design}/{palette}/{TownDevelopment(games.Count)}";
         if(houseCards.TryGetValue(key,out var saved))return saved;
         var group=new DrawingGroup();RenderOptions.SetBitmapScalingMode(group,BitmapScalingMode.NearestNeighbor);using(var draw=group.Open()){
             draw.DrawRectangle(System.Windows.Media.Brushes.Transparent,null,new Rect(-40,-40,240,240));
@@ -79,8 +81,12 @@ internal sealed partial class AdventureWorld
             if(ReadyToPlayTown&&index==0)DrawTownCastle(draw);
             else if(zelda is not null){var h=150d*zelda.PixelHeight/zelda.PixelWidth;AdventurePixelArt.Draw(draw,zelda,new Rect(-15,180-h,150,h));}
             else if(pokemon is not null){var h=150d*pokemon.PixelHeight/pokemon.PixelWidth;AdventurePixelArt.Draw(draw,pokemon,new Rect(-15,180-h,150,h));}
-            else AdventureTiles.House(draw,0,0,(townStyle+index*3)%5,TownDevelopment(games.Count));
-            if(!PokemonTown&&!ZeldaTown&&!(ReadyToPlayTown&&index==0))DrawWindowLights(draw,0,0,BuildingVisualScale);
+            else
+            {
+                var scale=BuildingVisualScale;
+                var rect=new Rect(60-100*scale.X,180-200*scale.Y,200*scale.X,200*scale.Y);
+                draw.DrawImage(AdventureSprites.House(design,palette,Growth==3 || Growth==2 && design%2==0),rect);
+            }
         }
         group.Freeze();var image=new DrawingImage(group);image.Freeze();houseCards[key]=image;return image;
     }

@@ -10,9 +10,9 @@
                 <ResourceDictionary Source="ControllerPrompts.xaml"/>
             </ResourceDictionary.MergedDictionaries>
             <Style x:Key="WallpaperOptionChoice" TargetType="ComboBox">
-                <Setter Property="Foreground" Value="White"/>
+                <Setter Property="Foreground" Value="{DynamicResource DialogInk}"/>
                 <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="ComboBox">
-                    <Border Background="{DynamicResource DialogTile}" CornerRadius="6" Padding="14,9">
+                    <Border Background="{DynamicResource DialogTile}" CornerRadius="{DynamicResource DialogRadius}" Padding="14,9">
                         <DockPanel>
                             <TextBlock Text="‹" DockPanel.Dock="Left" Margin="0,0,14,0" Foreground="{DynamicResource DialogMuted}"/>
                             <TextBlock Text="›" DockPanel.Dock="Right" Margin="14,0,0,0" Foreground="{DynamicResource DialogMuted}"/>
@@ -54,7 +54,7 @@
                                     <Setter TargetName="Tile" Property="BorderBrush" Value="{DynamicResource DialogLine}"/>
                                 </Trigger>
                                 <Trigger Property="IsSelected" Value="True">
-                                    <Setter TargetName="Tile" Property="BorderBrush" Value="White"/>
+                                    <Setter TargetName="Tile" Property="BorderBrush" Value="{DynamicResource DialogFocus}"/>
                                     <Setter TargetName="Tile" Property="Background" Value="{DynamicResource DialogSelection}"/>
                                 </Trigger>
                             </ControlTemplate.Triggers>
@@ -75,7 +75,7 @@
             <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
                 <TextBlock Text="Search" VerticalAlignment="Center" Margin="0,0,8,0"/>
                 <TextBox x:Name="SearchBox" Width="210" Height="32" TextChanged="SearchChanged" VerticalContentAlignment="Center"
-                         Padding="6,0" AutomationProperties.Name="Search installed wallpapers" Background="{DynamicResource DialogTile}" Foreground="White"/>
+                         Padding="6,0" AutomationProperties.Name="Search installed wallpapers" Background="{DynamicResource DialogTile}" Foreground="{DynamicResource DialogInk}"/>
             </StackPanel>
         </DockPanel>
         <Grid Grid.Row="1">
@@ -83,7 +83,7 @@
                 <ColumnDefinition Width="5*"/>
                 <ColumnDefinition Width="3*"/>
             </Grid.ColumnDefinitions>
-            <ListBox x:Name="Wallpapers" Background="Transparent" Foreground="White" BorderThickness="0"
+            <ListBox x:Name="Wallpapers" Background="Transparent" Foreground="{DynamicResource DialogInk}" BorderThickness="0"
                      SelectionChanged="SelectionChanged" ItemContainerStyle="{StaticResource WallpaperTile}"
                      ScrollViewer.HorizontalScrollBarVisibility="Disabled" ScrollViewer.VerticalScrollBarVisibility="Disabled"
                      AutomationProperties.Name="Installed Wallpaper Engine wallpapers">

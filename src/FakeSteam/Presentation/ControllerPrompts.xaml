@@ -2,11 +2,12 @@
                     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
                     xmlns:local="clr-namespace:FakeSteam.Presentation">
     <ResourceDictionary.MergedDictionaries><ResourceDictionary Source="Scrollbars.xaml"/><ResourceDictionary Source="ToggleSwitches.xaml"/></ResourceDictionary.MergedDictionaries>
+    <SolidColorBrush x:Key="PromptInk" Color="White"/>
     <SolidColorBrush x:Key="PromptHoverBrush" Color="#30FFFFFF"/>
     <CornerRadius x:Key="PromptCornerRadius">4</CornerRadius>
     <local:SolidPromptGlyph x:Key="SolidPromptGlyph"/>
     <Style x:Key="XboxPrompt" TargetType="Button">
-        <Setter Property="Foreground" Value="White"/>
+        <Setter Property="Foreground" Value="{DynamicResource PromptInk}"/>
         <Setter Property="FontSize" Value="14"/>
         <Setter Property="Cursor" Value="Hand"/>
         <Setter Property="Template">
@@ -34,10 +35,17 @@
                                 <TextBlock Foreground="White" FontSize="11" FontWeight="SemiBold" TextAlignment="Center"
                                            Text="{Binding Path=(local:PromptInput.KeyLabel), RelativeSource={RelativeSource TemplatedParent}}"/>
                             </Border>
-                            <ContentPresenter VerticalAlignment="Center" Margin="5,0,0,0"/>
+                            <ContentPresenter x:Name="Caption" VerticalAlignment="Center" Margin="5,0,0,0"/>
                         </StackPanel>
                     </Border>
                     <ControlTemplate.Triggers>
+                        <!-- Shoulder prompts in the Switch rail have no caption. Keep the entire slot for the key. -->
+                        <Trigger Property="HasContent" Value="False">
+                            <Setter TargetName="Caption" Property="Visibility" Value="Collapsed"/>
+                            <Setter TargetName="Prompt" Property="Padding" Value="0"/>
+                            <Setter TargetName="Prompt" Property="HorizontalAlignment" Value="Center"/>
+                            <Setter TargetName="Keycap" Property="Padding" Value="4,2"/>
+                        </Trigger>
                         <Trigger Property="local:PromptInput.Keyboard" Value="True">
                             <Setter TargetName="ControllerGlyph" Property="Visibility" Value="Collapsed"/>
                             <Setter TargetName="Keycap" Property="Visibility" Value="Visible"/>

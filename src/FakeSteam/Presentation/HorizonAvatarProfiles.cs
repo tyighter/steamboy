@@ -18,7 +18,8 @@ internal sealed class HorizonAvatarProfiles
         internal string DefaultName => $"Avatar {Position + 1}";
         internal bool ReadOnly => SharedId.HasValue;
     }
-    internal sealed record Avatar(byte[]? Png, string? Manifest = null, string? Name = null, byte[]? Portrait = null);
+    internal sealed record Avatar(byte[]? Png, string? Manifest = null, string? Name = null, byte[]? Portrait = null,
+        bool CustomPortrait = false);
     private sealed record Removal(Guid Id, string Folder);
     private sealed record Index(Guid Main, Slot[] Slots, string? SyncFolder = null, Removal[]? PendingRemovals = null);
     private static readonly string[] CopyFiles =

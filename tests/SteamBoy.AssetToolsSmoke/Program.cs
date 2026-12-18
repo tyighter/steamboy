@@ -19,8 +19,8 @@ class Check
  static Type T(string name)=>typeof(Settings).Assembly.GetType("FakeSteam."+name)!;
  static object? Call(Type type,string method,object? target,params object?[] args)=>type.GetMethod(method,Flags)!.Invoke(target,args);
  static void Require(bool value,string text){if(!value)throw new Exception(text);Console.WriteLine("PASS "+text);}
- [STAThread]static void Main(string[] args){try{Run(args is ["--xmb-media-only"], args is ["--shared-workbench"], args is ["--animated-artwork"]);}catch(Exception e){Console.Error.WriteLine(e);Environment.ExitCode=1;}}
- static void Run(bool xmbMediaOnly, bool sharedWorkbench, bool animatedArtworkOnly){
+ [STAThread]static void Main(string[] args){try{Run(args is ["--xmb-media-only"], args is ["--shared-workbench"], args is ["--animated-artwork"], args is ["--case-depths"]);}catch(Exception e){Console.Error.WriteLine(e);Environment.ExitCode=1;}}
+ static void Run(bool xmbMediaOnly, bool sharedWorkbench, bool animatedArtworkOnly, bool caseDepthsOnly){
  var app=new Application{ShutdownMode=ShutdownMode.OnExplicitShutdown};var root=Path.GetFullPath(".build/asset-tools-"+Guid.NewGuid().ToString("N"));var runtime=Path.Combine(root,"library-data","runtime");Directory.CreateDirectory(runtime);File.WriteAllText(Path.Combine(root,"logo.png"),"fixture marker");var carts=Path.Combine(root,"assets","Cartridges");Directory.CreateDirectory(carts);File.Copy("assets/Cartridges/layout.json",Path.Combine(carts,"layout.json"));File.Copy("assets/Cartridges/PS5.png",Path.Combine(carts,"PS5.png"));
  var settings=Settings.Load(Path.Combine(runtime,"launcher.json")) with{ThemePath=Path.Combine(root,"assets","SteamTheme")};var game=new Game("fixture:1","Fixture Game",777001,777001,true);var custom=new SteamCollection("handheld-id","Family Handhelds",[game]);var ps5=new SteamCollection("ps5-id","PS5",[game]);
  var roleType=T("Steam.CollectionRoles");var roleRecord=T("Steam.CollectionRole");object roles=Activator.CreateInstance(roleType,Flags,null,[settings],null)!;
@@ -30,6 +30,13 @@ class Check
  roles=Activator.CreateInstance(roleType,Flags,null,[settings],null)!;Require(ConsoleRole(custom)&&!ConsoleRole(ps5),"Roles persist across reloads");
  var user=Path.Combine(root,"user");var grid=Path.Combine(user,"config","grid");Directory.CreateDirectory(grid);var poster=Path.Combine(grid,game.ArtworkId+"p.png");var logo=Path.Combine(grid,game.ArtworkId+"_logo.png");Pattern(poster,Colors.RoyalBlue,96);Pattern(logo,Colors.Orange);
  var library=new SteamLibrary(null,[],[game],user) with{Collections=[custom]};var theme=new ThemeAssets(settings,library,new LauncherLog(Path.Combine(runtime,"test.log")));
+ if (caseDepthsOnly)
+ {
+     CheckCaseDepths(root, settings, game, library);
+     CheckMediaCropControls(settings, game, library with { Collections = [new SteamCollection("ps5-preview", "PS5", [game])] }, caseSides: true);
+     app.Shutdown();
+     return;
+ }
  if (animatedArtworkOnly) { CheckAnimatedArtwork(settings, game, library); app.Shutdown(); return; }
  if (xmbMediaOnly) { CheckXmbMediaPlacement(settings, library, game); app.Shutdown(); return; }
  if (sharedWorkbench)
@@ -40,6 +47,7 @@ class Check
      return;
  }
  Require((string)Call(typeof(ThemeAssets),"CasePlatform",theme,game,library.Collections)! =="gba","Explicit console role drives box platform materials");Require((string)Call(T("Presentation.CartridgeVisual"),"MediaTemplate",null,game,theme,library.Collections)! =="gba","Explicit console role drives cartridge assignment");
+ CheckCaseDepths(root, settings, game, library);
  CheckOverlays(root, theme, settings, game, poster, library);
  CheckCollectionEdits(settings, game, library);
  CheckPcAndMediaPreferences(settings, game, library, poster);
@@ -93,6 +101,49 @@ class Check
  Require(File.ReadAllText(layout)==original,"Saving a crop leaves shared template settings intact");
  SetRole(custom,"automatic");Require(!ConsoleRole(custom),"Returning to Automatic removes the custom role");app.Shutdown();Console.WriteLine("PASS asset tools backend checks");
  }
+ static void CheckCaseDepths(string root, Settings settings, Game game, SteamLibrary library)
+ {
+     var folder = Path.Combine(root, "depths");
+     var spine = Path.Combine(folder, "Spines", "test");
+     Directory.CreateDirectory(spine);
+     File.WriteAllText(Path.Combine(folder, "Spines", "index.json"),
+         """[{"key":"fixture:1","folder":"test","depth":0.459,"rotation":90}]""");
+     var themePath = Directory.CreateDirectory(Path.Combine(folder, "theme")).FullName;
+     File.WriteAllText(Path.Combine(themePath, "spines.css"),
+         """[data-id="777002"] { background: url("spines/test.png"); --game-box-depth: 16cqh; }""");
+     var options = Path.Combine(spine, "spine.json");
+     var config = settings with { ThemePath = themePath, SpineLibrary = Path.GetDirectoryName(spine), Games = new() };
+     var assets = new ThemeAssets(config, library, new LauncherLog(Path.Combine(folder, "test.log")));
+     const double mm = 2.4 / 190;
+     bool Close(double actual, double expected) => Math.Abs(actual - expected) < 1e-8;
+     Require(Close(assets.Get(game).Depth, 25 * mm) && assets.Get(game).SpineRotation == 90,
+         "A custom GBA collection sets thickness independently of imported spine dimensions");
+     var pc = game with { Key = "shortcut:777002", ArtworkId = 777002 };
+     Require(Close(assets.Get(pc).Depth, 14 * mm), "A legacy CSS spine cannot resize a PC shortcut");
+     foreach (var (name, thickness) in new (string, int)[] {
+         ("Nintendo Switch", 10), ("Switch 2", 10), ("PlayStation 2", 14), ("Nintendo GameCube", 14),
+         ("Nintendo Game Boy Advance", 25), ("Nintendo 64", 32), ("SNES", 32), ("Nintendo 3DS", 12),
+         ("PS5", 15), ("Sega Dreamcast", 10), ("Steam", 14), ("Epic Games", 14), ("Non-Steam", 14) })
+     {
+         config.Games[game.Key] = new GameSettings { Platform = name };
+         var key = Call(typeof(LauncherWindow), "GameBoxKey", null, game, assets, library.Collections, true, game.Name, null)!;
+         var model = Call(T("Presentation.GameCase"), "Prepared", null, key)!;
+         var mesh = (Model3DGroup)model.GetType().GetProperty("Main")!.GetValue(model)!;
+         Require(Close(mesh.Bounds.SizeZ, thickness * mm) && Close(mesh.Bounds.SizeY, 2.4) && Close(mesh.Bounds.SizeX, 1.6),
+             $"{name} mesh has {thickness} mm depth and unchanged front dimensions");
+     }
+     config.Games.Clear();
+     foreach (var old in new[] { .22, .459 })
+     {
+         File.WriteAllText(options, new JsonObject { ["depth"] = old, ["steamLogo"] = false, ["rotation"] = 180 }.ToJsonString());
+         Require(Close(assets.Get(game).Depth, 25 * mm) && assets.Get(game).SpineRotation == 180,
+             "Old workbench saves follow platform thickness and retain rotation");
+     }
+     File.WriteAllText(options, """{"depth":0.22,"steamLogo":false,"depthOverride":true}""");
+     Require(Close(assets.Get(game).Depth, .22), "An explicit thickness can still match the old default");
+     var flat = Call(typeof(LauncherWindow), "GameBoxKey", null, game, assets, library.Collections, false, game.Name, null)!;
+     Require((double)flat.GetType().GetProperty("Depth")!.GetValue(flat)! == 0, "Flat covers remain flat");
+ }
  static void CheckMediaCropControls(Settings settings, Game game, SteamLibrary library, bool caseSides = false)
  {
      var log = new LauncherLog(Path.Combine(settings.BaseDirectory, "crop-test.log"));
@@ -138,6 +189,11 @@ class Check
                      Navigate(sheet, "Details");
                      if (tab == 1)
                      {
+                         rows.SelectedIndex = 8;
+                         Navigate(sheet, "Next");
+                         Require(Equals(ActionButton(8).Content, "Thickness: 16 mm (Custom)"), "Workbench adjusts PS5 thickness in millimetres");
+                         Navigate(sheet, "Play");
+                         Require(Equals(ActionButton(8).Content, "Thickness: 15 mm (Auto)"), "Selecting thickness restores platform sizing");
                          var choose = ChooseCaseLocalImage(sheet);
                          ActionButton(0).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
                          await choose;
@@ -238,6 +294,9 @@ class Check
      if (caseSides)
      {
          var updated = new ThemeAssets(settings, library, log).Get(game);
+         var path = Path.Combine((string)Call(typeof(ThemeAssets), "EditableSpineFolder", theme, game)!, "spine.json");
+         Require(updated.Depth == original.Depth && JsonNode.Parse(File.ReadAllText(path))!["depth"] is null,
+             "Saving artwork in Auto mode does not pin the current thickness");
          SpineAlignment Adjusted(SpineAlignment previous) => previous with
          {
              Y = Math.Clamp(previous.Y - .05, -1, 1),
@@ -641,9 +700,9 @@ class Check
          {
              Require(ReferenceEquals(type.GetProperty("CollectionToEdit", Flags)!.GetValue(launcher), collection),
                  "An open Standard collection can be edited from its games shelf");
-             Require(Equals(((Button)Get("SteamButton")!).Content, "Edit collection") &&
+             Require(Equals(((Button)Get("SteamButton")!).Content, "Edit avatar") &&
                  Equals(((Button)Get("XButton")!).Content, "Play"),
-                 "The collection footer offers editing on Y and playing on X");
+                 "The collection footer offers avatar editing on Y and playing on X");
          }
          var row = Get(shelf == "Recent" ? "Cases" : "MembersRow")!;
          var index = shelf == "Recent" ? 1 : 0;
@@ -676,6 +735,9 @@ class Check
                      var redrawn = details ? ReferenceEquals(detailPoster.Source, expected) &&
                          HasCoverTexture((FrameworkElement)Get("DetailCaseHost")!, expected) :
                          tile is not null && !ReferenceEquals(before, tile) && HasCoverTexture(tile, expected);
+                     // RefreshCovers keeps the old mesh visible until the replacement is
+                     // ready on a later frame, even after the editor finishes saving.
+                     if (!details && !redrawn && toggle.Elapsed < TimeSpan.FromSeconds(1)) return;
                      var saved = Call(edits.GetType(), "Get", edits, collection)!;
                      var sameLibrary = ReferenceEquals(assets, Get("theme")) && ReferenceEquals(snapshot, Get("library"));
                      var sameSelection = ReferenceEquals(collection, Get("openCollection")) &&
@@ -1326,7 +1388,7 @@ class Check
          var top = Origin(metadata);
          Require(logo.ActualHeight > 0 && metadata.ActualHeight > 0 && buttons.ActualHeight > 0 &&
              Math.Abs(Origin(logo).Y + logo.ActualHeight + 8 - top.Y) < 2 &&
-             Math.Abs(top.Y + metadata.ActualHeight + 8 - Origin(buttons).Y) < 2,
+             Math.Abs(top.Y + metadata.ActualHeight + (xmb ? 22 : 18) - Origin(buttons).Y) < 2,
              $"{theme} details place the logo above metadata and metadata above the buttons");
      }
  }

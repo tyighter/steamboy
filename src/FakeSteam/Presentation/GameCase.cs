@@ -24,6 +24,22 @@ internal static partial class GameCase
     internal const double SelectedArtworkYaw = 20;
     internal const double DefaultCartridgeTilt = 30;
     private const double FieldOfView = 25, Tilt = -8, HalfWidth = .8, HalfHeight = 1.2;
+    // All covers share a poster height. Use one scale for thickness so a 10 mm
+    // case stays 10/14 as deep as a DVD, even with different artwork crops.
+    internal const double UnitsPerMillimetre = 2 * HalfHeight / 190;
+
+    internal static double PlatformDepth(string platformKey) => UnitsPerMillimetre * (platformKey switch
+    {
+        "switch" or "switch2" or "psvita" or "ps1" or "dreamcast" => 10,
+        "3ds" or "xboxone" or "xboxseries" => 12,
+        "ps3" or "ps4" or "ps5" => 15,
+        "saturn" => 24,
+        "gb" or "gbc" or "gba" or "nes" or "genesis" or "mastersystem" or "gamegear" => 25,
+        "snes" or "n64" => 32,
+        // Standard DVD cases, including PS2, GameCube, Wii, Xbox, and all PC stores.
+        _ => 14
+    });
+
     private const double OutlineX = .113, OutlineY = 1.313, OutlineZ = .008;
     private const double CornerRadius = .028;
     private static readonly Point3D CameraPosition = new(0, -.16, 7);

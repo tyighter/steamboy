@@ -85,7 +85,9 @@ public partial class LauncherWindow
     {
         var active = screenshotterGame is not null && Selected?.Key == screenshotterGame;
         ScreenshotterPrompt.Content = active ? "Screenshotter ON" : "Screenshotter";
-        ScreenshotterPrompt.Foreground = active ? Brushes.LightGreen : Brushes.White;
+        ScreenshotterPrompt.Foreground = switchEnabled && !desktopMode && !switchDark
+            ? active ? Brushes.DarkGreen : DetailBackPrompt.Foreground
+            : active ? Brushes.LightGreen : Brushes.White;
     }
 
     private GameScreenshots NewScreenshotSession(Game game)

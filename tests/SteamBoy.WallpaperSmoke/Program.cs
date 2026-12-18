@@ -14,7 +14,12 @@ class Check {
  [STAThread]static void Main(string[] args){
   try{
    var app=new Application{ShutdownMode=ShutdownMode.OnExplicitShutdown};var root=Path.GetFullPath(".build/wallpaper-options-test");Directory.CreateDirectory(root);
-   if(args is ["--capture",var executable,var project]){CheckLiveCapture(executable,project);return;}
+   if(args is ["--capture" or "--lifecycle",var executable,var project])
+   {
+      CheckLiveCapture(executable,project,args[0]=="--lifecycle");
+      return;
+   }
+   CheckBackgroundWindow();
    var folder=Path.Combine(root,"steamapps/workshop/content/431960/1234");Directory.CreateDirectory(folder);
    File.WriteAllText(Path.Combine(folder,"project.json"),"""{"title":"Controller options test","type":"scene","preview":"preview.gif","general":{"properties":{"accent":{"type":"color","text":"Accent color","value":"1 0 0"},"clock":{"type":"bool","text":"Clock","value":true},"speed":{"type":"slider","text":"Speed","value":5,"min":0,"max":10,"step":0.5},"look":{"type":"combo","text":"Appearance","value":1,"options":[{"label":"Night","value":1},{"label":"Day","value":2}]}}}}""");
    // Two GIF frames with an entirely black opener followed by a red image.
@@ -173,37 +178,78 @@ class Check {
     }
  }
 
- static void CheckLiveCapture(string executable,string project)
+ static object? StaticCall(string type,string method,params object[] args) =>
+    assembly.GetType("FakeSteam."+type)!.GetMethod(method,BindingFlags.Static|BindingFlags.NonPublic)!.Invoke(null,args);
+ static object? Renderer(string method,params object[] args) => StaticCall("Presentation.WallpaperImport",method,args);
+ static void CheckBackgroundWindow()
  {
-    var window=new Window{Width=320,Height=240,WindowStyle=WindowStyle.None,ShowActivated=false,
-       ShowInTaskbar=false,WindowStartupLocation=WindowStartupLocation.Manual,Left=100,Top=100,
-       Topmost=true,Background=Brushes.Black};
+    var name=(string)Renderer("NewRendererTitle")!;
+    Require((bool)Renderer("IsRendererTitle",name)! && (bool)Renderer("IsRendererTitle","SteamBoy live wallpaper")! &&
+       !(bool)Renderer("IsRendererTitle",name+"x")! && name!=(string)Renderer("NewRendererTitle")!,
+       "Unique renderer names, legacy cleanup and strict matching");
+    var window = new Window {Title=name,Width=320,Height=240,ShowActivated=false,Left=-8000,Top=0,
+       WindowStartupLocation=WindowStartupLocation.Manual,WindowStyle=WindowStyle.None};
     window.Loaded+=async (_,_) =>
     {
-       try{await CheckEngine(executable,project,window);}
+       try
+       {
+          var hwnd=new System.Windows.Interop.WindowInteropHelper(window).Handle;
+          Require(!(bool)Renderer("IsRendererWindow",hwnd,name)!, "A matching title from another process is left alone");
+          var bounds=StaticCall("Windows.Desktop","BackgroundWindowBounds",window)!;
+          await Task.Run(() => (Task)StaticCall("Windows.Desktop","PlaceBackgroundWindow",hwnd,bounds,CancellationToken.None)!);
+          Require((bool)StaticCall("Windows.Desktop","IsBackgroundWindow",hwnd)!,
+             "Renderer stays shown offscreen, nonactivating and excluded from taskbar and Alt+Tab");
+       }
+       catch(Exception exception){Console.Error.WriteLine(exception);Environment.ExitCode=1;}
+       finally{window.Close();}
+    };
+    window.ShowDialog();
+ }
+ static void CheckLiveCapture(string executable,string project,bool lifecycle)
+ {
+    var window=new Window{Width=320,Height=240,WindowStyle=WindowStyle.None,ShowActivated=false,
+       ShowInTaskbar=false,WindowStartupLocation=WindowStartupLocation.Manual,Left=-8000,Top=0,
+       Background=Brushes.Black};
+    window.Loaded+=async (_,_) =>
+    {
+       try{await CheckEngine(executable,project,window,lifecycle);}
        catch(Exception exception){Console.Error.WriteLine(exception);Environment.ExitCode=1;}
        finally{window.Close();}
     };
     window.ShowDialog();
  }
 
- static async Task CheckEngine(string executable,string project,Window launcher)
+ static async Task CheckEngine(string executable,string project,Window launcher,bool lifecycle)
  {
-    var import=assembly.GetType("FakeSteam.Presentation.WallpaperImport")!;
     var desktop=assembly.GetType("FakeSteam.Windows.Desktop")!;
-    var name="SteamBoy smoke "+Guid.NewGuid().ToString("N")[..10];
-    var cmd=import.GetMethod("Command",BindingFlags.Static|BindingFlags.NonPublic)!;
-    using var timeout=new CancellationTokenSource(TimeSpan.FromSeconds(18));
-    cmd.Invoke(null,new object[]{executable,new[]{"-control","openWallpaper","-file",project,"-playInWindow",name,
-       "-width","320","-height","240","-borderless","true","-activate","false","-x","-4096"}});
+    var name=(string)Renderer("NewRendererTitle")!;
+    using var timeout=new CancellationTokenSource(TimeSpan.FromSeconds(30));
+    var bounds=(System.Drawing.Rectangle)StaticCall("Windows.Desktop","BackgroundWindowBounds",launcher)!;
+    var log=new LauncherLog(Path.GetFullPath(".build/scene-capture.log"));
+    var hwnd=IntPtr.Zero;
+    await (Task)Renderer("EnsureRendererRunning",executable,timeout.Token)!;
     try
     {
-       var hwnd=await (Task<IntPtr>)import.GetMethod("FindRendererWindow",BindingFlags.Static|BindingFlags.NonPublic)!
-          .Invoke(null,new object[]{name,timeout.Token})!;
-       var virtualLeft = (int)SystemParameters.VirtualScreenLeft;
-       var bounds = new System.Drawing.Rectangle(virtualLeft - 4096, 100, 320, 240);
+       await (Task)Renderer("OpenRendererWindow",executable,project,name,bounds)!;
+       hwnd=await (Task<IntPtr>)Renderer("FindRendererWindow",name,timeout.Token)!;
        var place = desktop.GetMethod("PlaceBackgroundWindow",BindingFlags.Static|BindingFlags.NonPublic)!;
        await Task.Run(() => (Task)place.Invoke(null, [hwnd, bounds, timeout.Token])!, timeout.Token);
+       Require((bool)StaticCall("Windows.Desktop","IsBackgroundWindow",hwnd)!, "Live scene stays offscreen and out of the task switcher");
+       if(lifecycle)
+       {
+          for(var i=0;i<3;i++)
+          {
+             var pending=(string)Renderer("NewRendererTitle")!;
+             try { await (Task)Renderer("OpenRendererWindow",executable,project,pending,bounds)!; }
+             finally { await (Task)Renderer("CloseRendererWindow",executable,pending,log,true)!; }
+             await Task.Delay(500);
+             Require((IntPtr)Renderer("FindOwnedRenderer",pending)! == IntPtr.Zero &&
+                (bool)Renderer("IsRendererWindow",hwnd,name)! &&
+                (bool)StaticCall("Windows.Desktop","IsBackgroundWindow",hwnd)!,
+                "Cancelling a new scene leaves only the original background renderer intact");
+          }
+          return;
+       }
        var captureType=assembly.GetType("FakeSteam.Presentation.WallpaperWindowCapture")!;
        var read=captureType.GetMethod("ReadFrame")!;
        var present=captureType.GetMethod("TryPresent",BindingFlags.Static|BindingFlags.NonPublic)!;
@@ -247,7 +293,11 @@ class Check {
           }
        },timeout.Token);
     }
-    finally{cmd.Invoke(null,new object[]{executable,new[]{"-control","closeWallpaper","-location",name}});}
+    finally
+    {
+       await (Task)Renderer("CloseRendererWindow",executable,name,log,hwnd==IntPtr.Zero)!;
+       Require((IntPtr)Renderer("FindOwnedRenderer",name)! == IntPtr.Zero,"Live scene window closed");
+    }
  }
  static object? Field(object o,string n)=>o.GetType().GetField(n,Flags)!.GetValue(o);
  static object? Invoke(object o,string n,params object[] args)=>o.GetType().GetMethod(n,Flags)!.Invoke(o,args);

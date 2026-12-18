@@ -39,7 +39,20 @@ class Battle:
         ......124556651....
         ........144441.....
         """)
-        if self.short_peak:
+        if self.pompom:
+            motif(im,21,0,"""
+            ......1ddd1........
+            .....1ddddd1.......
+            ......1ddd1........
+            .....111111111.....
+            ....17777eeeeee1...
+            ...177eeeeeeeeee1..
+            ..17eeeeeeeeeeeee1.
+            .1ffffffffffffffff1
+            .1ff1ff1ff1ff1ff1f1
+            ..1111111111111111.
+            """)
+        elif self.short_peak:
             motif(im,22,0,"""
             ......ddddd.........
             ....ddeeeeedd.......
@@ -70,7 +83,10 @@ class Battle:
             ..d22dd55666655dd....
             """)
             if self.striped:d.line((23,5,36,4),15)
-            if self.emblem:motif(im,30,2,'.77 77. .77 .7.')
+            if self.badge is not None:
+                for row, pixels in enumerate(self.badge):
+                    for col, ink in enumerate(pixels):
+                        if ink:d.point((31-len(pixels)//2+col,2+row),int(ink))
         elif self.hat:
             motif(im,19,1,"""
             .......dddddd.......
@@ -88,17 +104,17 @@ class Battle:
         # duty as the brow, with a lighter lower edge to separate the iris.
         if self.short_peak:
             motif(im,23,8,'deeeeeeeeeeeeeedd ddd22555555555ddd')
-        elif self.hat and not self.brim:
+        elif self.hat and not self.brim and not self.pompom:
             motif(im,23,8,'..dddeeeeedddd1 ..2256666666661')
         if self.beard:
             motif(im,26,13,"""
-            225666666661
-            122226656221
-            .1222222221
-            ..12266621
-            ...122221
+            bb5666666661
+            1bb5666665b1
+            .1bbbbbbbb1
+            ..1bb666b1
+            ...1bbbb1
             .....111
-            """)
+            """,b=self.beard_ink)
         else:
             motif(im,28,13,"""
             .56666666
@@ -106,7 +122,15 @@ class Battle:
             ..564445
             ...5665
             """)
-        if self.specs:
+        if self.round_lenses:
+            motif(im,26,9,"""
+            .ggg...ggg.
+            g7llg6g7llg
+            glllggglllg
+            glllg6glllg
+            .ggg565ggg.
+            """,g=self.frames,l=self.lens)
+        elif self.specs:
             motif(im,24,10,"""
             .gggggg66gggg.
             ..g7716gg67166g
@@ -114,8 +138,8 @@ class Battle:
             ...sss56665ss.
             """,g=self.frames,s=4 if self.frames==1 else self.frames)
             if self.shades:
-                motif(im,26,11,'g7111gg711g10 g1111gg111g10 .ggg.66ggg.',g=self.frames)
-            if self.frames==1:
+                motif(im,26,11,'g7lllgg7llg10 gllllgglllg10 .ggg.66ggg.',g=self.frames,l=self.lens)
+            if self.frames==1 and not self.shades:
                 for x in (29,35):
                     d.point((x,10),3)
                 d.point((32,11),3)
@@ -126,6 +150,8 @@ class Battle:
                 d.line((x-1,11,x-1,12),7)
 
         self.hair.draw(im,'front')
+        if self.goggles and not self.round_lenses:
+            motif(im,25,10,'..1111..1111. 117lll117lll1 .1llll11llll1 ..1111661111.',l=self.lens)
 
     def _arm(self,im,points,left):
         # A joint is shared by both tapered sections. The skin and the sleeve
@@ -253,7 +279,7 @@ class Battle:
         # underneath this layer, so it disappears cleanly into the chest.
         fill(1,(-13,15),(-10,3),(-7,-4),(-4,-7),(5,-9),(10,-6),
              (10,-2),(7,2),(4,8),(2,15))
-        fill(11,(-12,15),(-9,3),(-6,-4),(-3,-6),(5,-8),(9,-5),
+        fill(12 if self.garment.panels else 11,(-12,15),(-9,3),(-6,-4),(-3,-6),(5,-8),(9,-5),
              (9,-2),(6,2),(3,8),(1,15))
         fill(10,(-3,-4),(5,-7),(8,-4),(7,0),(3,6),(1,13),
              (-5,14),(-3,6))
@@ -266,7 +292,7 @@ class Battle:
         # curves away around the back instead of crossing the visible chest.
         self._neck(im,2)
         seam(1,(-8,-5),(-3,-3),(2,-4),(6,-7),w=4)
-        seam(12,(-8,-6),(-3,-4),(2,-5),(5,-7),w=2)
+        seam(10 if self.garment.panels or self.garment.plain_collar else 12,(-8,-6),(-3,-4),(2,-5),(5,-7),w=2)
 
         # The foreshortened pack sits behind the upper arm. Keep the clasp
         # and leading edge visible so the change in orientation reads at 1x.
@@ -349,7 +375,7 @@ class Battle:
         # Collar just behind the nape.
         self._neck(im,phase)
         seam(1,4,(-7,ny),(0,ny+3),(7,ny))
-        seam(12,2,(-7,ny),(0,ny+3),(7,ny))
+        seam(10 if self.garment.panels or self.garment.plain_collar else 12,2,(-7,ny),(0,ny+3),(7,ny))
         shift=[1,-5,-2,0][phase]
         def bag(x,y):return point(x+shift,y)
         def line(c,w,*pts):L([bag(*p) for p in pts],c,w)
@@ -438,7 +464,8 @@ class Battle:
         self.garment.fabric(im,(17,22,44,36))
         self.garment.chest(im)
         if not self.garment.pattern:
-            L((27,21,32,24,36,21),12,2)
+            plain=self.garment.panels or self.garment.plain_collar
+            L((27,21,32,24,36,21),11 if plain else 12,1 if plain else 2)
         if self.garment.zipper:
             motif(im,25,19,'...cc......cc .cccc.....ccc 1ccc.......cc .cc.........c')
             L((29,23,31,24),11)
@@ -448,5 +475,13 @@ class Battle:
         head=self.image(64,64)
         self.face(head)
         stamp(im,head.crop((19,0,42,21)),19,2)
+        if self.hair.visible:
+            # A tapered lock beside the jaw can leave a one-pixel hole
+            # once the head is joined to the neck. Keep open gaps intact.
+            pixels=im.load()
+            for y in range(16,22):
+                for x in range(20,42):
+                    if pixels[x,y]==0 and pixels[x-1,y] and pixels[x+1,y] and pixels[x,y-1] and pixels[x,y+1]:
+                        pixels[x,y]=2
         return im
 

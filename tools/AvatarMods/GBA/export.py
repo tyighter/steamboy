@@ -11,6 +11,10 @@ ANGLES = (0, 45, 90, 135, 180, -135, -90, -45)
 SIZES = {"walk": (128, 96), "run": (128, 96), "front": (64, 64), "back": (256, 64)}
 
 
+# Only the four indexed sheets in SIZES are inputs to the FireRed patcher.
+SHEETS = (*SIZES, "adventure")
+
+
 def digest(data):
     return hashlib.sha256(data).hexdigest()
 
@@ -32,6 +36,7 @@ def read_json(path):
 def render(path):
     from appearance import Model
     from trainer import Artist
+    import adventure
     artist = Artist(Model(path))
     images = {}
     for name in ("walk", "run"):
@@ -44,6 +49,7 @@ def render(path):
     images["back"] = artist.image(*SIZES["back"])
     for i in range(4):
         images["back"].paste(artist.rear(i), (64*i, 0))
+    images["adventure"] = adventure.render(artist)
     return images
 
 
@@ -55,7 +61,7 @@ def export(glb, force=False):
     receipt = read_json(output / "index.json")
     if not force and receipt.get("source") == identity and all(
             (output / (k+".png")).is_file() and
-            digest((output / (k+".png")).read_bytes()) == receipt.get(k) for k in SIZES):
+            digest((output / (k+".png")).read_bytes()) == receipt.get(k) for k in SHEETS):
         print("Verified existing avatar sprite sheets.")
         return output, receipt
     images = render(glb)
@@ -64,17 +70,22 @@ def export(glb, force=False):
         stage = Path(tmp)
         for name, image in images.items():
             file = stage / (name+".png")
-            if (image.mode != "P" or image.size != SIZES[name] or image.getextrema()[1] > 15
+            if name == "adventure":
+                if image.mode != "RGBA" or image.size != (64,256):
+                    raise ValueError("Invalid Adventure sheet")
+                image.save(file)
+            elif (image.mode != "P" or image.size != SIZES[name] or image.getextrema()[1] > 15
                     or image.getpalette() != images["front"].getpalette()):
                 raise ValueError("Invalid GBA sheet: " + name)
-            image.save(file, bits=4, transparency=0)
+            else:
+                image.save(file, bits=4, transparency=0)
             receipt[name] = digest(file.read_bytes())
         save_json(stage / "index.json", receipt)
         if digest(glb.read_bytes()) != identity["model"]:
             raise ValueError("Avatar changed during rendering.")
-        for name in [k+".png" for k in SIZES] + ["index.json"]:
+        for name in [k+".png" for k in SHEETS] + ["index.json"]:
             (stage / name).replace(output / name)
-    print("Exported walk, run, trainer and throw sheets.")
+    print("Exported walk, run, trainer, throw and Adventure sheets.")
     return output, receipt
 
 

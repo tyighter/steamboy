@@ -56,6 +56,7 @@ public partial class LauncherWindow
         if(!bladesEnabled||desktopMode||detailsOpen||theme is null)return;
         HomeScroll.Visibility=HomeTitleHost.Visibility=HoverLayer.Visibility=Visibility.Hidden;SceneSurface.Effect=null;
         LoadBladesProfile();RefreshBladesAccountStatistics();
+        BladesView.ProfilePortrait = ProfilePortrait;
         BladesView.AccountStatistics=bladesStatistics;BladesView.InstalledGames=library.Games.Where(g=>g.IsShortcut||g.InstallDirectory is not null).Select(g=>g.Key).Distinct().Count();
         var collectionList=bladesPage==0&&!bladesInCollection;
         var entries=collectionList?BrowseCollections.Select(c=>new BladeTile(c.Name,theme.CollectionCover(c))).ToArray():
@@ -158,13 +159,12 @@ public partial class LauncherWindow
                     performance.BeginInteraction();
                     PlayButton.Content=bladesFocus==0?GameActionLabel:"Details";
                     PlayButton.IsEnabled=Selected is not null;
-                    XButton.Content=Selected is null?"Refresh":GameActionLabel;
+                    XButton.Content=GameActionLabel;
                     QueueArtworkPrediction();
                     _=RefreshPrimaryAction();
                 }
                 else Render(true);
                 return true;
-            case PadAction.X when Selected is null:return true;
             default:return false;
         }
     }

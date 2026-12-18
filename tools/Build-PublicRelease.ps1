@@ -53,7 +53,18 @@ License notices: https://github.com/yt-dlp/yt-dlp/blob/2026.10.26/THIRD_PARTY_LI
 $nativeSymbols = Join-Path $stage 'libSkiaSharp.pdb'
 if (Test-Path -LiteralPath $nativeSymbols -PathType Leaf) { Remove-Item -LiteralPath $nativeSymbols }
 & (Join-Path $PSScriptRoot 'Publish-AvatarMods.ps1') -Destination $stage -PackageSource $PackageSource
-$modFiles = Get-Content -LiteralPath (Join-Path $PSScriptRoot 'AvatarMods/package.txt')
+$modFiles = @(Get-Content -LiteralPath (Join-Path $PSScriptRoot 'AvatarMods/package.txt'))
+. (Join-Path $PSScriptRoot 'AvatarMods/AvatarPython.ps1')
+$modFiles += "tools/AvatarMods/$script:AvatarPythonAsset"
+$modFiles += @(Get-ChildItem -LiteralPath (Join-Path $stage 'tools/AvatarMods/wheels') -File -Filter '*.whl' |
+    ForEach-Object { "tools/AvatarMods/wheels/$($_.Name)" })
+@"
+SteamBoy includes the unmodified CPython 3.11 Windows x64 runtime from Astral's
+python-build-standalone project. The runtime archive contains its license notices.
+Upstream artifact: $script:AvatarPythonUrl
+Source and build recipes: https://github.com/astral-sh/python-build-standalone
+SHA-256: $script:AvatarPythonSha256
+"@ | Set-Content -LiteralPath (Join-Path $licenses 'avatar-python-source-and-licenses.txt')
 $allowlist = '^(SteamBoy\.(exe|dll|deps\.json|runtimeconfig\.json|Update\.ps1)|Microsoft\.Web\.WebView2\.(Core|WinForms|Wpf)\.(dll|xml)|ScreenRecorderLib\.(dll|xml|pdb)|(lib)?SkiaSharp\.dll|Microsoft\.Windows\.SDK\.NET\.dll|WinRT\.Runtime\.dll|WebView2Loader\.dll|startup\.wav|library-data\\runtime\\tools\\yt-dlp-2026\.10\.26\.exe|START-HERE\.md|licenses\\[^\\]+\.txt|assets\\(Collection Covers|consoles_wf|no steam logos|Workbench)\\[^\\]+\.png|assets\\(overlays|Adventure)\\.+\.png|assets\\Cartridges\\([^\\]+\.png|layout\.json)|runtimes\\win-x64\\native\\WebView2Loader\.dll)$'
 foreach ($file in Get-ChildItem -LiteralPath $stage -Recurse -File) {
     $relative = $file.FullName.Substring($stage.Length + 1)

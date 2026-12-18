@@ -23,11 +23,13 @@ internal sealed class HorizonAvatarEditor : Window
     internal const string Location = "https://steamboy-avatar.invalid/editor.html";
     private const string CreditUrl = "https://360sona.com/";
     // The public /games response has names and counts, but no Xbox title IDs for the banner art.
-    private static readonly Lazy<JsonElement> CollectionTitles = new(() =>
+    private static readonly Lazy<JsonElement> CollectionTitles = new(() => ReadCatalog("Titles"));
+    private static readonly Lazy<JsonElement> CollectionGroups = new(() => ReadCatalog("Groups"));
+    private static JsonElement ReadCatalog(string name)
     {
-        using var stream = typeof(HorizonAvatarEditor).Assembly.GetManifestResourceStream("SteamBoy.AvatarCollectionTitles.json")!;
+        using var stream = typeof(HorizonAvatarEditor).Assembly.GetManifestResourceStream($"SteamBoy.AvatarCollection{name}.json")!;
         return JsonSerializer.Deserialize<JsonElement>(stream);
-    });
+    }
     private const string PngPrefix = "data:image/png;base64,";
     private const string OutfitDesignations = "horizon-outfit-designations.json";
     private static readonly string[] OutfitSlots = HorizonAvatarProfiles.OutfitSlots.Select(slot => slot.Key).ToArray();
@@ -202,8 +204,10 @@ internal sealed class HorizonAvatarEditor : Window
                                     PostToEditor(JsonSerializer.Serialize(new
                                         {
                                             kind = "start", manifest = avatar?.Manifest, name = avatar?.Name, slot.DefaultName,
+                                            photo = !exportOnly && avatar?.CustomPortrait == true ? avatar.Portrait : null,
                                             storageKey = slot.Legacy ? "" : slot.Id.ToString("N") + "-",
                                             collectionTitles = exportOnly ? (JsonElement?)null : CollectionTitles.Value,
+                                            collectionGroups = exportOnly ? (JsonElement?)null : CollectionGroups.Value,
                                             openAccount, runtimePage, exportModel, assignedOutfits, outfitSlot, exportOnly, canDelete,
                                             keyboard = settings.Input == "keyboard" || PromptInput.GetKeyboard(owner)
                                         },
@@ -275,7 +279,18 @@ internal sealed class HorizonAvatarEditor : Window
                                     await Task.Run(() => CheckExport(dataDirectory, runtimeHash, root, false), token))
                                 {
                                     if (token.IsCancellationRequested) return;
-                                    log.Write("Avatar unchanged. Verified saved portraits, model and outfit exports.");
+                                    if (root.TryGetProperty("photo", out var photo) && photo.ValueKind == JsonValueKind.String)
+                                    {
+                                        // The pose and framing affect only the photo. Keep the verified standing image and GLBs.
+                                        saving = true;
+                                        try
+                                        {
+                                            await save(avatar with { Portrait = ReadPortrait(photo), CustomPortrait = true }, token);
+                                            await Task.Run(() => CheckExport(dataDirectory, runtimeHash, root, true), token);
+                                        }
+                                        finally { saving = false; }
+                                    }
+                                    else log.Write("Avatar unchanged. Verified saved portraits, model and outfit exports.");
                                     // The mod updater can still repair a missing or failed installation.
                                     modelsSaved();
                                     DialogResult = true;
@@ -429,7 +444,8 @@ internal sealed class HorizonAvatarEditor : Window
         };
         var leftHeld = true;
         var rightHeld = true;
-        Activated += (_, _) => { leftHeld = rightHeld = true; };
+        var stickHeld = true;
+        Activated += (_, _) => { leftHeld = rightHeld = stickHeld = true; };
         Deactivated += (_, _) =>
         {
             if (!closingEditor && editorWeb is { } web) _ = TurnPreview(web, 0);
@@ -452,6 +468,9 @@ internal sealed class HorizonAvatarEditor : Window
             var controller = pad.Snapshots.FirstOrDefault(item => item.Id == pad.ActiveControllerId);
             bool left = TriggerPressed(controller?.LeftTrigger ?? 0, ref leftHeld);
             bool right = TriggerPressed(controller?.RightTrigger ?? 0, ref rightHeld);
+            bool stickDown = (controller?.Buttons & 0x0080) is 0x0080;
+            bool random = stickDown && !stickHeld;
+            stickHeld = stickDown;
             if (editorWeb is not { } web || browser.Visibility != Visibility.Visible)
             {
                 if (action == PadAction.Exit) Close();
@@ -473,6 +492,8 @@ internal sealed class HorizonAvatarEditor : Window
                 PadAction.AddTrailer => "tab-left",
                 PadAction.Details => "tab-right",
                 PadAction.Steam => "favourite",
+                PadAction.ManageGame => "undo",
+                _ when random => "random",
                 _ => left == right ? null : left ? "page-left" : "page-right"
             };
             _ = TurnPreview(web, controller?.RightX ?? 0);
@@ -892,12 +913,18 @@ internal sealed class HorizonAvatarEditor : Window
         if (png.Length > SteamGridDb.MaxImageBytes) throw new IOException("The avatar preview is too large.");
         var name = message.GetProperty("name").GetString()?.Trim();
         if (name?.Length > 48) throw new IOException("The avatar name is too long.");
-        var portraitUrl = message.GetProperty("portrait").GetString();
+        return new(png, manifest, name, ReadPortrait(message.GetProperty("portrait")),
+            message.TryGetProperty("customPortrait", out var custom) && custom.GetBoolean());
+    }
+
+    private static byte[] ReadPortrait(JsonElement value)
+    {
+        var portraitUrl = value.GetString();
         if (portraitUrl is null || !portraitUrl.StartsWith(PngPrefix, StringComparison.Ordinal))
             throw new IOException("360sona did not supply a valid face portrait.");
         var portrait = Convert.FromBase64String(portraitUrl[PngPrefix.Length..]);
         if (portrait.Length > SteamGridDb.MaxImageBytes) throw new IOException("The avatar face portrait is too large.");
-        return new(png, manifest, name, portrait);
+        return portrait;
     }
 }
 

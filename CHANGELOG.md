@@ -1,5 +1,29 @@
 # Changelog
 
+## 0.1.14
+
+### Search and game controls
+
+- Press **Menu/Start** or **F3** in any fullscreen theme to search. Matching covers appear above the keyboard as you type. Search uses the same console assignments as game cases, including for recompilations.
+- Press **Up** from the number row or **Menu/Start** to browse results. Use **LB/RB** to change pages, **A** to open a game, and **Down** to resume typing.
+- Right-click a home screen game or press **L3** to open Manage Game. Library maintenance and backups are in **Settings > Library**.
+
+### Themes and artwork
+
+- Game details, menus, and controls now follow the active theme. All six home screens show when a SteamBoy update is available.
+- Standard fills the screen as you scroll through covers and resizes the title panel for short and long names. Returning from another theme restores the recent games shelf.
+- 3D cases use platform-specific depths. The manual spine width setting still works in pixels.
+
+### Avatars and Adventure
+
+- Browse the 360sona wardrobe by collection and take a portrait with framing and pose controls. You can use the portrait in SteamBoy without changing your Steam account picture.
+- Adventure can use a walking sprite built from your main avatar. Towns have new artwork and street layouts that vary with the size of each collection.
+- The Windows ZIP includes Python and the packages needed to build avatar sprites and mods. No separate Python installation is required. See **AvatarMods.md** for game-specific requirements.
+
+### Live wallpapers
+
+- Wallpaper Engine scene windows stay out of the way during capture and are cleaned up when the scene closes.
+
 ## 0.1.13
 
 ### Avatar settings

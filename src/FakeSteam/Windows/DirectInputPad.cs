@@ -62,7 +62,7 @@ internal sealed class DirectInputPad : IDisposable
         void Button(int index,ushort value){if((state[48+index]&0x80)!=0)buttons|=value;}
         Button(playStation?1:0,0x1000);Button(playStation?2:1,0x2000);
         Button(playStation?0:2,0x4000);Button(3,0x8000);
-        Button(4,0x100);Button(5,0x200);Button(8,0x20);Button(9,0x10);
+        Button(4,0x100);Button(5,0x200);Button(8,0x20);Button(9,0x10);Button(10,0x40);
         for(int i=0;i<4;i++)
         {
             var pov=BitConverter.ToUInt32(state,32+i*4);

@@ -40,6 +40,7 @@ internal sealed partial class AdventureWorld : FrameworkElement
     public event Action? Stepped;
     private int lastFootstep;
     private int facing = 4, choice, page;
+    internal AdventurePlayer? Player { get; set; }
     private string? dialog;
     private bool conversation, book, loadingBook;
     private bool GamesmasterSpeaking=>dialog is not null&&inside is not null;
@@ -194,7 +195,8 @@ internal sealed partial class AdventureWorld : FrameworkElement
             if (next.X < 0) { EnterOverworld(); return; }
             if(next.X>TownWidth){EnterOverworld(true);return;}
             if (next.Y < 1 || next.Y > TownExitY) return;
-            for (var i = 0; i < games.Count; i++)
+            int row=(int)(next.Y/BlockDepth);
+            for (int i=row*LotsPerRow;i<Math.Min(games.Count,(row+1)*LotsPerRow);i++)
             {
                 var door=TownDoor(i);
                 if(Math.Abs(next.X-door.X)<.65&&next.Y>=door.Y-.3&&next.Y<door.Y+.6)
@@ -212,12 +214,11 @@ internal sealed partial class AdventureWorld : FrameworkElement
         position = destination = next;
     }
 
-    private int TownRows=>Math.Max(1,(games.Count+3)/4);
-    private double TownWidth=>40;
-    private double TownExitY=>TownRows*17;
+    private int TownRows=>Math.Max(1,(games.Count+LotsPerRow-1)/LotsPerRow);
+    private double TownExitY=>TownRows*BlockDepth;
     internal static readonly Point TownMapPosition=new(10,8.9);
     internal bool NearTownMap=>place==Place.Town&&(position-TownMapPosition).Length<2.4;
-    internal bool NearWorldRoad=>place==Place.Town&&(position.X<4||position.X>TownWidth-4)&&Enumerable.Range(0,TownRows).Any(row=>Math.Abs(position.Y-(12+row*17))<3);
+    internal bool NearWorldRoad=>place==Place.Town&&(position.X<4||position.X>TownWidth-4)&&Enumerable.Range(0,TownRows).Any(row=>Math.Abs(position.Y-(12+row*BlockDepth))<3);
     internal IReadOnlyList<string> DestinationTowns=>new[]{"Recenthaven"}.Concat(collections.Select(c=>c.Name)).ToArray();
     internal int CurrentTownIndex=>townIndex;
     internal SteamCollection? CurrentCollection => place == Place.Overworld ? null : collections.ElementAtOrDefault(townIndex - 1);
@@ -225,15 +226,30 @@ internal sealed partial class AdventureWorld : FrameworkElement
     internal void UseCollections(IReadOnlyList<SteamCollection> updated)
     {
         var currentId = CurrentCollection?.Id;
+        int oldCount=games.Count;
         collections = updated;
+        atlas=null;
         if (currentId is not null)
         {
             var index = collections.ToList().FindIndex(collection => collection.Id == currentId);
             if (index >= 0)
             {
                 townIndex = index + 1;
+                townStyle = RegionFor(townIndex);
                 town = collections[index].Name;
                 games = collections[index].Games;
+                if(oldCount!=games.Count)
+                {
+                    // A changed block plan can put an old coordinate inside a building.
+                    if(place==Place.Interior)
+                    {
+                        int lot=games.ToList().FindIndex(g=>g.Key==inside?.Key);
+                        townReturn=lot<0?new Point(10,12):TownDoor(lot)+new Vector(0,.9);
+                    }
+                    else if(position.X>TownWidth || position.Y>TownExitY || Blocked(position))
+                        position=destination=new Point(10,12);
+                    cameraPlace=null;
+                }
             }
             else EnterTown(0);
         }
@@ -245,13 +261,6 @@ internal sealed partial class AdventureWorld : FrameworkElement
     internal string TownName=>town;
     internal void VisitCollection(string id){var index=collections.ToList().FindIndex(c=>c.Id==id);if(index>=0)EnterTown(index+1);InvalidateVisual();}
     internal void TravelTo(Game game){var i=games.ToList().FindIndex(g=>g.Key==game.Key);if(i<0)return;place=Place.Town;inside=null;dialog=null;book=false;position=destination=TownDoor(i)+new Vector(0,.9);BeginAnimation(OpacityProperty,new System.Windows.Media.Animation.DoubleAnimation(0,1,TimeSpan.FromMilliseconds(280)));InvalidateVisual();}
-    private static Point TownLot(int index){
-        var offset=(index%4) switch{1=>.35,2=>1d,3=>.2,_=>0d};
-        var setback=(index%5) switch{1=>.65,2=>.25,3=>1.1,4=>.4,_=>0d};
-        return new Point(4+(index%4)*8.5+offset-(index%4==0?2:0),3+(index/4)*17-setback);
-    }
-    private static Vector TownSize(int index)=>new(1,1);
-    private static Point TownDoor(int index){var lot=TownLot(index);return new Point(lot.X+2,lot.Y+6);}
     private bool Blocked(Point p)
     {
         if(place==Place.Interior)
@@ -261,9 +270,10 @@ internal sealed partial class AdventureWorld : FrameworkElement
                 p.X>=13.65 && p.X<=17 && p.Y>=8 && p.Y<=10.1 ||
                 p.X>=3 && p.X<=5.5 && p.Y>=6 && p.Y<=9;
         if(place!=Place.Town) return false;
-        if((p-TownMapPosition).Length<.75)return true;
-        for(var i=0;i<games.Count;i++){
-            var lot=TownLot(i);var size=BuildingVisualScale;var door=TownDoor(i);
+        if((p-TownMapPosition).Length<.75 || WaterBlocks(p) || GardenBlocks(p))return true;
+        int row=(int)(p.Y/BlockDepth);
+        for(int i=Math.Max(0,row-1)*LotsPerRow;i<Math.Min(games.Count,(row+2)*LotsPerRow);i++){
+            var size=BuildingVisualScale;var door=TownDoor(i);
             if(p.X>=door.X-2.5*size.X&&p.X<=door.X+3.4*size.X&&p.Y>=door.Y-6*size.Y&&p.Y<=door.Y&&!(Math.Abs(p.X-door.X)<.65&&p.Y>=door.Y-.3))return true;
         }
         return false;
@@ -285,7 +295,7 @@ internal sealed partial class AdventureWorld : FrameworkElement
     private void EnterTown(int index)
     {
         ResetZeldaScreenCamera();
-        townIndex = index; townStyle = index % 5;
+        townIndex = index; townStyle = RegionFor(index);
         place = Place.Town; games = index == 0 ? recents : collections[index-1].Games;
         town = index == 0 ? "Recenthaven" : collections[index-1].Name;
         position = destination = new(6,12);
@@ -424,11 +434,12 @@ internal sealed partial class AdventureWorld : FrameworkElement
     {
         DrawTextPanel(dc, place == Place.Overworld ? "The Atlas of Adventures" : place == Place.Interior ? inside?.Name ?? "" : town,
             14, 12, 20, Math.Min(w-28, 580));
-        var prompt = place == Place.Interior ? "D-pad · Walk    A · Talk / Read    B · Leave    View · Settings" :
-            place == Place.Town ? (NearTownMap?"D-pad · Walk    A · Town map / Warp    View · Settings":NearWorldRoad?"D-pad · Walk    Walk left / right · World road    View · Settings":"D-pad · Walk    A · Enter    View · Settings") :
-            "D-pad · Walk into a town    B · Recenthaven    View · Settings";
+        var prompt = place == Place.Interior ? "D-pad · Walk    A · Talk / Read    B · Leave    X · Play" :
+            place == Place.Town ? (NearTownMap ? "D-pad · Walk    A · Town map / Warp" :
+                NearWorldRoad ? "D-pad · Walk    Walk left / right · World road" : "D-pad · Walk    A · Enter") :
+            "D-pad · Walk into a town    B · Recenthaven";
         if (!settingsVisible)
-            DrawTextPanel(dc, CurrentCollection is null ? prompt : prompt + "    Y · Edit collection", 14, h-14, 13, w-28, bottom: true);
+            DrawTextPanel(dc, prompt + "    Y · Edit avatar    View · Settings", 14, h-14, 13, w-28, bottom: true);
         if (dialog is { } message) DrawDialog(dc, message, w, h);
         if (book)
         {
@@ -489,74 +500,41 @@ internal sealed partial class AdventureWorld : FrameworkElement
     internal bool TownUsesCobblestone=>!PokemonTown&&!ZeldaTown&&games.Count>=10;
     internal static int TownDevelopment(int count)=>count<=5?0:count<=9?1:count<=19?2:3;
     private Vector BuildingVisualScale=>PokemonTown||ZeldaTown?new(1,1):AdventureTiles.DevelopmentScale(TownDevelopment(games.Count));
-    private Brush? townCobbles;
-    private Brush TownSurface(bool road){
-        if(road&&TownUsesCobblestone){
-            if(townCobbles is not null)return townCobbles;
-            var source=AdventureImported.Part(theme.AdventureImportDirectory,"chrono-tiles-00",0,256)??AdventureTiles.Part("interior",15,5);
-            var brush=new ImageBrush(AdventurePixelArt.Normalize(AdventurePixelArt.StandardPalette(source),8,8)){TileMode=TileMode.Tile,ViewportUnits=BrushMappingMode.Absolute,Viewport=new Rect(0,0,20,20),Stretch=Stretch.Fill};brush.Freeze();return townCobbles=brush;
-        }
-        if(ZeldaTown&&AdventureImported.Surface(theme.AdventureImportDirectory,"zelda-kakariko-24",320,road?320:144)is {} zelda)return zelda;
-        if(!PokemonTown&&!road)return AdventureImported.QuietGrass;
-        var imported=PokemonTown?AdventureImported.Surface(theme.AdventureImportDirectory,"emerald-town",16,road?288:0):AdventureImported.Surface(theme.AdventureImportDirectory,"chrono-tiles-27",road?144:16,0);
-        return imported??AdventureTiles.Surface("exterior",1,road?14:9);
-    }
-    internal IEnumerable<Rect> TownRoadBounds(){
-        for(var row=0;row<TownRows;row++)yield return new Rect(0,10+row*17,TownWidth,4);
-        yield return new Rect(8.6,10,3,Math.Max(1,TownExitY-9));
-        for(var i=0;i<games.Count;i++){var door=TownDoor(i);yield return new Rect(door.X-.55,door.Y,1.1,10.6+i/4*17-door.Y);}
-    }
-    internal bool DecorationClearsRoad(Rect pixels){var world=new Rect(pixels.X/Tile,pixels.Y/Tile,pixels.Width/Tile,pixels.Height/Tile);world.Inflate(.15,.15);return !TownRoadBounds().Any(r=>r.IntersectsWith(world));}
-
     private void DrawLandscape(DrawingContext dc, Point camera, double w, double h)
     {
         if (place == Place.Overworld) { DrawAtlas(dc,camera,w,h); return; }
         townViewport=new Rect(camera.X*Tile-w/2-120,camera.Y*Tile-h/2-120,w+240,h+240);townTreeBounds.Clear();townFlowerBounds.Clear();
-        var left = (int)Math.Floor(camera.X-w/Tile/2)-2; var top = (int)Math.Floor(camera.Y-h/Tile/2)-2;
         dc.DrawRectangle(TownSurface(false),null,new Rect(-4000,-4000,TownWidth*Tile+8000,TownExitY*Tile+8000));
+        DrawSidewalks(dc);
         DrawTownRoads(dc);
-        for(var y=top;y<top+h/Tile+5;y++)for(var x=left;x<left+w/Tile+5;x++)if(PokemonTown&&unchecked((uint)(x*73856093^y*19349663))%17==0&&DecorationClearsRoad(new Rect(x*Tile,y*Tile,Tile,Tile))){
-            townFlowerBounds.Add(new Rect(x*Tile,y*Tile,Tile,Tile));
-            var flowers=PokemonTown?AdventureImported.Part(theme.AdventureImportDirectory,"emerald-town",64,0):AdventureImported.Part(theme.AdventureImportDirectory,"chrono-tiles-27",32,320);
-            if(flowers is not null)AdventurePixelArt.Draw(dc,flowers,new Rect(x*Tile,y*Tile,Tile,Tile));else AdventureTiles.Draw(dc,"exterior",18,9,x*Tile,y*Tile);
+        DrawGardens(dc);
+        int first=Math.Max(0,(int)(townViewport.Top/Tile/BlockDepth)-1)*LotsPerRow;
+        int end=Math.Min(games.Count,((int)(townViewport.Bottom/Tile/BlockDepth)+2)*LotsPerRow);
+        for(int i=first;i<end;i++){
+            var lot=TownLot(i);if(Math.Abs(lot.X+2-camera.X)>w/Tile/2+9||Math.Abs(lot.Y+3-camera.Y)>h/Tile/2+9)continue;
+            Building(dc,lot.X*Tile,lot.Y*Tile,games[i],i);
         }
-        if(place==Place.Town)
-        {
-            for(var i=0;i<games.Count;i++){
-                var lot=TownLot(i);if(Math.Abs(lot.X+2-camera.X)>w/Tile/2+9||Math.Abs(lot.Y+3-camera.Y)>h/Tile/2+9)continue;
-                Building(dc,lot.X*Tile,lot.Y*Tile,games[i],i);
-                if(!PokemonTown&&!ZeldaTown&&i%3==1)StandingOrFlat(dc,AdventureTiles.Part("interior",18,9),new Rect((lot.X-.8)*Tile,(lot.Y+6)*Tile,23,23),new Point((lot.X-.8)*Tile+11.5,(lot.Y+6)*Tile+23));
-                if(!PokemonTown&&!ZeldaTown&&i%4==2)StandingOrFlat(dc,AdventureTiles.Part("interior",26,6),new Rect((lot.X+4.5)*Tile,(lot.Y+6.15)*Tile,23,23),new Point((lot.X+4.5)*Tile+11.5,(lot.Y+6.15)*Tile+23));
-            }
-            DrawMapPedestal(dc);
-            if(NearTownMap)Sign(dc,(TownMapPosition.X-1.8)*Tile,(TownMapPosition.Y-2.3)*Tile,"Town map");
-            for(var road=0;road<TownRows;road++){if(Math.Abs(12+road*17-camera.Y)>h/Tile/2+3)continue;DrawWestRoadMarker(dc,road);if(NearWorldRoad&&Math.Abs(position.Y-(12+road*17))<3)Sign(dc,(position.X>TownWidth/2?TownWidth-5:.35)*Tile,(9.1+road*17)*Tile,"World road");}
-            if(games.Count==0)Sign(dc,7*Tile,8*Tile,"This town awaits its first story.");
-            for(var row=0;row<TownRows;row++){
-                for(var col=0;col<5;col++){
-                    var tx=2+col*8.4;var ty=row*17;
-                    Tree(dc,tx*Tile,(.8+ty+col%2*.25)*Tile);
-                    var lowerX=tx+.7;if(lowerX>6.6&&lowerX<13.7)lowerX=14.1;
-                    Tree(dc,lowerX*Tile,(16.3+ty+col%3*.15)*Tile);
-                    if(col%2==0)AdventureTiles.Draw(dc,"exterior",18,9,(tx+2)*Tile,(14.5+ty)*Tile,30,2,1);
-                }
-            }
-
-        }
+        DrawMapPedestal(dc);
+        if(NearTownMap)Sign(dc,(TownMapPosition.X-1.8)*Tile,(TownMapPosition.Y-2.3)*Tile,"Town map");
+        for(var road=0;road<TownRows;road++){if(Math.Abs(12+road*BlockDepth-camera.Y)>h/Tile/2+3)continue;DrawWestRoadMarker(dc,road);if(NearWorldRoad&&Math.Abs(position.Y-(12+road*BlockDepth))<3)Sign(dc,(position.X>TownWidth/2?TownWidth-5:.35)*Tile,(9.1+road*BlockDepth)*Tile,"World road");}
+        if(games.Count==0)Sign(dc,7*Tile,8*Tile,"This town awaits its first story.");
     }
     internal static string PokemonBuildingKind(int index)=>index==0?"center":index==1?"mart":"house";
-    internal static Rect TownBuildingBounds(int index){
-        var lot=TownLot(index);var scale=TownSize(index);
-        return new Rect(lot.X+(60-88*scale.X)/Tile,lot.Y+(180-198*scale.Y)/Tile,216*scale.X/Tile,214*scale.Y/Tile);
+    internal Rect TownBuildingBounds(int index)
+    {
+        var door=TownDoor(index);
+        return new Rect(door.X-3,door.Y-6.7,6,7.1);
     }
-    internal bool BuildingClearsMainRoad(int index){
+    internal bool BuildingClearsMainRoad(int index)
+    {
         var bounds=TownBuildingBounds(index);
-        if(bounds.IntersectsWith(new Rect(8.6,10,3,Math.Max(1,TownExitY-9))))return false;
-        return !Enumerable.Range(0,TownRows).Any(row=>bounds.IntersectsWith(new Rect(0,10+row*17,TownWidth,4)));
+        int row=index/LotsPerRow;
+        return !MainStreets(row).Concat(MainStreets(row-1)).Any(bounds.IntersectsWith);
     }
     private void Building(DrawingContext dc,double x,double y,Game game,int index)
     {
         var foot=new Point(x+60,y+180);
+        ContactShadow(dc,new Rect(foot.X-78,foot.Y-10,156,20));
         if(HDActive)DrawHDGroundShadow(dc,new Rect(x-8,y+170,155,17),38);
         StandingOrFlat(dc,HouseCard(index),new Rect(x-40,y-40,240,240),foot);
         var shape=BuildingVisualScale;var bounds=new Rect(x+60-18*shape.X,y+180-101*shape.Y,36*shape.X,54*shape.Y);
@@ -565,33 +543,23 @@ internal sealed partial class AdventureWorld : FrameworkElement
     }
 
     internal static int InteriorVariant(string key){uint hash=2166136261;foreach(var c in key)hash=(hash^c)*16777619;return (int)(hash%4);}
-    internal int GamesmasterStyle=>PokemonTown?1:ZeldaTown?2:0;
+    internal int GamesmasterStyle=>PokemonTown?1:ZeldaTown?2:townStyle switch {1=>3,2=>4,3=>2,4=>5,_=>0};
     private void Character(DrawingContext dc,double x,double y,bool npc,bool walking)
     {
         if(!npc)
         {
             if(!PerspectiveActive)ContactShadow(dc,new Rect(x-14,y+1,28,10));
             var frame=(int)(walkDistance*1.4)%4;
-            var sprite=walking ? AdventureSprites.HeroFrame(facing,frame) : AdventureSprites.HeroIdle(facing);
-            var bounds=new Rect(x-30,y-50,60,60);
+            var sprite = Player?.Frame(facing, walking ? frame : 0)
+                ?? (walking ? AdventureSprites.HeroFrame(facing,frame) : AdventureSprites.HeroIdle(facing));
+            // The exported cell ends on the foot line. The packaged hero includes padding.
+            var bounds = Player is null ? new Rect(x-30,y-50,60,60) : new Rect(x-12.5,y-45,25,50);
             characterOverlays.Add((sprite,new Rect(bounds.Location+sceneOrigin,bounds.Size),new Point(x+sceneOrigin.X,y+5+sceneOrigin.Y)));
             return;
         }
         if(!PerspectiveActive)ContactShadow(dc,new Rect(x-14,y+1,28,10));
+        ContactShadow(dc,new Rect(x-17,y,34,9));
         characterOverlays.Add((AdventureSprites.GamesmasterFor(GamesmasterStyle),new Rect(x-30+sceneOrigin.X,y-50+sceneOrigin.Y,60,60),new Point(x+sceneOrigin.X,y+5+sceneOrigin.Y)));
-    }
-    private void Tree(DrawingContext dc,double x,double y){
-        var imported=ZeldaTown?AdventureImported.Part(theme.AdventureImportDirectory,"zelda-tree",0,0,64,80):PokemonTown?AdventureImported.Part(theme.AdventureImportDirectory,"emerald-tree",0,0,32,32):AdventureImported.Part(theme.AdventureImportDirectory,"chrono-tree",0,0,96,112);
-        var source=imported??AdventureTiles.Part("exterior",22,8,2,2);
-        if(!PokemonTown&&!ZeldaTown)source=AdventurePixelArt.StandardPalette(source);
-        var height=Math.Round(Math.Min(90,80d*source.PixelHeight/source.PixelWidth)/AdventurePixelArt.Pitch)*AdventurePixelArt.Pitch;
-        var width=Math.Round(height*source.PixelWidth/source.PixelHeight/AdventurePixelArt.Pitch)*AdventurePixelArt.Pitch;
-        var bounds=new Rect(x-width/2,y+30-height,width,height);var footprint=bounds;footprint.Height+=8;
-        if(!townViewport.IntersectsWith(footprint)||!DecorationClearsRoad(footprint))return;
-        townTreeBounds.Add(bounds);
-        if(HDActive){DrawHDGroundShadow(dc,new Rect(x-width*.3,y+23,width*.65,12),26);}
-        else{Rect(dc,x-27.5,y+25,55,5,"#44303C28");Rect(dc,x-22.5,y+30,45,5,"#30303C28");}
-        StandingOrFlat(dc,source,bounds,new Point(x,y+30));
     }
     private void Sign(DrawingContext dc,double x,double y,string label) =>worldLabels.Add((label,new Rect(x+sceneOrigin.X,y+sceneOrigin.Y,132,29),13));
     private static void Rect(DrawingContext dc,double x,double y,double w,double h,string color) =>

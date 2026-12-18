@@ -20,10 +20,18 @@
   #stage::before { content: ""; position: absolute; inset: auto 12% 6%; height: 19%; background: radial-gradient(ellipse,#141d156e,transparent 70%); z-index: -1 }
   #preview, #preview iframe { width: 100%; height: 100%; border: 0; display: block }
   #preview iframe { color-scheme: light }
+  #stage.framing { background: var(--backdrop) }
+  #stage.framing::before { display: none }
+  #viewfinder { position: absolute; pointer-events: none; outline: 2px solid white; box-shadow: 0 0 0 100vmax #0c1416a8 }
+  #portrait-result { gap: 1rem; margin-top: 1rem; align-items: center; display: flex; color: var(--muted); font-size: .9rem }
+  #portrait-result img { width: min(7rem,16vh); aspect-ratio: 1; border-radius: 6px; border: 1px solid var(--line) }
+  #take-photo { font-weight: 650; color: #233020; background: var(--lime) }
+  #take-photo:hover { background: #e7ffd0 }
   #preview-tip { position: absolute; inset: auto auto .62rem .85rem; font-size: .77rem; color: #e3ecdc; pointer-events: none }
   #editor { min-width: 0; min-height: 0; display: grid; grid-template-rows: auto minmax(0,1fr); padding-top: .9rem }
   #tabs { display: flex; gap: .45rem; align-items: center; padding-bottom: .65rem; border-bottom: 1px solid var(--line) }
-  #tabs button { flex: 1; background: transparent; border-color: transparent; color: var(--muted); text-align: center }
+  #tabs button { flex: auto; padding-inline: .25rem; background: transparent; border-color: transparent; color: var(--muted); text-align: center }
+  @media (max-width: 1100px) and (max-aspect-ratio: 17/10) { #tabs { flex-wrap: wrap; font-size: .9rem } }
   #tabs button[aria-selected="true"] { color: #263421; background: var(--lime); border-color: var(--lime) }
   .panel { min-height: 0; overflow: auto; padding: .8rem 4px .6rem; scrollbar-color: #73886c #2b352d }
   .row { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: .52rem; margin-bottom: .58rem }
@@ -124,6 +132,68 @@
     #select-popover button { white-space: nowrap; overflow: hidden; text-overflow: ellipsis }
     #account > * { margin-bottom: .48rem }
   }
+  #wardrobe-home { height: 100%; overflow-y: auto; padding-inline: 4px; scrollbar-width: thin; scroll-padding: 3.4rem 0 .5rem }
+  #home-actions { position: sticky; top: 0; z-index: 1; display: flex; gap: .38rem; padding: .28rem 0 .5rem; background: #29342b }
+  #home-actions button { flex: auto; font-weight: 600; font-size: .88rem }
+  #home-search { background: var(--lime); color: #203320 }
+  .shelf-title { display: flex; align-items: center; justify-content: space-between; margin: .36rem .28rem 0; font-size: 1rem; font-weight: 600 }
+  .shelf-title span { font-size: .72rem; color: var(--muted) }
+  .rail { display: flex; overflow-x: auto; gap: .42rem; padding: .28rem; scrollbar-width: thin; scrollbar-color: #70866a transparent }
+  .rail button { flex: 0 0 calc((100% - 1.68rem)/5); font-size: .8rem; padding: .35rem; overflow: hidden; position: relative }
+  .rail .item { height: 5.8rem; grid-template-rows: minmax(0,1fr) auto }
+  .rail .item img, .rail .item svg { max-height: 100%; height: 100% }
+  .rail .category { display: grid; justify-items: center; align-content: center; gap: .25rem; background: linear-gradient(145deg,#495e48,#344334); height: 4.7rem }
+  .rail .category svg { height: 2.25rem; color: var(--lime) }
+  .rail .category:hover { background: #53684b }
+  .rail .banner { flex-basis: 43%; aspect-ratio: 420/95; background: transparent; padding: 0; border: 0; font-size: .9rem; font-weight: 600 }
+  .banner { position: relative; border-radius: 3px }
+  .banner img { width: 100%; height: 100%; display: block; object-fit: contain }
+  .banner[data-favourite]::before, .banner small { position: absolute; background: #182918ee; color: #e0ffba; padding: .08rem .32rem; border-radius: .2rem; font-weight: 600 }
+  .banner[data-favourite]::before { content: "\2605"; left: 0; top: 0 }
+  .banner small { right: 0; bottom: 0; font-size: .72rem }
+  #collection-caption, #result-caption { font-size: .8rem; min-height: 1.25rem; color: var(--lime); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; flex: none }
+  #collection-picker .page, #item-pages, #search { font-size: .82rem }
+  #item-pages button, #collection-picker .page button { padding: .3rem .38rem }
+  #search .field { background: transparent; border: none; padding: 0; gap: .12rem; grid-template-columns: auto minmax(0,1fr); align-items: center; column-gap: .35rem }
+  #search label { font-size: .78rem; color: var(--muted) }
+  #search .field :is(input,select,button) { width: 100% }
+  #items { grid-template-columns: repeat(5,minmax(0,1fr)) }
+  #items .item { font-size: .74rem }
+  #search-matches { flex: none; max-height: 6rem }
+  #search-matches .banner { flex-basis: 33% }
+  #items.by-category { display: block; overflow-y: auto; padding: 0 .3rem; scrollbar-width: thin }
+  #items.by-category h2 { font-size: .86rem; margin-top: .25rem }
+  #items.by-category .item { height: 6rem }
+  #letters { display: flex; gap: .08rem; margin: .2rem 0 .5rem; flex: none }
+  #letters button { flex: 1; font-size: .76rem; padding: .25rem 0; border: none; background: transparent; color: var(--muted) }
+  #letters button:is(:hover,:focus,[aria-pressed="true"]), #favourites[aria-pressed="true"] { background: var(--lime); color: #243223 }
+  #letters button:focus { outline-offset: 0 }
+  #collection-picker .row { grid-template-columns: 1fr 1.25fr }
+  .shelf-title span { max-width: 65%; text-overflow: ellipsis; white-space: nowrap; overflow: hidden }
+  #result-caption { margin-bottom: .32rem }
+  #item-menu { width: min(24rem,90vw); background: #29362a; color: inherit; border: 1px solid var(--line); border-radius: .65rem }
+  #item-menu::backdrop { background: #101910aa }
+  #item-menu button { display: block; margin-top: .5rem; width: 100%; text-align: left }
+  #item-info { margin-top: .25rem; color: var(--muted) }
+  #dressing-tools { position: absolute; top: .55rem; left: .55rem; display: flex; gap: .4rem }
+  #dressing-tools button { font-size: .8rem; background: #243025dd }
+  #preview { transition: transform .24s ease; transform-origin: 50% 94% }
+  #stage.shoes #preview { transform: scale(2.05) }
+  @media (prefers-reduced-motion: reduce) { #preview { transition: none } }
+  @media (min-aspect-ratio: 17/10) {
+    #items { grid-template-rows: repeat(4,minmax(0,1fr)) }
+    #items .item span { -webkit-line-clamp: 1 }
+    #items .item :is(img,svg) { max-height: 100% }
+  }
+  @media (max-width: 1100px) and (max-aspect-ratio: 17/10) {
+    #wardrobe-home { height: auto; overflow: visible }
+    #home-actions { flex-wrap: wrap }
+    #search .field { grid-template-columns: minmax(0,1fr) }
+    .rail button { flex-basis: 23% }
+    #items .item { padding: .2rem }
+    .actions { flex-wrap: wrap }
+  }
+
 </style>
 <script defer src="https://360sona.com/sona-runtime.js"></script>
 </head>
@@ -131,7 +201,10 @@
 <header><h1>Avatar editor</h1><button id="close">Close</button></header>
 <main>
   <section id="stage" aria-label="Avatar preview">
-    <div id="preview"></div><span id="preview-tip">Right stick or drag to turn</span>
+    <div id="preview"></div><div id="viewfinder" hidden></div><div id="dressing-tools" hidden>
+      <button id="undo" disabled><kbd data-keycap="F10">L3</kbd> Undo</button>
+      <button id="random"><kbd data-keycap="F11">R3</kbd> Random</button>
+    </div><span id="preview-tip">Right stick or drag to turn</span>
   </section>
   <section id="editor" aria-label="Editor controls">
     <nav id="tabs" role="tablist" aria-label="Editor tabs">
@@ -140,6 +213,7 @@
       <button id="tab-body-parts" role="tab" aria-controls="body-parts" aria-selected="false">Body</button>
       <button id="tab-wardrobe" role="tab" aria-controls="wardrobe" aria-selected="false">Wardrobe</button>
       <button id="tab-outfits" role="tab" aria-controls="outfits" aria-selected="false">Outfits</button>
+      <button id="tab-portrait" role="tab" aria-controls="portrait" aria-selected="false">Portrait</button>
       <button id="tab-account" role="tab" aria-controls="account" aria-selected="false">360sona</button>
       <kbd data-keycap="PgDn" aria-hidden="true">RB</kbd>
     </nav>
@@ -156,6 +230,38 @@
       </div>
       <div id="colours" inert></div>
     </section>
+    <section id="portrait" class="panel" role="tabpanel" aria-labelledby="tab-portrait" hidden inert>
+      <div class="row">
+        <div class="field"><label for="framing">Framing</label><select id="framing" data-row="0">
+          <option value="face">Face</option><option value="bust" selected>Head and shoulders</option>
+          <option value="upper">Upper body</option><option value="full">Full body</option>
+        </select></div>
+        <div class="field"><label for="pose">Pose</label><select id="pose" data-row="0">
+          <option value="idle">Natural</option><option value="still">Standing still</option>
+        </select></div>
+        <div class="field"><label for="expression">Expression</label><select id="expression" data-row="1">
+          <option value="">Natural</option><option value="happy">Laughing</option><option value="surprised">Surprised</option>
+          <option value="focused">Serious</option><option value="angry">Angry</option>
+        </select></div>
+        <div class="field"><label for="backdrop">Background</label><select id="backdrop" data-row="1">
+          <option value="#426989">Ocean</option><option value="#526646">Forest</option><option value="#774566">Plum</option>
+          <option value="#a65338">Rust</option><option value="#24303b">Midnight</option><option value="#e3dfd6">Ivory</option>
+        </select></div>
+        <div class="field range"><label for="zoom">Zoom</label><output id="zoom-value" for="zoom"></output>
+          <input id="zoom" data-row="2" type="range" min="1" max="2.5" step=".01" value="1.1"></div>
+        <div class="field range"><label for="pan">Horizontal</label><output id="pan-value" for="pan"></output>
+          <input id="pan" data-row="2" type="range" min="-1" max="1" step=".01" value="0"></div>
+        <div class="field range"><label for="lift">Vertical</label><output id="lift-value" for="lift"></output>
+          <input id="lift" data-row="3" type="range" min="-1" max="1" step=".01" value="0"></div>
+        <button id="reset-frame" data-row="3">Centre frame</button>
+      </div>
+      <div class="row">
+        <button id="take-photo" data-row="4">Take picture</button>
+        <button id="auto-portrait" data-row="4">Use automatic portrait</button>
+      </div>
+      <div id="portrait-result"><img id="photo" alt="Current portrait" hidden>
+        <p id="photo-note" aria-live="polite"></p></div>
+    </section>
     <section id="body-parts" class="panel" role="tabpanel" aria-labelledby="tab-body-parts" hidden inert>
       <div id="body-colour-panel" hidden>
         <div class="page"><button id="back-to-parts" data-row="0">Body parts</button></div>
@@ -163,6 +269,16 @@
       </div>
     </section>
     <section id="wardrobe" class="panel" role="tabpanel" aria-labelledby="tab-wardrobe" hidden inert>
+      <div id="wardrobe-home" hidden>
+        <div id="home-actions">
+          <button id="home-search" data-row="0">Search all</button>
+          <button id="home-collections" data-row="0">Collections</button>
+          <button id="home-all" data-row="0">All items</button>
+          <button id="home-favourites" data-row="0">Favourites</button>
+        </div>
+        <div id="shelves"></div>
+      </div>
+
       <div id="item-browser">
       <form id="search" class="row">
         <div class="field"><label for="slot">Category</label><select id="slot" data-row="0"></select></div>
@@ -171,26 +287,37 @@
           <option value="award">Awards and promos</option><option value="marketplace">Marketplace</option>
         </select></div>
         <div class="field"><label for="collection">Collection</label><button type="button" id="collection" data-row="1">All collections</button></div>
-        <div class="field"><label for="query">Search items</label><input id="query" data-row="1" type="search" maxlength="80" placeholder="Type and press Enter"></div>
+        <div class="field"><label for="query">Search</label><input id="query" data-row="1" type="search" maxlength="80" placeholder="Items or collections"></div>
       </form>
       <div class="page" id="item-pages">
+        <button id="grid-home" data-row="2">Home</button>
         <button id="previous" data-row="2" disabled><kbd data-keycap="F8">LT</kbd> Previous</button><button id="more" data-row="2" disabled><kbd data-keycap="F9">RT</kbd> Next</button>
         <button id="sort" data-row="2">Sort · Recently worn</button>
         <button id="favourites" data-row="2" aria-pressed="false">Favourites</button>
         <button id="open-body-colours" data-row="2" hidden>Hair and eye colour</button>
         <span id="pages" aria-live="polite"></span><button id="remove" data-row="2" disabled>Remove item</button>
       </div>
+      <div class="rail" id="search-matches" hidden></div>
+      <div id="result-caption"></div>
       <div id="items" aria-label="Wardrobe items"></div>
       <div id="collection-picker" hidden>
-        <div class="row">
-          <div class="field"><label for="collection-prefix">Jump to letter</label><select id="collection-prefix" data-row="0"><option value="">All letters</option></select></div>
+        <div class="row" id="collection-fields">
+          <div class="field"><label for="collection-topic">Browse</label><select id="collection-topic" data-row="0">
+            <option value="">Grouped</option><option value="all">All titles</option><option value="groups">Franchises</option>
+            <option value="starred">Favourites</option><option value="visited">Recently visited</option>
+            <option>Video games</option><option>Movies &amp; TV</option><option>Sports</option><option>Fashion &amp; brands</option>
+            <option>Music</option><option>Seasonal</option><option>Xbox &amp; Microsoft</option><option>Other</option>
+          </select></div>
           <div class="field"><label for="collection-query">Find a game or franchise</label><input id="collection-query" data-row="0" type="search" maxlength="80"></div>
         </div>
         <div class="page">
+          <button id="collection-back" data-row="1">Back</button>
           <button id="collection-all" data-row="1">All collections</button>
           <button id="collection-prev" data-row="1"><kbd data-keycap="F8">LT</kbd> Previous</button><button id="collection-next" data-row="1"><kbd data-keycap="F9">RT</kbd> Next</button>
           <span id="collection-pages" aria-live="polite"></span>
         </div>
+        <div id="letters" aria-label="Jump to letter"></div>
+        <div id="collection-caption"></div>
         <div id="collection-items" aria-label="Available collections"></div>
       </div>
       </div>
@@ -229,6 +356,15 @@
   </section>
 </main>
 <div id="select-popover" role="listbox" hidden></div>
+<dialog id="item-menu" aria-labelledby="item-title">
+  <h2 id="item-title"></h2><p id="item-info"></p>
+  <button id="try-item" data-row="0">Try on</button>
+  <button id="more-collection" data-row="1">More from this collection</button>
+  <button id="similar-items" data-row="2">Browse category</button>
+  <button id="item-star" data-row="3">Favourite</button>
+  <button id="item-close" data-row="4">Back</button>
+</dialog>
+
 <dialog id="outfit-menu" aria-labelledby="outfit-menu-title">
   <h2 id="outfit-menu-title"></h2>
   <div id="outfit-menu-buttons"></div>
@@ -250,7 +386,7 @@
   <a class="credit" href="https://360sona.com/" target="_blank" rel="noopener">Powered by 360sona</a>
   <div class="actions">
     <button id="select-profile"><kbd data-keycap="F7">View</kbd> Select Avatar</button>
-    <button id="keyboard"><span class="glyph glyph-x" data-keycap="F3">X</span> Keyboard</button>
+    <button id="keyboard"><span class="glyph glyph-x" data-keycap="F3">X</span> <span id="keyboard-label">Keyboard</span></button>
     <button id="favourite" hidden disabled><span class="glyph" data-keycap="F4">Y</span> <span id="favourite-label">Favourite</span></button>
     <button id="select" aria-label="Select"><span class="glyph" data-keycap="Enter">A</span> <span class="select-label">Select</span></button>
     <button id="back"><span class="glyph glyph-b" data-keycap="Esc">B</span> Back</button>
@@ -268,14 +404,14 @@
     get('preview-tip').textContent = keyboard ? 'Drag to turn' : 'Right stick or drag to turn';
   }
   const host = window.chrome.webview;
-  const tabs = ['appearance', 'body-parts', 'wardrobe', 'outfits', 'account'];
+  const tabs = ['appearance', 'body-parts', 'wardrobe', 'outfits', 'portrait', 'account'];
   const wideEditor = matchMedia('(min-aspect-ratio: 17/10)');
   const palette = {
     skin: ['#f5d8bc','#eebb91','#d9a477','#c68a62','#a8694a','#895036','#683d2d','#4b2c22'],
     hair: ['#211c18','#423028','#674632','#a45e37','#c4874f','#dabe79','#a6a5a0','#e2dcd0'],
     eyes: ['#2c221c','#5a3f2a','#996b40','#69632d','#4b724c','#3c7187','#6687ac','#8b8e95']
   };
-  const pageSize = 12, columns = 4;
+  const pageSize = 20, columns = 5;
   const collectionColumns = 2;
   let collectionTitles = {};
   const bodyCategories = [
@@ -312,6 +448,7 @@
   let exportModel = false, continueSave;
   let plainModelExport = false;
   let previewingProp = false;
+  let initialPhoto = null, photo = null;
   let tab = 'appearance', adjusting = null, lastFocus = null, page = 0, pageKey = '', chosenWorn = '';
   let filter = '', collection = '', collectionPage = 0, totalPages = 0, catalogGames, browseRequest, worn, wornRevision = 0;
   let openSelect, keyboardField;
@@ -477,6 +614,7 @@
       const original = await timeout(runtime.manifest());
       try { if (outfit) await applyOutfit(outfit); }
       catch (error) { await timeout(runtime.avatar(original)); throw error; }
+      resetFitting();
       outfitEdit = { outfit, slot, original };
       get('outfit-save-label').textContent = outfit ? 'Save outfit changes' : 'Save new outfit';
       get('save-label').textContent = 'Save outfit';
@@ -490,6 +628,7 @@
 
   async function finishOutfitEdit(edit) {
     outfitEdit = null;
+    resetFitting();
     get('outfit-save-label').textContent = 'Save current outfit';
     get('save-label').textContent = 'Save avatar';
     get('outfit-cancel-edit').hidden = true;
@@ -577,6 +716,7 @@
   };
 
   async function applyOutfit(outfit) {
+    resetFitting();
     const before = outfitItems(await timeout(runtime.worn())).map(item => item.id);
     // Items with more than one slot (such as a hoodie covering wristwear) must be removed by ID.
     for (const id of before) if (!outfit.items.includes(id)) await timeout(runtime.remove(id));
@@ -607,12 +747,402 @@
     return clothingPriority.find(slot => item.slots.includes(slot)) ?? item.slots.find(slot => bodySlots.has(slot)) ?? null;
   }
 
+  // The local index covers collections. Item records and thumbnails are fetched on demand.
+  const groups = new Map(), topics = new Map(), family = new Map(), gameCounts = new Map();
+  const positions = new Map(), recentViews = new Map(), undoStack = [];
+  let homeOpen = true, returnHome = false, homeFocus = 'home-search', pickerGroup = '', pickerPage = 0, prefix = '';
+  let starred = [], visited = [], featured = [], discoveries = [], gamesRequest, discoveryRequest;
+  let recentOnly = false, browseFocus = false, menuTile, cameraTimer;
+  const atHome = () => tab === 'wardrobe' && homeOpen;
+  const inPicker = () => browsing() && !atHome() && !get('collection-picker').hidden;
+  const genderName = () => get('body').value === '2' ? 'female' : 'male';
+  const compatible = item => !item.gender || [genderName(),'both','any','unisex'].includes(item.gender);
+  const labelFor = key => key.startsWith('@') ? key.slice(1) : key;
+  const normalized = value => value.toLowerCase().replace(/[™®©’']/g,'').normalize('NFKD')
+    .replace(/[\u0300-\u036f]/g,'').replace(/[^\p{L}\p{N}]+/gu,' ').trim();
+  const pick = items => items[Math.floor(Math.random() * items.length)];
+  function sample(items, count) {
+    const pool = [...items], result = [];
+    while (pool.length && result.length < count) result.push(pool.splice(Math.floor(Math.random() * pool.length),1)[0]);
+    return result;
+  }
+  function loadCollections(key) {
+    try {
+      const list = JSON.parse(localStorage.getItem('horizon-' + storageKey + key));
+      if (Array.isArray(list)) return list.filter(name => typeof name === 'string' && name);
+    } catch {}
+    return [];
+  }
+  function initCatalog(data) {
+    for (const [name, members] of Object.entries(data.collectionGroups?.groups || {}))
+      for (const member of members) family.set(member, '@' + name);
+    for (const [topic, members] of Object.entries(data.collectionGroups?.categories || {}))
+      for (const member of members) topics.set(member, topic);
+    starred = loadCollections('starred-collections');
+    visited = loadCollections('visited-collections');
+    indexGames(Object.keys(collectionTitles));
+    featured = sample(catalogGames, 8);
+  }
+  function indexGames(names) {
+    catalogGames = [...new Set(names)].sort((a,b) => collectionSortName(a).localeCompare(collectionSortName(b)));
+    groups.clear();
+    for (const game of catalogGames) {
+      const key = family.get(game);
+      if (!key) continue;
+      if (!groups.has(key)) groups.set(key, []);
+      groups.get(key).push(game);
+    }
+  }
+  function fetchGames() {
+    if (!gamesRequest) gamesRequest = request('/games').then(({ games }) => {
+      if (!games?.length) return;
+      for (const row of games) if (Number(row.count) > 0) gameCounts.set(row.game, Number(row.count));
+      indexGames(games.map(row => row.game).filter(Boolean));
+      if (inPicker()) drawCollections(collectionPage);
+      else if (!atHome() && tab === 'wardrobe') searchMatches();
+    }).catch(() => {
+      gamesRequest = null;
+      if (inPicker()) get('collection-caption').textContent = 'Offline collection list. Open Collections again to retry.';
+    });
+    return gamesRequest;
+  }
+
+  function button(text, row, action, style = '') {
+    const node = document.createElement('button');
+    node.type = 'button';
+    node.className = style;
+    node.dataset.row = row;
+    node.textContent = text;
+    node.onclick = action;
+    return node;
+  }
+
+  const categoryPaths = {
+    shirt:'M8 3 2 6l2 5 3-1v11h10V10l3 1 2-5-6-3a4 4 0 0 1-8 0Z',
+    trousers:'M6 3h12l2 18h-6l-2-11-2 11H4ZM6 6h12',
+    costume:'M9 3 3 5 1 13l4 1 2-5-2 12h5l2-7 2 7h5L17 9l2 5 4-1-2-8-6-2-3 5ZM7 11h10',
+    carryable:'M6 6h12q3 0 4 10t-6-2H8q-7 12-6 2T6 6ZM6 10h4M8 8v4m7-2h.1m2.9-1h.1',
+    shoes:'M3 6h6q1 6 11 8 2 1 1 5H3ZM3 16h18M11 10l-2 2m5 0-2 2',
+    headwear:'M3 14v-2a9 8 0 0 1 18 0v2ZM3 14q8 8 18 0M12 4q-4 3-4 10',
+    glasses:'M2 10h8v3a4 4 0 0 1-8 0Zm12 0h8v3a4 4 0 0 1-8 0Zm-4 1h4M2 10l2-4m18 4-2-4',
+    wristwear:'M8 7V2h8v5m0 10v5H8v-5M5 12a7 7 0 1 0 14 0 7 7 0 1 0-14 0m7-4v4l3 1',
+    gloves:'M7 21C6 15 0 12 3 10q1-1 4 2V5q1-3 3 0v5-7q2-3 3 0v7-5q2-3 3 0v6-3q2-3 3 0v7l-2 6ZM7 18h10',
+    earrings:'M7 4v4q-8 10 0 12 8-2 0-12M17 4v4q-8 10 0 12 8-2 0-12',
+    ring:'M5 15a7 7 0 1 0 14 0 7 7 0 1 0-14 0m7-7L7 4l2-2h6l2 2Z'
+  };
+
+  function equippedItems() {
+    const list = Array.isArray(worn) ? worn : Object.entries(worn || {}).map(([slot,value]) =>
+      typeof value === 'string' ? {slot,id:value} : {slot,...value});
+    const known = [...recentlyWorn,...favourites,...discoveries];
+    const result = new Map();
+    for (const item of list) {
+      if (!item?.id) continue;
+      const record = known.find(entry => entry.id === item.id);
+      const slots = item.slots || (item.slot ? [item.slot] : []);
+      if (!record && !slots.some(slot => clothingPriority.includes(slot)) &&
+          !(parseInt(item.id.slice(0,8),16) & outfitSlotMask)) continue;
+      const entry = record || { ...item, slots, name:item.name || new Map(clothingCategories).get(item.slot) || 'Outfit' };
+      if (!bodySlots.has(primarySlot(entry))) result.set(item.id, entry);
+    }
+    return [...result.values()];
+  }
+
+  function drawHome(restore = false) {
+    if (!atHome() || menuTile) return;
+    const root = get('shelves');
+    const active = root.contains(document.activeElement);
+    const scroll = new Map(Array.from(root.querySelectorAll('.rail'), rail => [rail.id, rail.scrollLeft]));
+    const top = get('wardrobe-home').scrollTop;
+    root.replaceChildren();
+    thumbnailJobs = [];
+    let row = 0;
+    function shelf(id, title, entries, render, more) {
+      if (!entries.length) return;
+      const heading = document.createElement('h2');
+      heading.className = 'shelf-title';
+      heading.textContent = title;
+      const rail = document.createElement('div');
+      rail.id = id;
+      rail.className = 'rail';
+      rail.setAttribute('aria-label', title);
+      row++;
+      for (const value of entries) rail.append(render(value, row));
+      if (more) rail.append(button('See all ›',row,more));
+      for (const node of rail.children) {
+        node.dataset.home = id + '/' + (node.dataset.item || node.dataset.game || node.textContent);
+        node.onfocus = () => {
+          homeFocus = node.dataset.home;
+          heading.querySelector('span')?.remove();
+          const caption = document.createElement('span');
+          caption.textContent = node.dataset.game ? labelFor(node.dataset.game) : '';
+          heading.append(caption);
+        };
+      }
+      root.append(heading, rail);
+      rail.scrollLeft = scroll.get(id) || 0;
+    }
+    const items = list => list.filter(entry => compatible(entry) && clothingPriority.includes(primarySlot(entry)));
+    const renderItem = (item,row) => itemTile(item,row,true);
+    const renderBanner = (name,row) => bannerTile(name,row,() => openFromHome(name));
+    shelf('categories','Browse by category',clothingCategories,([slot,label],row) => {
+      const node = button(label,row,() => openGrid({slot}), 'category');
+      node.insertAdjacentHTML('afterbegin','<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.55" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><path d="' + categoryPaths[slot] + '"/></svg>');
+      return node;
+    }, () => openGrid());
+    const equipped = equippedItems();
+    shelf('equipped','Currently wearing',equipped,(item,row) => {
+      const node = renderItem(item,row);
+      node.setAttribute('aria-pressed','true');
+      node.onclick = () => openGrid({slot:primarySlot(item) || 'costume'});
+      return node;
+    });
+    shelf('recents','Recently worn',items(recentlyWorn).slice(0,10),renderItem,() => openGrid({recent:true}));
+    shelf('favourite-items','Favourites',items(favourites).slice(0,10),renderItem,() => openGrid({stars:true}));
+    shelf('starred','Favourite collections',starred.slice(0,10),renderBanner,() => openCollections('starred'));
+    shelf('visited','Recently visited',visited.slice(0,10),renderBanner,() => openCollections('visited'));
+    shelf('featured','Featured collections',featured,renderBanner,() => openCollections());
+    shelf('discover','Discover',discoveries,renderItem,() => openGrid({slot:primarySlot(discoveries[0])}));
+    get('wardrobe-home').scrollTop = top;
+    if (restore || active) focus([...root.querySelectorAll('button')].find(node => node.dataset.home === homeFocus)
+      || get(homeFocus) || get('home-search'));
+    startThumbnails();
+  }
+
+  async function discover() {
+    if (discoveryRequest || discoveries.length) return;
+    const gender = genderName();
+    const task = new AbortController();
+    discoveryRequest = task;
+    try {
+      const params = new URLSearchParams({gender,q:'',slot:pick(['costume','carryable','headwear'])});
+      const batch = await randomBatch(params,task.signal);
+      if (task.signal.aborted) return;
+      discoveries = sample(batch.filter(item => clothingPriority.includes(primarySlot(item))),10);
+      drawHome();
+    } catch { /* Optional shelf. Catalogue and personal shelves work independently. */ }
+    finally { if (discoveryRequest === task) discoveryRequest = null; }
+  }
+
+  function showHome() {
+    browseRequest?.abort();
+    browseRequest = null;
+    clearTimeout(thumbnailTimer);
+    closeCollections(false);
+    homeOpen = true;
+    returnHome = false;
+    pageKey = '';
+    showBrowser(true);
+  }
+
+  function openGrid({slot='',game='',stars=false,recent=false,search=false} = {}) {
+    homeOpen = false;
+    returnHome = false;
+    get('wardrobe-home').hidden = true;
+    get('item-browser').hidden = false;
+    closeCollections(false);
+    get('slot').value = slot;
+    get('source').value = filter = get('query').value = '';
+    collection = game;
+    favouritesOnly = stars;
+    recentOnly = recent;
+    filtersBeforeFavourites = null;
+    pageKey = '';
+    ordered = null;
+    focus(search ? get('query') : get('slot'));
+    firstPage(!search);
+  }
+  get('home-all').onclick = () => openGrid();
+  get('home-search').onclick = () => {
+    openGrid({search:true});
+    if (!document.body.classList.contains('keyboard-mode')) openFieldKeyboard(get('query'));
+  };
+  get('home-collections').onclick = () => openCollections();
+  get('home-favourites').onclick = () => openGrid({stars:true});
+  get('grid-home').onclick = showHome;
+
+  function frameCategory(slot = get('slot').value) {
+    clearTimeout(cameraTimer);
+    const auto = browsing() && !atHome() && !inPicker();
+    get('stage').classList.toggle('shoes', auto && slot === 'shoes');
+    if (tab === 'portrait' || !ready || saving) return;
+    const shot = !browsing() ? get('camera').value : !auto ? 'full' :
+      slot === 'glasses' || slot === 'earrings' || bodySlots.has(slot) && slot !== 'hair' ? 'face' :
+      slot === 'headwear' || slot === 'hair' ? 'bust' : slot === 'shirt' ? 'upper' : 'full';
+    cameraTimer = setTimeout(() => {
+      if (!saving && tab !== 'portrait') void timeout(runtime.shot(shot)).catch(() => {});
+    }, 140);
+  }
+
+  function updateTools() {
+    get('dressing-tools').hidden = !browsing() || inPicker();
+    get('undo').disabled = !undoStack.length || busy;
+    get('random').disabled = busy || !!browseRequest && !atHome();
+  }
+
+  // Restore the complete manifest so a multi-slot costume can be undone in one step.
+  async function editClothing(change) {
+    const before = await timeout(runtime.manifest());
+    await change();
+    undoStack.push({before, prop:previewingProp});
+    if (undoStack.length > 20) undoStack.shift();
+    updateTools();
+  }
+  function undoWear() {
+    if (!browsing() || inPicker() || !undoStack.length) return;
+    run(async () => {
+      const last = undoStack.at(-1);
+      await timeout(runtime.avatar(last.before));
+      undoStack.pop();
+      previewingProp = last.prop;
+      await timeout(runtime.play(last.prop ? 'Prop' : 'idle')).catch(() => {});
+      await updateWorn();
+      frameCategory();
+      return 'Last change undone.';
+    });
+  }
+  function resetFitting() {
+    undoStack.length = 0;
+    previewingProp = false;
+    updateTools();
+  }
+  async function tryOn(item) {
+    await editClothing(() => timeout(runtime.wear(item.id)));
+    const prop = item.slots?.includes('carryable');
+    if (prop) {
+      previewingProp = true;
+      await timeout(runtime.play('Prop')).catch(() => { previewingProp = false; });
+    }
+    markWorn(item.id);
+    recentlyWorn = [item, ...recentlyWorn.filter(previous => previous.id !== item.id)].slice(0, 200);
+    saveItems('recently-worn', recentlyWorn);
+    // Keep this page's ordering frozen until the user changes views.
+    void updateWorn();
+    if (!atHome()) frameCategory(primarySlot(item));
+    return 'Wearing ' + item.name + (prop && !previewingProp ? ' · Prop animation unavailable' : '');
+  }
+
+  function itemTile(item,row,home=false) {
+    const tile = button('',row,() => {
+      if (!home && browseRequest) return;
+      run(() => tryOn(item));
+    },'item');
+    tile.dataset.item = item.id;
+    tile.catalogItem = item;
+    tile.toggleAttribute('data-favourite', favourites.some(favourite => favourite.id === item.id));
+    tile.innerHTML = garment;
+    const name = document.createElement('span');
+    name.textContent = item.name;
+    tile.title = [item.name,item.game,item.category].filter(Boolean).join(' · ');
+    tile.append(name);
+    tile.oncontextmenu = event => { event.preventDefault(); focus(tile); openItemMenu(tile); };
+    if (home) thumbnailJobs.push({id:item.id,tile});
+    return tile;
+  }
+  function openItemMenu(tile) {
+    if (busy || !tile?.catalogItem || menuTile) return;
+    menuTile = tile;
+    const item = tile.catalogItem;
+    get('item-title').textContent = item.name;
+    get('item-info').textContent = [item.game,item.category,item.source].filter(Boolean).join(' · ');
+    get('more-collection').hidden = !item.game || bodyBrowser;
+    get('similar-items').hidden = !primarySlot(item) || bodyBrowser;
+    get('item-star').textContent = favourites.some(entry => entry.id === item.id) ? 'Unfavourite' : 'Favourite';
+    get('item-menu').showModal();
+    focus(get('try-item'));
+  }
+  function closeItemMenu() {
+    const tile = menuTile;
+    menuTile = null;
+    get('item-menu').close();
+    focus(tile);
+    return tile.catalogItem;
+  }
+  get('item-close').onclick = closeItemMenu;
+  get('item-menu').oncancel = event => { event.preventDefault(); closeItemMenu(); };
+  get('try-item').onclick = () => { const item = closeItemMenu(); run(() => tryOn(item)); };
+  get('more-collection').onclick = () => visit(closeItemMenu().game);
+  get('similar-items').onclick = () => openGrid({slot:primarySlot(closeItemMenu())});
+  get('item-star').onclick = () => { closeItemMenu(); toggleFavourite(); };
+
+  async function fetchBatch(params,offset,signal) {
+    const batch = new URLSearchParams(params);
+    batch.set('limit','50');
+    batch.set('offset',String(offset));
+    const key = batch.toString();
+    if (itemCache.has(key)) return itemCache.get(key);
+    const result = await request('/items?' + key,{signal});
+    signal.throwIfAborted();
+    if (itemCache.size >= 64) itemCache.delete(itemCache.keys().next().value);
+    itemCache.set(key,result);
+    return result;
+  }
+  async function randomBatch(params,signal) {
+    const first = await fetchBatch(params,0,signal);
+    if (!first.items.length || first.total <= first.items.length) return first.items;
+    const index = Math.floor(Math.random()*first.total);
+    const offset = Math.floor(index / first.items.length) * first.items.length;
+    return (await fetchBatch(params,offset,signal)).items;
+  }
+  function randomWear() {
+    if (!browsing() || inPicker() || busy || browseRequest && !atHome()) return;
+    run(async () => {
+      const home = atHome();
+      const slot = home ? '' : itemSearch().slot;
+      const fits = item => compatible(item) && primarySlot(item) && bodySlots.has(primarySlot(item)) === bodyBrowser &&
+        (!slot || primarySlot(item) === slot);
+      let candidates = [];
+      if (!home && (favouritesOnly || recentOnly)) candidates = ordered?.lead || [];
+      else {
+        const params = home ? new URLSearchParams({gender:genderName(),q:''}) : itemParams();
+        const names = groups.get(params.get('game'));
+        if (names) params.set('game',pick(names));
+        candidates = (await randomBatch(params,AbortSignal.timeout(12000))).filter(fits);
+      }
+      if (!candidates.length && !home) candidates = [...get('items').querySelectorAll('.item')].map(node => node.catalogItem).filter(fits);
+      if (!candidates.length) return 'No matching items.';
+      return tryOn(pick(candidates));
+    });
+  }
+  get('undo').onclick = undoWear;
+  get('random').onclick = randomWear;
+
+  function itemSearch() {
+    const slot = get('slot').value;
+    if (bodyBrowser || slot || !filter) return {slot, query:filter};
+    const terms = filter.split(/\s+/);
+    for (const [key,label] of [...clothingCategories,['headwear','Hats'],['costume','Outfits']]) {
+      const at = terms.findIndex(word => [key,label.toLowerCase(),label.toLowerCase().replace(/s$/,'')].includes(word.toLowerCase()));
+      if (at < 0) continue;
+      terms.splice(at,1);
+      return {slot:key,query:terms.join(' ')};
+    }
+    return {slot,query:filter};
+  }
+  function itemParams() {
+    const {slot,query} = itemSearch();
+    const params = new URLSearchParams({gender:genderName(),q:query});
+    if (slot) params.set('slot',slot);
+    if (get('source').value) params.set('source',get('source').value);
+    if (collection) params.set('game',collection);
+    return params;
+  }
+  function positionKey() {
+    return JSON.stringify([String(itemParams()),filter,bodyBrowser,sortMode,favouritesOnly,recentOnly]);
+  }
+
   function setBrowserScope(body) {
     if (get('slot').length && bodyBrowser === body) return;
     if (get('slot').length) {
       if (bodyBrowser) bodySlot = get('slot').value;
       else clothingSlot = get('slot').value;
     }
+    browseRequest?.abort();
+    browseRequest = null;
+    returnHome = false;
+    favouritesOnly = recentOnly = false;
+    filtersBeforeFavourites = null;
+    collection = filter = get('query').value = get('source').value = '';
     bodyBrowser = body;
     const options = body ? bodyCategories : clothingCategories;
     get('slot').replaceChildren(new Option(body ? 'All body parts' : 'All clothing and props', ''),
@@ -623,17 +1153,24 @@
     page = 0;
   }
 
-  function showBrowser() {
+  function showBrowser(restore = false) {
     const body = tab === 'body-parts';
     get('body-colour-panel').hidden = !bodyColoursOpen;
-    get('item-browser').hidden = !browsing();
+    get('wardrobe-home').hidden = !atHome();
+    get('item-browser').hidden = !browsing() || atHome();
     get('open-body-colours').hidden = !body;
     if (browsing()) {
       get(tab).append(get('item-browser'));
       setBrowserScope(body);
-      if (ready && !pageKey) void wardrobe(page);
+      if (atHome()) {
+        drawHome(restore);
+        void discover();
+        void fetchGames();
+      } else if (ready && !pageKey && !inPicker()) firstPage();
       else startThumbnails();
     }
+    updateTools();
+    frameCategory();
     updateFavourite();
   }
 
@@ -656,6 +1193,10 @@
     saving = value;
     setBusy(value);
     document.body.classList.toggle('saving', value);
+    if (!value && tab === 'portrait') {
+      const error = get('status').textContent;
+      run(async () => { await openPortrait(); return error; });
+    }
   }
 
   function setBusy(value) {
@@ -664,6 +1205,7 @@
     get('select-profile').disabled = busy || connecting;
     get('delete-profile').disabled = busy || connecting || !!outfitEdit;
     get('editor').setAttribute('aria-busy', String(busy));
+    updateTools();
   }
 
   async function run(action) {
@@ -683,6 +1225,10 @@
   function focus(control) {
     if (!control) return;
     control.focus({ preventScroll: true });
+    if (control.closest('#wardrobe-home,.rail')) {
+      control.scrollIntoView({ block:'nearest', inline:'nearest' });
+      return;
+    }
     if (wideEditor.matches) return;
     const scroller = control.closest('.panel, #select-popover');
     if (!scroller) return;
@@ -740,9 +1286,15 @@
   }
 
   function selectTab(name) {
+    if (name === 'portrait' && outfitEdit) {
+      get('status').textContent = 'Save or cancel your outfit edit before taking a portrait.';
+      return;
+    }
+    const changeCamera = ready && name !== tab && (name === 'portrait' || tab === 'portrait');
     if (openSelect) closeSelect(false);
     endAdjust();
     if (name !== tab) bodyColoursOpen = false;
+    if (name === 'body-parts' && !bodyBrowser) homeOpen = true;
     tab = name;
     lastFocus = null;
     for (const id of tabs) {
@@ -750,6 +1302,7 @@
       get('tab-' + id).setAttribute('aria-selected', String(id === name));
     }
     showBrowser();
+    if (changeCamera) run(name === 'portrait' ? openPortrait : closePortrait);
     if (name === 'outfits') drawOutfits();
     focus(controls()[0]);
   }
@@ -766,7 +1319,7 @@
     const candidates = choices.map(control => Number(control.dataset.row)).filter(index => direction * (index - row) > 0);
     if (!candidates.length) return;
     const target = direction < 0 ? Math.max(...candidates) : Math.min(...candidates);
-    const middle = element => element.offsetLeft + element.offsetWidth / 2;
+    const middle = element => element.getBoundingClientRect().left + element.offsetWidth / 2;
     const nearest = choices.filter(control => Number(control.dataset.row) === target)
       .sort((a, b) => Math.abs(middle(a) - middle(active)) - Math.abs(middle(b) - middle(active)))[0];
     focus(nearest);
@@ -777,6 +1330,12 @@
     if (keyboardField) {
       if (command === 'back' || command === 'keyboard') closeSearchKeyboard();
       else if (command === 'save') closeSearchKeyboard(!outfitDialog);
+      return;
+    }
+    if (menuTile) {
+      if (command === 'back' || command === 'keyboard') closeItemMenu();
+      else if (command === 'select') document.activeElement.click();
+      else if (['up','down'].includes(command)) move(command,document.activeElement,[...get('item-menu').querySelectorAll('button:not([hidden])')]);
       return;
     }
     if (outfitMenu) {
@@ -807,6 +1366,7 @@
     if (command === 'save') { get('save').click(); return; }
     if (command === 'keyboard') {
       if (document.activeElement === get('avatar-name')) openFieldKeyboard(get('avatar-name'));
+      else if (document.activeElement?.catalogItem) openItemMenu(document.activeElement);
       else openSearchKeyboard();
       return;
     }
@@ -821,7 +1381,8 @@
     }
     if (command === 'back') {
       if (adjusting) endAdjust();
-      else if (browsing() && !get('collection-picker').hidden) closeCollections();
+      else if (inPicker()) backCollections();
+      else if (tab === 'wardrobe' && !homeOpen) showHome();
       else if (bodyColoursOpen) get('back-to-parts').click();
       else if (connecting) host.postMessage({ action: 'cancel-connect' });
       else if (!saving) host.postMessage({ action: 'cancel' });
@@ -833,8 +1394,19 @@
       return;
     }
     if (busy) return;
+    if (command === 'undo') { undoWear(); return; }
+    if (command === 'random') { randomWear(); return; }
     if (command === 'page-left' || command === 'page-right') {
       const left = command === 'page-left';
+      if (atHome()) {
+        const rail = document.activeElement.closest('.rail');
+        if (rail) {
+          const index = [...rail.children].indexOf(document.activeElement);
+          const step = Math.max(1,Math.floor(rail.clientWidth/document.activeElement.offsetWidth));
+          focus(rail.children[Math.max(0,Math.min(rail.childElementCount-1,index+(left?-step:step)))]);
+        }
+        return;
+      }
       if (browsing()) {
         const picking = !get('collection-picker').hidden;
         get(picking ? (left ? 'collection-prev' : 'collection-next') : (left ? 'previous' : 'more')).click();
@@ -844,7 +1416,8 @@
     }
     if (command === 'tab-left' || command === 'tab-right') {
       const shift = command === 'tab-left' ? -1 : 1;
-      selectTab(tabs[(tabs.length + tabs.indexOf(tab) + shift) % tabs.length]);
+      const available = outfitEdit ? tabs.filter(id => id !== 'portrait') : tabs;
+      selectTab(available[(available.length + available.indexOf(tab) + shift) % available.length]);
       return;
     }
     const choices = controls();
@@ -876,6 +1449,17 @@
   };
 
   document.addEventListener('focusin', event => {
+    const node = event.target;
+    if (node.closest('#home-actions')) homeFocus = node.id;
+    if (node.dataset.game) {
+      const count = gameCounts.get(node.dataset.game);
+      get(inPicker() ? 'collection-caption' : 'result-caption').textContent = labelFor(node.dataset.game) + (count ? ' · ' + count + ' items' : '');
+    }
+    if (node.closest('#items') && node.catalogItem) {
+      get('result-caption').textContent = node.title;
+      positions.set(positionKey(),{page,index:Number(node.dataset.index)});
+      frameCategory(primarySlot(node.catalogItem));
+    }
     if (event.target.matches('[data-row]')) lastFocus = event.target;
     if (adjusting && event.target !== adjusting) endAdjust();
     updateFavourite();
@@ -895,7 +1479,7 @@
     }
     if (event.key === 'Enter' && event.target.matches('button, input:not([type="range"]), textarea, select, a')) return;
     const command = { Enter:'select', Escape:'back', PageUp:'tab-left', PageDown:'tab-right', F3:'keyboard', F4:'favourite', F5:'save',
-      F6:'outfit-save', F7:'select-profile', F8:'page-left', F9:'page-right',
+      F6:'outfit-save', F7:'select-profile', F8:'page-left', F9:'page-right', F10:'undo', F11:'random',
       ArrowUp:'up', ArrowDown:'down', ArrowLeft:'left', ArrowRight:'right' }[event.key];
     if (!command || (!adjusting && event.key.startsWith('Arrow') && event.target.matches('input, select'))) return;
     event.preventDefault();
@@ -928,7 +1512,7 @@
     let unsaved = false;
     if (action === 'select-profile' && ready) {
       const current = await timeout(runtime.manifest(), 3000).catch(() => null);
-      unsaved = !current || current !== initialManifest || get('avatar-name').value.trim() !== initialName;
+      unsaved = photo !== initialPhoto || !current || current !== initialManifest || get('avatar-name').value.trim() !== initialName;
     }
     host.postMessage({ action, unsaved });
   }
@@ -941,6 +1525,8 @@
       else if (bodyColoursOpen) get('back-to-parts').click();
       else selectTab('wardrobe');
     }
+    if (atHome()) openGrid({search:true});
+    if (inPicker() && pickerGroup) backCollections();
     const selected = input || get(get('collection-picker').hidden ? 'query' : 'collection-query');
     openFieldKeyboard(selected);
   }
@@ -1023,6 +1609,8 @@
       get(kind === 'skin' ? 'colours' : 'body-colours').append(row);
       const apply = colour => run(async () => {
         await timeout(runtime.colour(kind, colour));
+          undoStack.length = 0;
+          updateTools();
         showColour(kind, colour);
       });
       for (const [number, colour] of shades.entries()) {
@@ -1070,7 +1658,7 @@
     const allTypes = !get('slot').value;
     const equipped = allTypes ? Object.values(worn || {}).map(item => typeof item === 'string' ? item : item?.id) : [];
     get('remove').disabled = allTypes || !chosenWorn;
-    for (const tile of get('items').children)
+    for (const tile of get('items').querySelectorAll('.item'))
       tile.setAttribute('aria-pressed', String(tile.dataset.item === chosenWorn || equipped.includes(tile.dataset.item)));
   }
 
@@ -1081,6 +1669,7 @@
       if (revision !== wornRevision) return;
       worn = items.worn ?? items;
       showWorn();
+      if (atHome()) drawHome();
     } catch { /* Browsing can continue when the preview is busy. */ }
   }
 
@@ -1091,10 +1680,10 @@
   }
 
   function startThumbnails() {
-    if (busy || !browsing() || !get('collection-picker').hidden) return;
+    if (busy || !browsing() || inPicker()) return;
     while (thumbnailJobs.length && thumbnailWorkers < 2) {
       const { id, tile } = thumbnailJobs.shift();
-      if (!tile.isConnected) continue;
+      if (tile ? !tile.isConnected : thumbnailCache.has(id)) continue;
       thumbnailWorkers++;
       void drawThumbnail(id, tile).finally(() => {
         thumbnailWorkers--;
@@ -1112,7 +1701,7 @@
         if (thumbnailCache.size >= 144) thumbnailCache.delete(thumbnailCache.keys().next().value);
         thumbnailCache.set(id, blob);
       }
-      if (!tile.isConnected) return;
+      if (!tile?.isConnected) return;
       const image = document.createElement('img');
       const url = URL.createObjectURL(blob);
       image.alt = '';
@@ -1122,21 +1711,51 @@
     } catch { /* Keep the generic icon if the preview is unavailable. */ }
   }
 
+  function drawResults(grid,items) {
+    const grouped = !!filter && !bodyBrowser && !itemSearch().slot;
+    grid.classList.toggle('by-category',grouped);
+    const tiles = items.map((item,i) => {
+      const tile = itemTile(item,4+Math.floor(i/columns));
+      tile.dataset.index = i;
+      return tile;
+    });
+    grid.replaceChildren();
+    if (!grouped) grid.append(...tiles);
+    else {
+      let row = 4;
+      for (const [slot,label] of clothingCategories) {
+        const results = tiles.filter(tile => primarySlot(tile.catalogItem) === slot);
+        if (!results.length) continue;
+        const title = document.createElement('h2');
+        title.textContent = label;
+        const rail = document.createElement('div');
+        rail.className = 'rail';
+        for (const tile of results) tile.dataset.row = row;
+        row++;
+        rail.append(...results);
+        grid.append(title,rail);
+      }
+    }
+    return tiles;
+  }
   async function wardrobe(index, reset = false) {
     if (!ready) return;
     const grid = get('items');
-    const gender = get('body').value === '2' ? 'female' : 'male';
-    const slot = get('slot').value;
-    const params = new URLSearchParams({ gender, q:filter });
-    if (slot) params.set('slot', slot);
-    if (get('source').value) params.set('source', get('source').value);
-    if (collection) params.set('game', collection);
-    const series = JSON.stringify([String(params), bodyBrowser, sortMode, favouritesOnly, sortRevision]);
+    const params = itemParams();
+    const series = JSON.stringify([positionKey(),sortMode === 1 || favouritesOnly ? sortRevision : 0]);
+    const enter = browseFocus;
+    browseFocus = false;
+    const savedIndex = positions.get(positionKey())?.index || 0;
     const key = series + '/' + index;
-    if (key === pageKey && !browseRequest) return;
+    if (key === pageKey && !browseRequest) {
+      if (enter) focus(grid.querySelector('[data-index="' + savedIndex + '"]') || grid.querySelector('.item') || get('slot'));
+      return;
+    }
     browseRequest?.abort();
     const requestController = new AbortController();
     browseRequest = requestController;
+    updateTools();
+    if (reset) get('result-caption').textContent = '';
     page = index;
     get('previous').disabled = !index;
     if (reset) totalPages = 0;
@@ -1154,54 +1773,25 @@
       get('more').disabled = !result.more;
       get('pages').textContent = !result.items.length ? 'No matching items' :
         result.count ? (page + 1) + ' / ' + result.count : 'Page ' + (page + 1);
-      const tiles = result.items.map((item, i) => {
-        const tile = document.createElement('button');
-        const name = document.createElement('span');
-        tile.className = 'item';
-        tile.dataset.row = String(3 + Math.floor(i / columns));
-        tile.dataset.item = item.id;
-        tile.catalogItem = item;
-        tile.toggleAttribute('data-favourite', favourites.some(favourite => favourite.id === item.id));
-        tile.innerHTML = garment;
-        name.textContent = item.name;
-        tile.title = [item.name, item.game, item.category].filter(Boolean).join(' · ');
-        tile.append(name);
-        tile.onclick = () => {
-          if (browseRequest) return;
-          run(async () => {
-            await timeout(runtime.wear(item.id));
-            let animationError = false;
-            if (item.slots.includes('carryable')) {
-              previewingProp = true;
-              try { await timeout(runtime.play('Prop')); }
-              catch { animationError = true; }
-            }
-            markWorn(item.id);
-            void updateWorn();
-            recentlyWorn = [item, ...recentlyWorn.filter(previous => previous.id !== item.id)].slice(0, 200);
-            saveItems('recently-worn', recentlyWorn);
-            if (sortMode === 0 && !favouritesOnly) {
-              highlightNext = item.id;
-              sortRevision++;
-              firstPage();
-            }
-            return 'Wearing ' + item.name + (animationError ? ' · Prop animation unavailable' : '');
-          });
-        };
-        return tile;
-      });
+      const total = result.total;
+      if (result.items.length && total != null) get('pages').textContent += ' · ' + total + ' items';
+      else if (result.items.length && result.approximate) get('pages').textContent += ' · ' + result.approximate + ' in catalogue';
+      if (positions.size >= 128) positions.delete(positions.keys().next().value);
+      positions.set(positionKey(),{page,index:enter ? savedIndex : 0});
       const active = document.activeElement;
-      const activeTile = grid.contains(active) ? Array.from(grid.children).indexOf(active) : -1;
+      const activeTile = grid.contains(active) ? Number(active.dataset.index) : -1;
       const restoreFocus = activeTile >= 0 || active.disabled;
-      grid.replaceChildren(...tiles);
+      const tiles = drawResults(grid,result.items);
       showWorn();
       pageKey = key;
-      if (browsing() && get('collection-picker').hidden && (restoreFocus || highlightNext))
+      if (browsing() && !atHome() && !inPicker() && (enter || restoreFocus || highlightNext))
         focus(tiles.find(tile => tile.dataset.item === highlightNext) ||
-          tiles[Math.min(Math.max(activeTile, 0), tiles.length - 1)] || get('slot'));
+          tiles[Math.min(Math.max(enter ? savedIndex : activeTile, 0), tiles.length - 1)] || get('slot'));
       highlightNext = null;
       updateFavourite();
       thumbnailJobs = result.items.map((item, i) => ({ id:item.id, tile:tiles[i] }));
+      // Only warm thumbnails from the already downloaded batch.
+      for (const item of result.remaining?.slice(0,pageSize) || []) thumbnailJobs.push({id:item.id});
       thumbnailTimer = setTimeout(startThumbnails, 120);
     } catch (error) {
       if (!requestController.signal.aborted) {
@@ -1214,13 +1804,14 @@
       if (browseRequest === requestController) {
         browseRequest = null;
         grid.removeAttribute('aria-busy');
+        updateTools();
       }
     }
   }
 
   async function catalogPage(series, params, index, signal) {
     const isBody = bodyBrowser;
-    const localOnly = favouritesOnly;
+    const localOnly = favouritesOnly || recentOnly;
     const slot = params.get('slot');
     const gender = params.get('gender');
     const source = params.get('source');
@@ -1231,63 +1822,88 @@
       return primary && bodySlots.has(primary) === isBody && (!slot || primary === slot);
     };
     const fits = item => belongs(item) && (!item.gender || [gender,'both','any','unisex'].includes(item.gender)) &&
-      (!source || item.source === source) && (!game || item.game?.toLowerCase().includes(game)) &&
+      (!source || item.source === source) && (!game || (groups.get(params.get('game'))?.includes(item.game) ?? item.game?.toLowerCase().includes(game))) &&
       query.every(word => [item.name, item.game, item.category].some(value => value?.toLowerCase().includes(word)));
     if (!ordered || ordered.key !== series) {
-      const first = localOnly || sortMode === 1 ? favourites : sortMode === 0 ? recentlyWorn : [];
-      ordered = { key:series, lead:first.filter(fits), pages:[] };
+      const first = recentOnly ? recentlyWorn : favouritesOnly || sortMode === 1 ? favourites : sortMode === 0 ? recentlyWorn : [];
+      // Retain a few visited grids so returning to a deep page doesn't replay its network requests.
+      ordered = recentViews.get(series) || { key:series, lead:first.filter(fits), pages:[] };
+      if (!localOnly) {
+        recentViews.delete(series);
+        if (recentViews.size >= 6) recentViews.delete(recentViews.keys().next().value);
+        recentViews.set(series,ordered);
+      }
     }
     const list = ordered;
     if (localOnly) {
       const count = Math.ceil(list.lead.length / pageSize);
       index = Math.max(0, Math.min(index, count - 1));
-      return { index, count, more:index + 1 < count, items:list.lead.slice(index * pageSize, (index + 1) * pageSize) };
+      return { index, count, total:list.lead.length, more:index + 1 < count, items:list.lead.slice(index * pageSize, (index + 1) * pageSize) };
     }
 
+    const games = groups.get(params.get('game')) || [params.get('game')];
     const pinned = new Set(list.lead.map(item => item.id));
     while (list.pages.length <= index && (!list.pages.length || list.pages.at(-1).more)) {
       const prior = list.pages.at(-1);
       let offset = prior?.offset ?? 0;
-      let count = prior?.remoteTotal ?? Infinity;
+      let member = prior?.member ?? 0;
+      let remoteTotal = prior?.remoteTotal;
       const remaining = prior ? [...prior.remaining] : [...list.lead];
-      while (remaining.length <= pageSize && offset < count) {
+      const seen = new Set([...pinned,...remaining.map(item => item.id)]);
+      if (games.length > 1) for (const page of list.pages) for (const item of page.items) seen.add(item.id);
+      while (remaining.length <= pageSize && member < games.length) {
         const batch = new URLSearchParams(params);
-        batch.set('limit', '50');
-        batch.set('offset', String(offset));
-        const key = batch.toString();
-        let result = itemCache.get(key);
-        if (!result) {
-          result = await request('/items?' + key, { signal });
-          if (itemCache.size >= 32) itemCache.delete(itemCache.keys().next().value);
-          itemCache.set(key, result);
-        }
+        if (games[member]) batch.set('game',games[member]);
+        const result = await fetchBatch(batch,offset,signal);
         signal.throwIfAborted();
-        remaining.push(...result.items.filter(item => belongs(item) && !pinned.has(item.id)));
+        for (const item of result.items) {
+          if (!belongs(item) || seen.has(item.id)) continue;
+          if (games.length > 1 && item.game && !games.includes(item.game)) continue;
+          remaining.push(item);
+          seen.add(item.id);
+        }
+        remoteTotal = result.total;
         offset += result.items.length;
-        count = result.items.length ? result.total : offset;
+        if (!result.items.length || offset >= remoteTotal) { member++; offset = 0; }
       }
-      const items = remaining.splice(0, pageSize);
-      const more = remaining.length > 0 || offset < count;
-      list.pages.push({ items, remaining, offset, more, remoteTotal:count, index:list.pages.length,
-        count:more ? 0 : list.pages.length + 1 });
+      const items = remaining.splice(0,pageSize);
+      const more = remaining.length > 0 || member < games.length;
+      list.pages.push({items, remaining, offset, member, more, remoteTotal, index:list.pages.length,
+        count:more ? 0 : list.pages.length + 1});
     }
-    return list.pages[Math.min(index, list.pages.length - 1)];
+    const result = list.pages[Math.min(index,list.pages.length-1)];
+    const total = !list.pages.at(-1).more ? (list.pages.length-1)*pageSize + list.pages.at(-1).items.length : null;
+    return {...result, total, approximate:games.length === 1 ? result.remoteTotal : null};
   }
 
+
   function updateFavourite() {
-    const item = document.activeElement?.catalogItem;
-    const visible = browsing() && get('collection-picker').hidden;
+    const active = document.activeElement;
+    const item = active?.catalogItem;
+    const name = active?.dataset.game;
+    const visible = browsing() && (!!name || !inPicker());
     get('favourite').hidden = !visible;
-    if (item) favouriteTarget = item;
-    else if (!get('items').contains(document.activeElement) && document.activeElement !== get('favourite')) favouriteTarget = null;
+    get('keyboard-label').textContent = item ? 'Options' : 'Keyboard';
+    if (active !== get('favourite')) favouriteTarget = name || item || null;
     get('favourite').disabled = !favouriteTarget;
-    get('favourite-label').textContent = favourites.some(candidate => candidate.id === favouriteTarget?.id) ? 'Unfavourite' : 'Favourite';
+    get('favourite-label').textContent = (name ? starred.includes(name) :
+      favourites.some(candidate => candidate.id === favouriteTarget?.id)) ? 'Unfavourite' : 'Favourite';
   }
 
   let favouriteTarget;
   function toggleFavourite() {
     const item = favouriteTarget;
-    if (!browsing() || !item) return;
+    if (!browsing() || !item || busy) return;
+    if (typeof item === 'string') {
+      starred = starred.includes(item) ? starred.filter(name => name !== item) : [item,...starred];
+      saveItems('starred-collections',starred);
+      for (const node of document.querySelectorAll('.banner')) node.toggleAttribute('data-favourite',starred.includes(node.dataset.game));
+      if (inPicker()) drawCollections(collectionPage);
+      else if (atHome()) drawHome();
+      updateFavourite();
+      return;
+    }
+
     const already = favourites.some(candidate => candidate.id === item.id);
     favourites = already ? favourites.filter(candidate => candidate.id !== item.id) : [item, ...favourites];
     saveItems('favourites', favourites);
@@ -1295,6 +1911,7 @@
     document.querySelectorAll('#items .item').forEach(tile => tile.toggleAttribute('data-favourite',
       favourites.some(candidate => candidate.id === tile.dataset.item)));
     updateFavourite();
+    if (atHome()) { drawHome(); return; }
     if (favouritesOnly || sortMode === 1) {
       highlightNext = item.id;
       firstPage();
@@ -1304,6 +1921,7 @@
   get('favourite').onpointerdown = event => event.preventDefault();
   get('favourite').onclick = toggleFavourite;
   function setFavouriteView(show) {
+    recentOnly = false;
     if (show) {
       filtersBeforeFavourites = { slot:get('slot').value, source:get('source').value, collection, filter };
       get('slot').value = get('source').value = get('query').value = collection = filter = '';
@@ -1322,123 +1940,329 @@
   }
   get('favourites').onclick = () => setFavouriteView(!favouritesOnly);
   get('sort').onclick = () => {
+    recentOnly = false;
     sortMode = (sortMode + 1) % sortLabels.length;
     get('sort').textContent = 'Sort · ' + sortLabels[sortMode];
     if (favouritesOnly) setFavouriteView(false);
     else firstPage();
   };
 
-  function firstPage() { void wardrobe(0, true); }
-  function collectionSortName(name) { return name.replace(/^the\s+/i, ''); }
+  function syncFilters() {
+    get('collection').textContent = labelFor(collection) || 'All collections';
+    get('favourites').setAttribute('aria-pressed', String(favouritesOnly));
+    get('sort').textContent = recentOnly ? 'Recently worn only' : 'Sort · ' + sortLabels[sortMode];
+    get('grid-home').hidden = bodyBrowser;
+    searchMatches();
+    updateTools();
+    frameCategory();
+  }
+  function firstPage(enter = false) {
+    syncFilters();
+    browseFocus = enter;
+    const saved = positions.get(positionKey());
+    void wardrobe(saved?.page || 0, true);
+  }
+  function collectionSortName(name) { return labelFor(name).replace(/^the\s+/i,''); }
 
-  async function openCollections() {
-    get('search').hidden = get('item-pages').hidden = get('items').hidden = true;
-    get('collection-picker').hidden = false;
-    get('collection-pages').textContent = 'Loading collections…';
-    focus(get('collection-prefix'));
-    try {
-      if (!catalogGames) {
-        const result = await request('/games');
-        catalogGames = result.games.map(row => row.game).filter(Boolean)
-          .sort((a, b) => collectionSortName(a).localeCompare(collectionSortName(b)));
-      }
-      if (!get('collection-picker').hidden) drawCollections(0);
-    } catch (error) { get('collection-pages').textContent = error.message; }
+  function bannerTile(name,row,action) {
+    const label = labelFor(name);
+    const node = button(label,row,action,'banner');
+    const members = groups.get(name);
+    node.dataset.game = name;
+    node.title = label;
+    node.setAttribute('aria-label',label);
+    node.setAttribute('aria-pressed',String(name === collection));
+    node.toggleAttribute('data-favourite',starred.includes(name));
+    const titleId = collectionTitles[members?.[0] || name];
+    if (members) {
+      const badge = document.createElement('small');
+      badge.textContent = members.length + ' collections';
+      node.append(badge);
+    } else if (titleId && /^[0-9a-f]{8}$/i.test(titleId)) {
+      const banner = new Image();
+      banner.alt = '';
+      banner.decoding = 'async';
+      banner.referrerPolicy = 'no-referrer';
+      banner.draggable = false;
+      banner.onload = () => {
+        if (banner.naturalWidth === 420 && banner.naturalHeight === 95) node.replaceChildren(banner);
+      };
+      banner.src = 'https://download-ssl.xbox.com/content/images/66acd000-77fe-1000-9115-d802' + titleId + '/1033/banner.png';
+    }
+    return node;
   }
 
+  function matches(name,query) {
+    return normalized(labelFor(name)).includes(query) || groups.get(name)?.some(game => normalized(game).includes(query));
+  }
+  function searchMatches() {
+    const rail = get('search-matches');
+    rail.replaceChildren();
+    const query = normalized(itemSearch().query);
+    rail.hidden = true;
+    if (!query || bodyBrowser || collection || favouritesOnly || recentOnly || !catalogGames) return;
+    const names = [...groups.keys(),...catalogGames].filter(name => matches(name,query));
+    for (const name of names.slice(0,6)) rail.append(bannerTile(name,3,() => openFromHome(name)));
+    if (names.length > 6) rail.append(button('All matches',3,() => openCollections('',itemSearch().query)));
+    rail.hidden = !rail.childElementCount;
+  }
+
+  function openFromHome(name) {
+    if (groups.has(name)) openCollections('', '', name);
+    else visit(name);
+  }
+  function openCollections(mode = '',query = '',group = '') {
+    returnHome = atHome();
+    homeOpen = false;
+    get('wardrobe-home').hidden = true;
+    get('item-browser').hidden = false;
+    get('search').hidden = get('item-pages').hidden = get('items').hidden = get('search-matches').hidden = get('result-caption').hidden = true;
+    get('collection-picker').hidden = false;
+    if (mode || query || group || ['visited','starred'].includes(get('collection-topic').value)) {
+      prefix = '';
+      get('collection-query').value = query;
+      get('collection-topic').value = mode;
+      collectionPage = 0;
+    }
+    if (group) pickerPage = 0;
+    pickerGroup = group;
+    drawCollections(collectionPage);
+    focus(get(group ? 'collection-all' : 'collection-topic'));
+    frameCategory();
+    updateTools();
+    void fetchGames();
+  }
   function closeCollections(refocus = true) {
     get('collection-picker').hidden = true;
-    get('search').hidden = get('item-pages').hidden = get('items').hidden = false;
-    if (refocus) focus(get('collection'));
+    get('search').hidden = get('item-pages').hidden = get('items').hidden = get('result-caption').hidden = false;
+    pickerGroup = '';
+    if (refocus && returnHome) { showHome(); return; }
+    if (refocus) {
+      syncFilters();
+      focus(get('collection'));
+    }
     updateFavourite();
     startThumbnails();
   }
-
-  function chooseCollection(name) {
-    if (name && name !== collection) get('slot').value = '';
-    collection = name;
-    get('collection').textContent = name || 'All collections';
-    closeCollections();
-    firstPage();
+  function backCollections() {
+    if (!pickerGroup) { closeCollections(); return; }
+    const name = pickerGroup;
+    pickerGroup = '';
+    drawCollections(pickerPage);
+    focus([...get('collection-items').children].find(node => node.dataset.game === name) || get('collection-topic'));
   }
-
+  function visit(name) {
+    if (name) {
+      visited = [name,...visited.filter(entry => entry !== name)].slice(0,36);
+      saveItems('visited-collections',visited);
+    }
+    if (!bodyBrowser && (name || returnHome || atHome())) {
+      openGrid({game:name});
+      return;
+    }
+    collection = name;
+    closeCollections(false);
+    focus(get('collection'));
+    firstPage(true);
+  }
   function drawCollections(index) {
-    if (!catalogGames) return;
     const grid = get('collection-items');
     const active = document.activeElement;
-    const focusedIndex = grid.contains(active) ? Array.from(grid.children).indexOf(active) : -1;
-    const prefix = get('collection-prefix').value;
-    const query = get('collection-query').value.trim().toLocaleLowerCase();
-    const names = catalogGames.filter(name => (!prefix || collectionSortName(name).toUpperCase().startsWith(prefix)) &&
-      (!query || name.toLocaleLowerCase().includes(query)));
-    const pageCount = Math.ceil(names.length / pageSize);
-    collectionPage = Math.max(0, Math.min(index, pageCount - 1));
-    const start = collectionPage * pageSize;
-    const tiles = names.slice(start, start + pageSize).map((name, offset) => {
-      const tile = document.createElement('button');
-      tile.dataset.row = String(2 + Math.floor(offset / collectionColumns));
-      tile.textContent = name;
-      tile.title = name;
-      tile.setAttribute('aria-label', name);
-      tile.setAttribute('aria-pressed', String(name === collection));
-      tile.onclick = () => chooseCollection(name);
-      const titleId = collectionTitles[name];
-      if (titleId && /^[0-9a-f]{8}$/.test(titleId)) {
-        const banner = new Image();
-        banner.alt = '';
-        banner.decoding = 'async';
-        banner.referrerPolicy = 'no-referrer';
-        banner.draggable = false;
-        // Keep the name usable until a real banner arrives, including on a failed request.
-        banner.onload = () => {
-          if (banner.naturalWidth === 420 && banner.naturalHeight === 95) tile.replaceChildren(banner);
-        };
-        banner.src = 'https://download-ssl.xbox.com/content/images/66acd000-77fe-1000-9115-d802' + titleId + '/1033/banner.png';
-      }
-      return tile;
-    });
-    get('collection-prev').disabled = collectionPage <= 0;
-    get('collection-next').disabled = collectionPage + 1 >= pageCount;
-    get('collection-pages').textContent = pageCount ? (collectionPage + 1) + ' / ' + pageCount : 'No matching collections';
+    const focusedIndex = [...grid.children].indexOf(active);
+    const mode = get('collection-topic').value;
+    get('letters').hidden = !!pickerGroup;
+    for (const letter of get('letters').children)
+      letter.setAttribute('aria-pressed',String(letter.dataset.prefix === prefix));
+    const query = normalized(get('collection-query').value);
+    let names;
+    get('collection-fields').hidden = !!pickerGroup;
+    get('collection-all').textContent = pickerGroup ? 'All ' + labelFor(pickerGroup) + ' items' : 'All collections';
+    if (pickerGroup) names = groups.get(pickerGroup) || [];
+    else {
+      if (mode === 'starred') names = starred;
+      else if (mode === 'visited') names = visited;
+      else if (mode === 'all') names = catalogGames;
+      else if (mode === 'groups') names = [...groups.keys()];
+      else if (mode) names = catalogGames.filter(game => (topics.get(game) || 'Other') === mode);
+      else names = [...new Set(catalogGames.map(game => family.get(game) || game))];
+      if (mode !== 'starred' && mode !== 'visited')
+        names = [...names].sort((a,b) => collectionSortName(a).localeCompare(collectionSortName(b)));
+      names = names.filter(name => (!prefix || (prefix === '#' ? !/^[a-z]/i.test(collectionSortName(name)) :
+        collectionSortName(name).toUpperCase().startsWith(prefix))) &&
+        (!query || matches(name,query)));
+    }
+    const count = Math.ceil(names.length / 12);
+    collectionPage = Math.max(0,Math.min(index,count - 1));
+    const start = collectionPage * 12;
+    const tiles = names.slice(start,start + 12).map((name,i) => bannerTile(name,3+Math.floor(i/collectionColumns),() => {
+      if (!groups.has(name)) { visit(name); return; }
+      pickerPage = collectionPage;
+      pickerGroup = name;
+      drawCollections(0);
+      focus(get('collection-all'));
+    }));
+    get('collection-prev').disabled = !collectionPage;
+    get('collection-next').disabled = collectionPage + 1 >= count;
+    get('collection-pages').textContent = count ? (collectionPage + 1) + ' / ' + count + ' · ' + names.length + ' results' : 'No matching collections';
+    get('collection-caption').textContent = pickerGroup ? labelFor(pickerGroup) : '';
     grid.replaceChildren(...tiles);
-    if (focusedIndex >= 0 || active.disabled) focus(tiles[Math.min(Math.max(focusedIndex, 0), tiles.length - 1)] || get('collection-prefix'));
+    if (focusedIndex >= 0 || active.disabled) focus(tiles[Math.min(Math.max(focusedIndex,0),tiles.length-1)] || get('collection-all'));
   }
-
-  for (const initial of 'ABCDEFGHIJKLMNOPQRSTUVWXYZ') get('collection-prefix').add(new Option(initial, initial));
-  get('collection').onclick = () => void openCollections();
-  get('collection-all').onclick = () => chooseCollection('');
-  get('collection-prefix').onchange = () => drawCollections(0);
-  get('collection-query').oninput = () => drawCollections(0);
+  for (const initial of ['',...'#ABCDEFGHIJKLMNOPQRSTUVWXYZ']) {
+    const letter = button(initial || 'All',2,() => {
+      prefix = initial;
+      drawCollections(0);
+      focus(get('collection-items').firstElementChild || letter);
+    });
+    letter.dataset.prefix = initial;
+    get('letters').append(letter);
+  }
+  get('collection').onclick = () => openCollections();
+  get('collection-all').onclick = () => visit(pickerGroup);
+  get('collection-back').onclick = backCollections;
+  get('collection-topic').onchange = get('collection-query').oninput = () => { prefix = ''; drawCollections(0); };
   get('collection-prev').onclick = () => drawCollections(collectionPage - 1);
   get('collection-next').onclick = () => drawCollections(collectionPage + 1);
+
   get('search').onsubmit = event => {
     event.preventDefault();
     filter = get('query').value.trim();
-    firstPage();
+    firstPage(true);
   };
   get('query').onsearch = () => {
     if (!get('query').value && filter) { filter = ''; firstPage(); }
   };
-  get('slot').onchange = firstPage;
-  get('source').onchange = firstPage;
+  get('slot').onchange = get('source').onchange = () => firstPage(true);
   get('previous').onclick = () => void wardrobe(page - 1);
   get('more').onclick = () => void wardrobe(page + 1);
   get('remove').onclick = () => run(async () => {
     const slot = get('slot').value;
-    await timeout(runtime.remove(slot));
+    await editClothing(() => timeout(runtime.remove(slot)));
     markWorn('');
     void updateWorn();
-    focus(get('items').firstElementChild || get('slot'));
+    focus(get('items').querySelector('.item') || get('slot'));
     if (slot === 'carryable' && previewingProp) {
       await timeout(runtime.play('idle'));
       previewingProp = false;
     }
   });
 
-  get('camera').onchange = () => run(async () => { await timeout(runtime.shot(get('camera').value)); });
+  // Use the same crop for the live guide and the higher-resolution renderer snapshot.
+  function portraitFrame() {
+    const { clientWidth:width, clientHeight:height } = get('preview');
+    const size = Math.min(width, height) / get('zoom').valueAsNumber;
+    const left = (width - size) * (1 + get('pan').valueAsNumber) / 2;
+    const top = (height - size) * (1 + get('lift').valueAsNumber) / 2;
+    return { left, top, size, width, height };
+  }
+
+  function drawFrame() {
+    const { left, top, size } = portraitFrame();
+    Object.assign(get('viewfinder').style, {
+      left:left + 'px', top:top + 'px', width:size + 'px', height:size + 'px'
+    });
+    get('stage').style.setProperty('--backdrop', get('backdrop').value);
+    for (const id of ['zoom','pan','lift'])
+      get(id + '-value').value = Math.round(get(id).valueAsNumber * 100) + '%';
+  }
+
+  function showPhoto() {
+    get('photo').hidden = !photo;
+    if (photo) get('photo').src = photo;
+    get('photo-note').textContent = photo
+      ? photo === initialPhoto ? 'Saved portrait. Take a new picture to replace it.'
+        : 'Picture taken. Choose Save avatar to keep it, or take another.'
+      : 'Automatic portrait. Choose a pose and take a picture when the moment looks right.';
+  }
+
+  async function setExpression() {
+    const preset = portraitExpressions[get('expression').value];
+    if (!preset) {
+      await timeout(runtime.face(null));
+      return;
+    }
+    const catalog = await timeout(runtime.faces());
+    const face = Object.fromEntries(Object.entries(preset).map(([part, key]) => [part, catalog[part].indexOf(key)]));
+    if (Object.values(face).includes(-1)) throw new Error('This expression is unavailable.');
+    await timeout(runtime.face(face));
+  }
+
+  async function openPortrait() {
+    get('stage').classList.add('framing');
+    get('viewfinder').hidden = false;
+    drawFrame();
+    showPhoto();
+    const pose = get('pose');
+    const previous = pose.value;
+    const clips = await timeout(runtime.clips(), 3000).catch(() => []);
+    const choices = clips.filter(clip => !clip.prop || previewingProp || worn?.carryable ||
+      Array.isArray(worn) && worn.some(item => item.slot === 'carryable')).slice(0, 16);
+    pose.length = 2;
+    for (const clip of choices) pose.add(new Option(clip.name || clip.key, clip.key));
+    pose.value = choices.some(c => c.key === previous) || previous === 'still' ? previous : 'idle';
+    await timeout(runtime.shot(get('framing').value));
+    await timeout(runtime.play(pose.value));
+    await setExpression();
+  }
+
+  async function closePortrait() {
+    get('viewfinder').hidden = true;
+    get('stage').classList.remove('framing');
+    await timeout(runtime.face(null));
+    await timeout(runtime.play('idle'));
+    previewingProp = false;
+    await timeout(runtime.shot(get('camera').value));
+    if (browsing()) frameCategory();
+  }
+
+  for (const id of ['zoom','pan','lift','backdrop'])
+    get(id).oninput = get(id).onchange = drawFrame;
+  get('reset-frame').onclick = () => {
+    for (const id of ['zoom','pan','lift']) get(id).value = get(id).defaultValue;
+    drawFrame();
+  };
+  get('framing').onchange = () => run(async () => { await timeout(runtime.shot(get('framing').value)); });
+  get('pose').onchange = () => run(async () => { await timeout(runtime.play(get('pose').value)); });
+  get('expression').onchange = () => run(setExpression);
+  get('auto-portrait').onclick = () => {
+    if (busy) return;
+    photo = null;
+    showPhoto();
+  };
+  get('take-photo').onclick = () => run(async () => {
+    const { left, top, size, width, height } = portraitFrame();
+    const background = get('backdrop').value;
+    const image = new Image();
+    image.src = await timeout(runtime.snapshot());
+    await image.decode();
+    const canvas = document.createElement('canvas');
+    canvas.width = canvas.height = 512;
+    const ctx = canvas.getContext('2d');
+    const sx = image.naturalWidth / width, sy = image.naturalHeight / height;
+    ctx.imageSmoothingQuality = 'high';
+    ctx.drawImage(image, left * sx, top * sy, size * sx, size * sy, 0, 0, 512, 512);
+    const pixels = ctx.getImageData(0, 0, 512, 512).data;
+    let alpha = 3;
+    while (alpha < pixels.length && pixels[alpha] <= 8) alpha += 4;
+    if (alpha >= pixels.length) throw new Error('Move your avatar into the frame and try again.');
+    ctx.globalCompositeOperation = 'destination-over';
+    ctx.fillStyle = background;
+    ctx.fillRect(0, 0, 512, 512);
+    photo = canvas.toDataURL('image/png');
+    showPhoto();
+  });
+
+  get('camera').onchange = () => run(async () => {
+    clearTimeout(cameraTimer);
+    await timeout(runtime.shot(get('camera').value));
+  });
   get('body').onchange = () => run(async () => {
     syncAppearance(await timeout(runtime.gender(Number(get('body').value))));
     worn = null;
+    resetFitting();
+    discoveries = [];
+    discoveryRequest?.abort();
+    discoveryRequest = null;
     void updateWorn();
     pageKey = '';
     page = 0;
@@ -1447,6 +2271,7 @@
     get(axis).oninput = showShape;
     get(axis).onchange = () => {
       showShape();
+      resetFitting();
       run(async () => { await timeout(runtime.shape(Number(get('weight').value), Number(get('height').value))); });
     };
   }
@@ -1618,14 +2443,17 @@
     }
   }
 
+  const modelExpressions = {
+    happy: { brow:'RAISED', eye:'HAPPY', mouth:'LAUGHING' },
+    focused: { brow:'NEUTRAL', eye:'NEUTRAL', mouth:'SAD' },
+    surprised: { brow:'RAISED', eye:'SHOCKED', mouth:'SHOCKED' },
+    overheated: { brow:'CONFUSED', eye:'YAWNING', mouth:'PHONETIC_O' },
+    shivering: { brow:'SAD', eye:'SAD', mouth:'ANGRY' }
+  };
+  const portraitExpressions = { ...modelExpressions, angry: { brow:'ANGRY', eye:'ANGRY', mouth:'ANGRY' } };
+
   async function addFaceTextures(target, manifest) {
-    const presets = {
-      happy: { brow:'RAISED', eye:'HAPPY', mouth:'LAUGHING' },
-      focused: { brow:'NEUTRAL', eye:'NEUTRAL', mouth:'SAD' },
-      surprised: { brow:'RAISED', eye:'SHOCKED', mouth:'SHOCKED' },
-      overheated: { brow:'CONFUSED', eye:'YAWNING', mouth:'PHONETIC_O' },
-      shivering: { brow:'SAD', eye:'SAD', mouth:'ANGRY' }
-    };
+    const presets = modelExpressions;
     const faceMaterials = model => model.doc.meshes.find(mesh => mesh.name === 'head')
       ?.primitives.map(primitive => primitive.material) ?? [];
     const image = (model, material) => {
@@ -1717,7 +2545,8 @@
     setSaving(true);
     get('status').textContent = 'Saving avatar…';
     try {
-      // Keep the home screen's standing portrait independent of the preview pose.
+      // Keep the standing figure and model exports independent of the photo.
+      if (tab === 'portrait') await closePortrait();
       if (previewingProp) {
         await timeout(runtime.play('idle'));
         previewingProp = false;
@@ -1726,19 +2555,20 @@
       const name = get('avatar-name').value.trim();
       // Use the actual recipes selected by restoreDesignations, including local edits.
       const recipes = Object.keys(outfitDesignations).map(slot => assignedOutfits[slot]?.items ?? null);
-      if (exportModel && plainModelExport && manifest === initialManifest && name === initialName) {
+      if (exportModel && plainModelExport && manifest === initialManifest && name === initialName &&
+          (photo || !initialPhoto)) {
         await timeout(new Promise(resolve => {
           continueSave = resolve;
-          host.postMessage({ action:'check-save', manifest, name, recipes });
+          host.postMessage({ action:'check-save', manifest, name, recipes, photo:photo !== initialPhoto ? photo : null });
         })).finally(() => { continueSave = null; });
       }
       await timeout(runtime.shot('full'));
       const image = await timeout(runtime.snapshot());
-      await timeout(runtime.shot('face'));
-      const portrait = await timeout(runtime.snapshot());
+      if (!photo) await timeout(runtime.shot('face'));
+      const portrait = photo ?? await timeout(runtime.snapshot());
       await timeout(runtime.shot(get('camera').value));
       if (!exportModel) {
-        host.postMessage({ action:'save', manifest, image, portrait, name });
+        host.postMessage({ action:'save', manifest, image, portrait, customPortrait:!!photo, name });
         return;
       }
       let modelSizes = {}, modelError;
@@ -1748,7 +2578,7 @@
         modelError = error.message;
         modelExports.clear();
       }
-      host.postMessage({ action:'save', manifest, image, portrait, name, recipes, modelSizes, modelError });
+      host.postMessage({ action:'save', manifest, image, portrait, customPortrait:!!photo, name, recipes, modelSizes, modelError });
     } catch (error) {
       get('status').textContent = error.message;
       setSaving(false);
@@ -1822,7 +2652,9 @@
       exportModel = data.exportModel === true;
       storageKey = data.storageKey ?? '';
       collectionTitles = data.collectionTitles ?? {};
+      initCatalog(data);
       get('avatar-name').value = data.name ?? '';
+      initialPhoto = photo = data.photo ? 'data:image/png;base64,' + data.photo : null;
       get('avatar-name').placeholder = data.defaultName;
       get('delete-profile').hidden = !data.canDelete;
       favourites = loadItems('favourites');
@@ -1846,10 +2678,11 @@
       ready = true;
       void updateWorn();
       for (const field of get('appearance').querySelectorAll('[inert]')) field.inert = false;
-      get('body-parts').inert = get('wardrobe').inert = get('outfits').inert = false;
+      get('body-parts').inert = get('wardrobe').inert = get('outfits').inert = get('portrait').inert = false;
       setBusy(profilePickerOpen);
       get('status').textContent = '';
-      if (browsing()) firstPage();
+      if (browsing()) showBrowser();
+      if (tab === 'portrait') await run(openPortrait);
       if (data.exportOnly) { await exportForMods(); return; }
       if (data.outfitSlot && Object.hasOwn(outfitDesignations, data.outfitSlot)) {
         await beginOutfitEdit(assignedOutfits[data.outfitSlot], data.outfitSlot);
@@ -1894,7 +2727,12 @@
       case 'avatar':
         await run(async () => {
           await timeout(runtime.avatar(data.manifest));
+          photo = null;
           worn = null;
+          resetFitting();
+          discoveries = [];
+          discoveryRequest?.abort();
+          discoveryRequest = null;
           void updateWorn();
           pageKey = '';
           page = 0;
@@ -1920,6 +2758,7 @@
     }
   });
   new ResizeObserver(() => {
+    if (tab === 'portrait') drawFrame();
     const bounds = get('preview').getBoundingClientRect();
     host.postMessage({ action:'preview-bounds', x:bounds.x, y:bounds.y, width:bounds.width, height:bounds.height });
   }).observe(get('preview'));

@@ -14,7 +14,7 @@ Check(!SteamSurface("SDL_app", "Steam Guard") && !SteamSurface("SDL_app", "Frien
     !SteamSurface("#32770", "Steam") && !SteamSurface("SDL_app", ""),
     "Return recovery excludes Steam prompts and auxiliary windows");
 Check(Read(Neutral())==(0,0,0),"Centred controller is neutral");
-foreach(var (index,mask) in new[]{(0,0x1000),(1,0x2000),(2,0x4000),(3,0x8000),(4,0x100),(5,0x200),(8,0x20),(9,0x10)}){var state=Neutral();state[48+index]=128;Check(Read(state).Buttons==mask,"Generic button "+index);}
+foreach(var (index,mask) in new[]{(0,0x1000),(1,0x2000),(2,0x4000),(3,0x8000),(4,0x100),(5,0x200),(8,0x20),(9,0x10),(10,0x40)}){var state=Neutral();state[48+index]=128;Check(Read(state).Buttons==mask,"Generic button "+index);}
 foreach(var (index,mask) in new[]{(1,0x1000),(2,0x2000),(0,0x4000),(3,0x8000)}){var state=Neutral();state[48+index]=128;Check(Read(state,true).Buttons==mask,"PlayStation face button "+index);}
 ushort[] hats=[1,9,8,10,2,6,4,5];for(int i=0;i<8;i++){var state=Neutral();BitConverter.GetBytes((uint)(i*4500)).CopyTo(state,32);Check(Read(state).Buttons==hats[i],"D-pad direction "+i);}
 var full=Neutral();BitConverter.GetBytes(0).CopyTo(full,0);BitConverter.GetBytes(65534).CopyTo(full,4);Check(Read(full).X==-32767&&Read(full).Y==-32767,"Stick range and vertical inversion");
@@ -26,6 +26,10 @@ using (var pad = (IDisposable)Activator.CreateInstance(padType, true)!)
     var poll = padType.GetMethod("PollButtons", BindingFlags.Instance | BindingFlags.NonPublic)!;
     string? Input(ushort directions, ushort dpad, long time, bool walking = false) =>
         poll.Invoke(pad, [directions, dpad, walking, false, false, time])?.ToString();
+    Check(Input(0x40, 0, 100) == "ManageGame" && Input(0x40, 0, 600) is null &&
+        Input(0, 0, 700) is null && Input(0x40, 0, 800) == "ManageGame",
+        "L3 requests game management once per press");
+    Input(0, 0, 900);
     Check(Input(2, 2, 1000) == "Down" && Input(2, 2, 1360) is null && Input(2, 2, 2500) is null,
         "A held D-pad press moves a selector exactly once");
     Check(Input(0, 0, 2510) is null && Input(2, 2, 2520) == "Down" &&

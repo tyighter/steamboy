@@ -36,12 +36,25 @@ public partial class LauncherWindow
             gameMedia.SetGameSuspended(running);
             if (!running) ResumeWallpaperAfterGame();
         }
-        if (adventure is not null) adventure.Paused = running || !IsActive || WindowState != WindowState.Normal;
+        if (adventure is not null) adventure.Paused = gameSearch is not null || running || !IsActive || WindowState != WindowState.Normal;
     }
     private GameUsage? usage;private Game? usageGame;private System.Diagnostics.Stopwatch? usageWatch;
     private void BeginUsage(Game game){if(usageGame is not null)return;usageGame=game;usageWatch=System.Diagnostics.Stopwatch.StartNew();}
     private void EndUsage(){if(usageGame is not {} game||usageWatch is null)return;try{(usage??=new(settings)).Record(game,usageWatch.Elapsed.TotalMinutes);}catch(Exception ex)when(ex is IOException or UnauthorizedAccessException){log.Write("Playtime could not save: "+ex.Message);}finally{usageGame=null;usageWatch=null;}}
-    private void UpdateGameFacts(){if(!detailsOpen||Selected is not {} game)return;GameFacts.Text=(usage??=new(settings)).Describe(game,library.UserDirectory,GameActionLabel switch{"Play"=>"Installed","Resume"=>"Running","Install"=>"Not installed",var other=>other});}
+    private void UpdateGameFacts()
+    {
+        if (!detailsOpen || Selected is not { } game) return;
+        var activity = (usage ??= new(settings)).ActivityFor(game, GameActionLabel switch
+        {
+            "Play" => "Installed", "Resume" => "Running", "Install" => "Not installed", var other => other
+        });
+        GameFacts.Text = bladesEnabled && !desktopMode
+            ? $"{activity.State}  ·  {activity.Duration}\nLast played: {activity.LastPlayed}"
+            : activity.Summary;
+        DetailInstallState.Text = activity.State;
+        DetailPlaytime.Text = activity.Duration == "Playtime unavailable" ? "Unavailable" : activity.Duration;
+        DetailLastPlayed.Text = activity.LastPlayed;
+    }
     private void SetupGameActions()
     {
         gameMedia.LaunchBox.WorkSuspended=()=>gameMedia.GameSuspended;
@@ -98,10 +111,11 @@ public partial class LauncherWindow
         DetailConfirmPlayPrompt.Content=DetailActionPrompt(label);DetailShortcutPlayPrompt.Content=label;
         DetailManageButton.IsEnabled=!busy;
         if(bladesEnabled&&!detailsOpen&&!settingsOpen)RenderBlades(false);
-        if (!settingsOpen) XButton.Content = Selected is null ? "Refresh" : label;
+        if (!settingsOpen) XButton.Content = label;
         var resume=label=="Resume";
         var modUpdating=AvatarModUpdating(Selected);
-        if(!settingsOpen){DetailPlayButton.IsEnabled=Selected is not null&&(resume||!busy&&!modUpdating);XButton.IsEnabled=resume||!busy&&!modUpdating;}
+        if(!settingsOpen){DetailPlayButton.IsEnabled=Selected is not null&&(resume||!busy&&!modUpdating);XButton.IsEnabled=DetailPlayButton.IsEnabled;}
+        if (HorizonHome && !settingsOpen) HorizonView.UpdatePlayPrompt(label, Selected is not null, XButton.IsEnabled);
         UpdateAvatarModStatus();
         if(resume&&busy&&!settingsOpen&&!detailsOpen){PlayButton.Content="Resume";PlayButton.IsEnabled=true;}
         InstallProgress.Visibility=Visibility.Collapsed;

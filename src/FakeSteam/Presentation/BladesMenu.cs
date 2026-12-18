@@ -86,6 +86,16 @@ public sealed partial class BladesMenu : Grid
     internal SteamAccountStatistics AccountStatistics {get;set;}=new();
     internal int InstalledGames {get;set;}
     private string signature="";
+    internal ImageSource? ProfilePortrait
+    {
+        get;
+        set
+        {
+            if (ReferenceEquals(field, value)) return;
+            field = value;
+            signature = "";
+        }
+    }
     private int previousBlade=-1;
     private Button? homePlayButton, homeDetailsButton;
     private TextBlock? homeCaption;
@@ -100,8 +110,11 @@ public sealed partial class BladesMenu : Grid
     internal void AttachSettings(FrameworkElement panel){if(settingsHost.Children.Contains(panel))return;settingsHost.Children.Add(panel);}
     internal void DetachSettings(FrameworkElement panel)=>settingsHost.Children.Remove(panel);
     public event Action<int>? BladeChosen,ItemChosen;
+    internal event Action<int>? ManageRequested;
     public event Action? PlayRequested,DetailsRequested;
     public BladesMenu(){
+        homeGrid.ManageRequested += i => ManageRequested?.Invoke(i + 2);
+        collectionGrid.ManageRequested += i => ManageRequested?.Invoke(i);
         homeGrid.Chosen+=i=>ItemChosen?.Invoke(i);collectionGrid.Chosen+=i=>ItemChosen?.Invoke(i);
         Children.Add(new Viewbox{Stretch=Stretch.Uniform,Child=stage});
         backdrop.Width=1920;backdrop.Height=1080;stage.Children.Add(backdrop);
@@ -275,7 +288,8 @@ public sealed partial class BladesMenu : Grid
         profileContent.Children.Add(name);
         var profileFacts = new DockPanel { Margin = new Thickness(0, 12, 0, 0) };
         profileContent.Children.Add(profileFacts);
-        var portrait = Picture(avatar, 100, 100);
+        var portrait = Picture(ProfilePortrait is null ? avatar : null, 100, 100);
+        if (ProfilePortrait is { } photo) portrait.Child = new Image { Source = photo, Stretch = Stretch.Uniform };
         portrait.Margin = new Thickness(0, 0, 16, 0);
         portrait.VerticalAlignment = VerticalAlignment.Top;
         DockPanel.SetDock(portrait, Dock.Left);
@@ -299,6 +313,7 @@ public sealed partial class BladesMenu : Grid
         Place(featuredCard, 620, 130);
         content.Children.Add(featuredCard);
         if(featured is not null){
+            featuredCard.MouseRightButtonDown += (_, e) => { e.Handled = true; ManageRequested?.Invoke(0); };
             var featuredBody = new DockPanel { Margin = new Thickness(12) };
             var poster = Picture(featured.Artwork, 130, 195);
             poster.VerticalAlignment = VerticalAlignment.Top;
@@ -444,6 +459,7 @@ public sealed partial class BladesMenu : Grid
         var button = new Button
         {
             Content = Text(caption, 23, Brushes.Black),
+            Template = StandardControls.ButtonTemplate,
             Width = width,
             Height = 54,
             Cursor = Cursors.Hand,
@@ -457,8 +473,7 @@ public sealed partial class BladesMenu : Grid
     {
         if (button.Tag is bool prior && prior==selected) return;
         button.Tag=selected;
-        var green=WhiteText?Color.FromRgb(106,139,41):Color.FromRgb(181,218,79);
-        button.Background=new SolidColorBrush(selected?green:Color.FromRgb(245,223,171));
+        button.Background=DialogPalette.BladeAction(DialogPalette.BladeSurface.Home,selected,WhiteText,GemShading);
         button.BorderBrush=selected?Brushes.White:new SolidColorBrush(Color.FromRgb(133,100,46));
         button.BorderThickness=new Thickness(selected?4:1);
     }

@@ -11,6 +11,7 @@ internal static class StandardControls
         Source = new Uri("/SteamBoy;component/Presentation/StandardControls.xaml", UriKind.Relative)
     });
 
+    internal static Style MenuButton => (Style)styles.Value["MenuButton"];
     internal static Style Button => (Style)styles.Value["StandardButton"];
     internal static ControlTemplate ButtonTemplate => (ControlTemplate)styles.Value["StandardButtonTemplate"];
     internal static Brush Secondary => (Brush)styles.Value["StandardButtonFill"];
@@ -23,11 +24,11 @@ internal static class StandardControls
 
     internal static void ApplyPalette(ResourceDictionary resources, int theme)
     {
-        if (theme is 0 or 2)
+        if (theme != 1)
         {
-            var radius = theme == 2 ? XmbRadius : Radius;
+            var radius = resources["DialogRadius"] is CornerRadius value ? value : Radius;
             resources["ThemeButtonRadius"] = radius;
-            resources["PromptHoverBrush"] = theme == 2 ? XmbSecondary : Secondary;
+            resources["PromptHoverBrush"] = theme switch { 2 => XmbSecondary, 0 => Secondary, _ => new SolidColorBrush(Color.FromArgb(40, 123, 169, 190)) };
             resources["PromptCornerRadius"] = radius;
         }
         else

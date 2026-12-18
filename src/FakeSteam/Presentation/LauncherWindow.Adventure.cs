@@ -15,6 +15,8 @@ public partial class LauncherWindow
 {
 
     private bool adventureEnabled;
+    private bool AdventureInput => adventureEnabled && gameSearch is null && !desktopMode && !settingsOpen && !detailsOpen &&
+        !managementOpen && matchRequest is null;
     private bool adventureHD2D=true,updatingAdventureHD;
     private void AdventureHD2DChanged(object sender,RoutedEventArgs e){if(updatingAdventureHD)return;adventureHD2D=AdventureHD2DCheck.IsChecked==true;try{File.WriteAllText(Path.Combine(settings.BaseDirectory,"adventure-hd2d.json"),JsonSerializer.Serialize(adventureHD2D));}catch(Exception ex)when(ex is IOException or UnauthorizedAccessException){log.Write(ex.Message);}Render();}
 
@@ -125,6 +127,9 @@ public partial class LauncherWindow
             CloseDetails();
 
             Render();
+
+            // Other themes skip viewport moves, so the selected shelf can still be offscreen.
+            if (index == 0) JumpViewportTo(shelf == Shelf.Recent ? RecentPage : CollectionsPage);
 
         }
 
@@ -291,7 +296,7 @@ public partial class LauncherWindow
 
             adventure.MovementInput = () => {
 
-                if (!IsActive || busy || !startupComplete || settingsOpen || detailsOpen || WindowState != WindowState.Normal)
+                if (!IsActive || busy || !startupComplete || !AdventureInput || WindowState != WindowState.Normal)
 
                     return default;
 
@@ -325,6 +330,8 @@ public partial class LauncherWindow
 
         if (adventure is not null)
         {
+            if (adventureEnabled && !adventurePlayerRequested) RefreshAdventurePlayer();
+            if (!adventureEnabled) adventurePlayerRequested = false;
             if (theme is not null) adventure.UseArtwork(theme);
             adventure.PixelDetail = adventurePixelDetail;
             adventure.HD2D = adventureHD2D;

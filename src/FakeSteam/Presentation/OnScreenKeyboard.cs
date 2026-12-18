@@ -22,6 +22,7 @@ public sealed class OnScreenKeyboard : Border
     private static readonly Brush ConfirmInk = ColorBrush("#112837");
     private static readonly ControlTemplate KeyTemplate = CreateTemplate();
 
+    private DialogPalette? palette;
     private readonly StackPanel board = new();
     private readonly List<List<KeyView>> rows = [];
     private TextBox? target;
@@ -33,8 +34,15 @@ public sealed class OnScreenKeyboard : Border
     internal event Action? Accepted;
     internal event Action? Dismissed;
 
-    public OnScreenKeyboard()
+    private readonly bool showShortcuts;
+    internal bool AtTopEdge => rowIndex == 0;
+
+    public OnScreenKeyboard() : this(true) { }
+
+    internal OnScreenKeyboard(bool showShortcuts)
     {
+        this.showShortcuts = showShortcuts;
+        Resources["KeyRadius"] = new CornerRadius(8);
         Background = Deck;
         CornerRadius = new CornerRadius(13);
         Padding = new Thickness(9);
@@ -42,6 +50,16 @@ public sealed class OnScreenKeyboard : Border
         MaxHeight = 300;
         Child = new Viewbox { Child = board, Stretch = Stretch.Uniform };
         AutomationProperties.SetName(this, "On-screen keyboard");
+        RenderKeys();
+    }
+
+    internal void ApplyPalette(DialogPalette colors)
+    {
+        // Keep the large Horizon panel highlight off the small, repeating key faces.
+        palette = colors.Tile == HorizonMenu.PanelFill ? colors with { Tile = ColorBrush("#244930") } : colors;
+        Background = colors.Inset;
+        CornerRadius = colors.FrameRadius;
+        Resources["KeyRadius"] = colors.Radius;
         RenderKeys();
     }
 
@@ -161,20 +179,21 @@ public sealed class OnScreenKeyboard : Border
                 bar.Children.Add(button);
             }
         }
+        columnIndex = Math.Min(columnIndex, rows[rowIndex].Count - 1);
+        Paint();
+        if (!showShortcuts) return;
         var shortcuts = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Center };
         foreach (var (label, action) in new[] { ("X Backspace", PadAction.X), ("Menu Done", PadAction.Search), ("B Close", PadAction.Exit) })
         {
             var prompt = new Button
             {
-                Content = label, Focusable = false, Foreground = Ink, Background = ActionFill, Template = KeyTemplate,
+                Content = label, Focusable = false, Foreground = palette?.Ink ?? Ink, Background = palette?.Tile ?? ActionFill, Template = KeyTemplate,
                 Width = 126, Height = 28, FontSize = 14, Margin = new Thickness(5, 4, 5, 0)
             };
             prompt.Click += (_, _) => Navigate(action);
             shortcuts.Children.Add(prompt);
         }
         board.Children.Add(shortcuts);
-        columnIndex = Math.Min(columnIndex, rows[rowIndex].Count - 1);
-        Paint();
     }
 
     private void Select(int row, int column, bool rememberX)
@@ -197,6 +216,13 @@ public sealed class OnScreenKeyboard : Border
     private void PaintKey(KeyView view, bool selected)
     {
         var key = view.Key.Value;
+        if (palette != null)
+        {
+            view.Button.Background = selected || key == "done" || key == "shift" && shifted ? palette.Selection : palette.Tile;
+            view.Button.Foreground = palette.Ink;
+            view.Button.BorderBrush = selected ? palette.Focus : Brushes.Transparent;
+            return;
+        }
         view.Button.Background = key == "done" ? ConfirmFill : selected ? SelectedFill :
             key == "shift" && shifted ? SelectedFill : key is "shift" or "erase" or "clear" or "symbols" ? ActionFill : KeyFill;
         view.Button.Foreground = key == "done" ? ConfirmInk : Ink;
@@ -213,7 +239,7 @@ public sealed class OnScreenKeyboard : Border
     private static ControlTemplate CreateTemplate()
     {
         var border = new FrameworkElementFactory(typeof(Border));
-        border.SetValue(CornerRadiusProperty, new CornerRadius(8));
+        border.SetResourceReference(CornerRadiusProperty, "KeyRadius");
         border.SetValue(BackgroundProperty, new TemplateBindingExtension(Control.BackgroundProperty));
         border.SetValue(BorderBrushProperty, new TemplateBindingExtension(Control.BorderBrushProperty));
         border.SetValue(BorderThicknessProperty, new TemplateBindingExtension(Control.BorderThicknessProperty));

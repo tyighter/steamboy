@@ -27,7 +27,7 @@ public partial class LauncherWindow
 
     private async Task OpenMatchPicker()
     {
-        if (!detailsOpen || settingsOpen || busy || matchRequest is not null || Selected is not { } game) return;
+        if (settingsOpen || busy || matchRequest is not null || Selected is not { } game) return;
         var request = CancellationTokenSource.CreateLinkedTokenSource(closing.Token);
         matchRequest = request;
         var token = request.Token;
@@ -168,15 +168,19 @@ public partial class LauncherWindow
             await gameMedia.LaunchBox.SavePreviewedMatch(game, entry, token);
             if (token.IsCancellationRequested) return;
             CloseMatchPicker(resumeTrailer: false);
-            RestoreDetailsInput();
-            ApplyDetailsMetadata(game, entry.Metadata);
-            DetailStatus.Text = "Match saved. Syncing artwork to Steam…";
-            ClearDetailsMedia();
-            MediaGallery.Visibility = GalleryFrame.Visibility = Visibility.Hidden;
-            TrailerButton.Visibility = Visibility.Collapsed;
-            MediaStatus.Text = "Loading screenshots and trailers…";
-            MediaStatus.Visibility = Visibility.Visible;
-            _ = LoadDetailsMedia(game, autoplay: false);
+            if (detailsOpen && detailGame?.Key == game.Key)
+            {
+                RestoreDetailsInput();
+                ApplyDetailsMetadata(game, entry.Metadata);
+                DetailStatus.Text = "Match saved. Syncing artwork to Steam…";
+                ClearDetailsMedia();
+                MediaGallery.Visibility = GalleryFrame.Visibility = Visibility.Hidden;
+                TrailerButton.Visibility = Visibility.Collapsed;
+                MediaStatus.Text = "Loading screenshots and trailers…";
+                MediaStatus.Visibility = Visibility.Visible;
+                _ = LoadDetailsMedia(game, autoplay: false);
+            }
+            else Render(false);
             _ = FinishMatchArtwork(game, entry);
             if (automaticCoverOverlays) QueueMatchedArtworkRefresh();
         }
@@ -226,7 +230,8 @@ public partial class LauncherWindow
         MatchCandidates.ItemsSource = null;
         MatchCandidates.IsEnabled = true;
         ChooseMatchButton.IsEnabled = false;
-        if (resumeTrailer)
+        if (resumeTrailer && !detailsOpen) UpdateSelectionPreview();
+        else if (resumeTrailer)
         {
             RestoreDetailsInput();
             ResumeDetailTrailer();

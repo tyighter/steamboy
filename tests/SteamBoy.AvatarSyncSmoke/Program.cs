@@ -170,7 +170,8 @@ internal static class Program
         typeof(LauncherWindow).GetField("ExitResident", flags)!.SetValue(window, true);
         window.Show();
         var profiles = (Profiles)typeof(LauncherWindow).GetProperty("AvatarProfiles", flags)!.GetValue(window)!;
-        var local = profiles.Read(profiles.Main)! with { Name = "Local save" };
+        var current = profiles.Read(profiles.Main)!;
+        var local = current with { Name = "Local save", Portrait = current.Png, CustomPortrait = true };
         var save = typeof(LauncherWindow).GetMethod("SaveHorizonAvatar", flags)!;
         var frame = new DispatcherFrame();
         var saveTask = (Task)save.Invoke(window, [profiles.Main, local, CancellationToken.None])!;
@@ -187,6 +188,17 @@ internal static class Program
         wait.Stop();
         saveTask.GetAwaiter().GetResult();
         Check(AvatarSync.Read(profiles.SyncFolder!, profiles.Main.Id, false).Name == local.Name, "actual launcher save updates shared JSON");
+        var saved = new Profiles(root);
+        Check(saved.Read(saved.Main) is { CustomPortrait: true } photo && photo.Portrait!.SequenceEqual(local.Portrait!),
+            "custom portrait persists in the face thumbnail field");
+        var toggle = typeof(LauncherWindow).GetMethod("SetAvatarPortrait", flags)!;
+        object? DisplayPhoto() => typeof(LauncherWindow).GetProperty("ProfilePortrait", flags)!.GetValue(window);
+        Check(DisplayPhoto() is null, "profile override defaults off");
+        toggle.Invoke(window, [true]);
+        Check(DisplayPhoto() is System.Windows.Media.Imaging.BitmapSource &&
+            File.ReadAllText(Path.Combine(root, "avatar-profile-picture.json")) == "true", "local display toggle uses Main");
+        toggle.Invoke(window, [false]);
+        Check(DisplayPhoto() is null && saved.Read(saved.Main)!.CustomPortrait, "turning off keeps the slot portrait");
         var step = 0;
         Exception? error = null;
         var timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(50) };

@@ -35,6 +35,16 @@ class Check {
   var window=new LauncherWindow(settings,new LauncherLog(Path.Combine(root,"test.log")));
   window.GetType().GetEvent("StartupReady",Flags)!.GetAddMethod(true)!.Invoke(window,new object[]{new EventHandler(async(_,_)=>{
    try{
+    if (args is ["--theme-menus"])
+    {
+     await CheckThemeMenus(window, root);
+     return;
+    }
+    if (args is ["--theme-pages"])
+    {
+     await CheckThemePages(window, root);
+     return;
+    }
     Invoke(window,"TakeForeground");window.Width=1920;window.Height=1080;
     if(titleClearanceOnly){await CheckTitleClearance(window);return;}
     if(coverMotionOnly){await CheckCoverMotion(window,root);return;}
@@ -231,19 +241,17 @@ class Check {
     Action(window,"Previous");Require(Field(window,"detailFocus").ToString()=="Controller","Left from management selects controller settings");
     Action(window,"Next");
     Shot(window,".build/details-buttons.png");Action(window,"Play");Require((bool)Field(window,"managementOpen"),"A opens management popover");
-    var list=(ListBox)Field(window,"ManagementItems");Require(list.Items.Count==7&&list.Items.Cast<object>().Any(item=>item.GetType().GetProperty("Label")!.GetValue(item) as string=="Launch arguments"),"Shortcut management includes editable launch arguments");Shot(window,".build/details-management.png");
-    Require(Descendants(list).OfType<System.Windows.Controls.Primitives.UniformGrid>().Any(grid=>grid.Columns==3)&&
-     Descendants(list).OfType<System.Windows.Shapes.Path>().Count(icon=>icon.Data is not null)>=7,"Management renders a three-column grid of graphic icons");
-    Action(window,"Next");Require(list.SelectedIndex==1,"Right moves across the tile row");
-    Action(window,"Down");Require(list.SelectedIndex==4,"Down moves to the same column in the next row");
-    Action(window,"Up");Action(window,"Previous");
+    var list=(ListBox)Field(window,"ManagementItems");Require(list.Items.Cast<object>().Any(item=>item.GetType().GetProperty("Label")!.GetValue(item) as string=="Launch arguments"),"Shortcut management includes editable launch arguments");Shot(window,".build/details-management.png");
+    Require(Descendants(list).OfType<System.Windows.Shapes.Path>().Count(icon=>icon.IsVisible && icon.Data is not null)>=list.Items.Count,"Management renders an icon on each row");
+    Action(window,"Down");Require(list.SelectedIndex==1,"Down advances one action");
+    Action(window,"Up");Require(list.SelectedIndex==0,"Up returns to the first action");
     Action(window,"Play");Require((string)Field(window,"managementPage")=="add","Add-to-collection submenu opens");
     window.UpdateLayout();
     Require(Descendants(list).OfType<System.Windows.Controls.Primitives.UniformGrid>().Any(grid=>grid.Columns==3) &&
         Descendants(list).OfType<Image>().Any(image=>image.Source is not null),"Add to collection displays covers in a three-column grid");Action(window,"Exit");list.SelectedIndex=1;Action(window,"Play");Require((string)Field(window,"managementPage")=="remove"&&list.Items.Count>0,"Remove lists current collection memberships");
     window.UpdateLayout();
     Require(Descendants(list).OfType<System.Windows.Controls.Primitives.UniformGrid>().Any(grid=>grid.Columns==3) &&
-        Descendants(list).OfType<Image>().Any(image=>image.Source is not null),"Remove from collection displays a cover grid");Action(window,"Exit");Require(list.SelectedIndex==1,"Back returns to the parent tile");list.SelectedIndex=2;Action(window,"Play");Require(list.Items.Count==4,"Image menu includes poster, horizontal cover, hero and logo");
+        Descendants(list).OfType<Image>().Any(image=>image.Source is not null),"Remove from collection displays a cover grid");Action(window,"Exit");Require(list.SelectedIndex==1,"Back returns to the parent row");list.SelectedIndex=2;Action(window,"Play");Require(list.Items.Count==6,"Image menu includes all six artwork types");
     window.UpdateLayout();
     var card=(Border)Field(window,"ManagementCard");var imageHeight=card.ActualHeight;var imageWidth=card.ActualWidth;
     var beforeTile=(ListBoxItem)list.ItemContainerGenerator.ContainerFromIndex(0);
@@ -255,18 +263,17 @@ class Check {
     Require((string)Field(window,"managementPage")=="image-source"&&list.Items.Count==2&&
         Math.Abs(card.ActualHeight-imageHeight)<1&&Math.Abs(card.ActualWidth-imageWidth)<1,
         "Artwork sources replace the image menu in the same panel bounds");
-    var cardColor=((SolidColorBrush)card.Background).Color;
-    Require(cardColor.R==cardColor.G&&cardColor.G==cardColor.B,"Standard management panels stay grayscale");
+    Require(card.Background == card.Resources["DialogSurface"],"Management uses the current theme surface");
     var sourceTile = (ListBoxItem)list.ItemContainerGenerator.ContainerFromIndex(1);
     var tileCenter = sourceTile.TranslatePoint(new Point(sourceTile.ActualWidth/2,sourceTile.ActualHeight/2),list);
     Require(ReferenceEquals(Invoke(window,"ManagementItemAt",tileCenter),list.Items[1]) &&
         Invoke(window,"ManagementItemAt",new Point(-10,-10)) is null,
         "Pointer hit testing resolves a source tile and ignores space outside the menu");
-    Action(window,"Next");Require(list.SelectedIndex==1,"Right selects local files on the source grid");
+    Action(window,"Down");Require(list.SelectedIndex==1,"Down selects local files on the source list");
     Action(window,"Exit");Require((string)Field(window,"managementPage")=="images"&&list.SelectedIndex==0,
         "Back returns to the current artwork slot");
     Action(window,"Exit");Action(window,"Exit");Require(!(bool)Field(window,"managementOpen"),"B closes popover");
-    Action(window,"Play");list.SelectedIndex=5;Action(window,"Play");await Task.Delay(100);Require(Field(window,"matchRequest") is not null,"Management's Fix Match tile opens the picker");Action(window,"Exit");
+    Action(window,"Play");list.SelectedItem=list.Items.Cast<object>().Single(i=>i.GetType().GetProperty("Action")!.GetValue(i) as string=="match");Action(window,"Play");await Task.Delay(100);Require(Field(window,"matchRequest") is not null,"Management's Fix Match row opens the picker");Action(window,"Exit");
     var pending=(Dictionary<(string Collection,string Game),(Game Entry,bool Add)>)Field(window,"pendingCollectionEdits");var collection=library.Collections.First(c=>c.Games.Any(g=>g.Key==game.Key));pending[(collection.Id,game.Key)]=(game,false);
     var changed=(SteamLibrary)Invoke(window,"ApplyCollectionEdits",library)!;Require(!changed.Collections.First(c=>c.Id==collection.Id).Games.Any(g=>g.Key==game.Key),"Membership changes display immediately while Steam saves");Invoke(window,"ApplyCollectionEdits",changed);Require(pending.Count==0,"Steam becomes authoritative after saved change is observed");
     var commands=typeof(Settings).Assembly.GetType("FakeSteam.Steam.SteamManagementCommands")!;File.WriteAllText(".build/management-commands.json",System.Text.Json.JsonSerializer.Serialize(new[]{commands.GetMethod("Collection")!.Invoke(null,new object[]{123U,"test\"collection",true}),commands.GetMethod("Collection")!.Invoke(null,new object[]{123U,"test\"collection",false}),commands.GetMethod("Artwork")!.Invoke(null,new object?[]{123U,"BASE64","png",0,null})}));
@@ -525,6 +532,341 @@ class Check {
         "Automatic restores the Switch cartridge on the home screen");
     libraryField.SetValue(window, library);
     Invoke(window,"ResetRecent",game.Key);
+ }
+
+ static bool FaceMatches(Brush face, Func<Color,bool> matches) => face switch
+ {
+  SolidColorBrush flat => matches(flat.Color),
+  GradientBrush glass => glass.GradientStops.All(stop => matches(stop.Color)),
+  _ => false
+ };
+
+ static async Task CheckThemeMenus(LauncherWindow window, string root)
+ {
+  window.WindowState = WindowState.Normal;
+  window.ShowInTaskbar = false;
+  window.Left = -5000;
+  window.GetType().GetField("startupComplete",Flags)!.SetValue(window,true);
+  if (((FrameworkElement)Field(window,"ReleaseNotesPanel")).IsVisible) Invoke(window,"DismissReleaseNotes");
+  async Task Layout() => await window.Dispatcher.InvokeAsync(window.UpdateLayout,DispatcherPriority.ContextIdle);
+  var panel = (Border)Field(window,"SettingsPanel");
+  foreach (var (index,name) in new[] { (5,"switch"),(5,"switch-dark"),(2,"xmb"),(3,"blades"),(4,"horizon"),(0,"standard") })
+  {
+   window.Width=1440; window.Height=810;
+   Invoke(window,"ApplyTheme",index);
+   if (index == 5) Invoke(window,"SetSwitchDark",name=="switch-dark");
+   Invoke(window,"Render",false);
+   await Task.Delay(350);
+   if(index == 5)
+   {
+    var view=(FrameworkElement)Field(window,"SwitchView");
+    foreach(var width in new[] {1280,1920,2340})
+    {
+     window.Width=width;window.Height=width==1280?720:1080;
+     foreach(var keyboard in new[]{true,false})
+     {
+      PromptInput.SetKeyboard(window,keyboard);
+      await Layout();
+      var part=keyboard?"Keycap":"SolidGlyph";
+      foreach(var key in new[]{"previousTab","nextTab"})
+      {
+       var button=(Button)Field(view,key);
+       var glyph=(FrameworkElement)button.Template.FindName(part,button);
+       var bounds=glyph.TransformToAncestor(button).TransformBounds(new Rect(glyph.RenderSize));
+       Require(glyph.IsVisible && bounds.Left>=0 && bounds.Right<=button.ActualWidth && bounds.Top>=0 &&
+          bounds.Bottom<=button.ActualHeight && bounds.Width>=25 && Math.Abs(bounds.Left+bounds.Right-button.ActualWidth)<=2,
+          $"{name} {key} {part} fits at {width}");
+      }
+      if(width==1920 && keyboard) Shot(window,Path.Combine(root,$"rail-{name}.png"));
+     }
+    }
+    window.Width=1440; window.Height=810;
+   }
+   PromptInput.SetKeyboard(window,false);
+   if (index == 3)
+   {
+    var home = Field(window,"BladesView");
+    Require(new[]{"homePlayButton","homeDetailsButton"}.All(key =>
+      FaceMatches(((Button)Field(home,key)).Background,c => c.R > c.G && c.G > c.B)),
+      "Blades Home actions match the amber pane");
+    Shot(window,Path.Combine(root,"home-blades.png"));
+   }
+   Action(window,"Settings");
+   await Task.Delay(index==3 ? 1100 : 300);
+   await Layout();
+   Require(panel.IsVisible,name+" settings open");
+   Shot(window,Path.Combine(root,$"settings-{name}.png"));
+   var tabs=(List<Button>)Field(window,"settingsCategoryButtons");
+   if (index == 3)
+   {
+    var white = (CheckBox)Field(window,"BladesWhiteTextCheck");
+    var gem = (CheckBox)Field(window,"BladesGemCheck");
+    var original = (white.IsChecked,gem.IsChecked);
+    foreach (var dark in new[]{false,true})
+    foreach (var shaded in new[]{true,false})
+    {
+     white.IsChecked=dark;
+     gem.IsChecked=shaded;
+     await Layout();
+     var faces = tabs.Where(tab=>tab.IsVisible).Select(tab=>tab.Background)
+        .Concat(new[]{"DialogTile","DialogSelection"}.Select(key=>(Brush)window.Resources[key]));
+     Require(faces.All(face => (face is GradientBrush)==shaded &&
+       FaceMatches(face,c => c.B > c.G && c.G > c.R)),
+       $"Blades settings and dialogs stay blue (white text {dark}, gem shading {shaded})");
+     if (dark && shaded) Shot(window,Path.Combine(root,"settings-blades-dark.png"));
+    }
+    (white.IsChecked,gem.IsChecked)=original;
+    await Layout();
+   }
+   foreach (var tab in tabs.Where(t=>t.IsVisible))
+   {
+    Invoke(window,"SelectSettingsCategory",tabs.IndexOf(tab),false);
+    await Layout();
+    Require(tab.IsVisible && tabs.Count(t=>t.IsVisible && t.FontWeight==FontWeights.SemiBold)==1 &&
+        tab.FontWeight==FontWeights.SemiBold && tab.ActualWidth > 100, $"{name} selects {tab.Content}");
+   }
+   Invoke(window,"SelectSettingsCategory",tabs.Count-1,true);
+   await Layout();
+   Shot(window,Path.Combine(root,$"system-{name}.png"));
+   Action(window,"Exit"); Action(window,"Exit");
+   await Layout();
+   Require(!panel.IsVisible,name+" settings close");
+   Invoke(window,"OpenManagement","root");
+   await Layout();
+   Shot(window,Path.Combine(root,$"menu-{name}.png"));
+   var menu=(ListBox)Field(window,"ManagementItems");
+   var images=menu.Items.Cast<object>().ToList().FindIndex(item=>item.GetType().GetProperty("Action")!.GetValue(item) as string=="images");
+   Require(images>=0 && menu.SelectedIndex==0,name+" opens the game action list at the first row");
+   for (var row=0;row<images;row++) Action(window,"Down");
+   Action(window,"Play");
+   await Layout();
+   Require((string)Field(window,"managementPage")=="images" && menu.Items.Count==6,name+" opens all artwork choices");
+   Action(window,"Down");
+   Action(window,"Play");
+   await Layout();
+   Action(window,"Down");
+   Require((string)Field(window,"managementPage")=="image-source" && menu.SelectedIndex==1,name+" reaches local artwork sources");
+   Action(window,"Exit");
+   Require(menu.SelectedIndex==1,name+" remembers the artwork row");
+   Action(window,"Exit");
+   await Layout();
+   Require(menu.SelectedIndex==images,name+" remembers the Manage game row");
+   window.Height=560;
+   await Layout();
+   for (var row=images;row<menu.Items.Count-1;row++) Action(window,"Down");
+   await Layout();
+   var last=(ListBoxItem)menu.ItemContainerGenerator.ContainerFromIndex(menu.Items.Count-1);
+   var centre=last.TranslatePoint(new Point(last.ActualWidth/2,last.ActualHeight/2),menu);
+   Require(centre.Y<menu.ActualHeight && ReferenceEquals(Invoke(window,"ManagementItemAt",centre),menu.SelectedItem),
+       name+" scrolls to the final action and accepts a pointer on it");
+   window.Height=810;
+   Invoke(window,"CloseManagement");
+   var sheetType=typeof(LauncherWindow).Assembly.GetType("FakeSteam.Presentation.ControllerSheet")!;
+   var sheet=(Window)Activator.CreateInstance(sheetType,Flags,null,new object[]{window,"Library tools / Search",index,true},null)!;
+   sheet.WindowStartupLocation=WindowStartupLocation.Manual;
+   sheet.Left=-5000;sheet.Topmost=false;sheet.ShowActivated=false;
+   var library=(SteamLibrary)Field(window,"library");
+   Invoke(sheet,"SetRows",(object)library.Games.Take(25).Select(g=>g.Name).ToArray());
+   sheet.Show();
+   try
+   {
+    Invoke(sheet,"OpenKeyboard");
+    await sheet.Dispatcher.InvokeAsync(sheet.UpdateLayout,DispatcherPriority.ContextIdle);
+    Require(((ListBox)Field(sheet,"Rows")).SelectedIndex==0 && ((FrameworkElement)Field(sheet,"keys")).IsVisible &&
+        sheet.Foreground.ToString()==window.Resources["DialogInk"].ToString() && PromptInput.GetSolidGlyphs(sheet)==(index==5),
+        name+" carries theme into the search dialog and keyboard");
+    Shot(sheet,Path.Combine(root,$"keyboard-{name}.png"));
+   }
+   finally { sheet.Close(); }
+  }
+ }
+
+ static async Task CheckThemePages(LauncherWindow window, string root)
+ {
+  var library = (SteamLibrary)Field(window,"library");
+  var game = library.Collections.First(c => c.Name.Equals("Gamecube",StringComparison.OrdinalIgnoreCase)).Games.First(g => g.IsShortcut);
+  var details = (Grid)Field(window,"DetailsPanel");
+  FrameworkElement Element(string name) => (FrameworkElement)Field(window,name);
+  Rect Bounds(string name)
+  {
+   var view = Element(name);
+   return view.TransformToAncestor(details).TransformBounds(new Rect(view.RenderSize));
+  }
+  bool GalleryInFront()
+  {
+   var frame = Bounds("GalleryFrame");
+   var hit = details.InputHitTest(new Point(frame.X + frame.Width/2,frame.Y + frame.Height/2)) as DependencyObject;
+   if (hit != null && (hit == Element("GalleryFrame") || Element("GalleryFrame").IsAncestorOf(hit))) return true;
+   Console.Error.WriteLine($"Gallery centre hit {hit} {(hit as FrameworkElement)?.Name} at {frame}");
+   return false;
+  }
+  window.WindowState = WindowState.Normal;
+  window.ShowInTaskbar = false;
+  window.Left = -5000;
+  // Exercise the input router offscreen without calling TakeForeground.
+  window.GetType().GetField("startupComplete",Flags)!.SetValue(window,true);
+  var launchBox = Field(window,"gameMedia").GetType().GetProperty("LaunchBox")!.GetValue(Field(window,"gameMedia"))!;
+  await ((Task)Field(launchBox,"catalog")).WaitAsync(TimeSpan.FromSeconds(90));
+  if (Element("ReleaseNotesPanel").IsVisible) Invoke(window,"DismissReleaseNotes");
+  foreach (var (index,name) in new[] { (0,"standard"), (2,"xmb"), (3,"blades"), (4,"horizon"), (5,"switch"), (0,"restored") })
+  {
+   Invoke(window,"CloseDetails");
+   Invoke(window,"ApplyTheme",index);
+   if (index == 5) Invoke(window,"SetSwitchDark",false);
+   window.GetType().GetField("toolGame",Flags)!.SetValue(window,game);
+   Invoke(window,"OpenGameDetails");
+   await Task.Delay(550);
+   for (var i=0; i<60 && !Element("MediaGallery").IsVisible; i++) await Task.Delay(50);
+   foreach (var (width,height) in new[]{(1920,1080),(1280,720),(2340,1080)})
+   {
+    window.Width = width;
+    window.Height = height;
+    await window.Dispatcher.InvokeAsync(window.UpdateLayout, DispatcherPriority.ContextIdle);
+    Shot(details,Path.Combine(root,$"page-{name}-{width}.png"));
+    if (width == 1920)
+    {
+     var buttons = new[] { "Play", "Controller", "Manage" }.Select(key => (Button)Element($"Detail{key}Button")).ToArray();
+     InvokeEnum(window,"SetDetailFocus","Play");
+     foreach (var button in buttons)
+     {
+      if (button != buttons[0]) Action(window,"Next");
+      await window.Dispatcher.InvokeAsync(window.UpdateLayout, DispatcherPriority.ContextIdle);
+      var box = Bounds(button.Name);
+      var hit = details.InputHitTest(new Point(box.X + box.Width/2, box.Y + box.Height/2)) as DependencyObject;
+      Require(hit != null && (hit == button || button.IsAncestorOf(hit)) &&
+        buttons.All(b => System.Windows.Controls.Primitives.Selector.GetIsSelected(b) == (b == button)),
+        $"{name} has one selected action and a clickable {button.Content} target");
+      if (index == 3)
+      {
+       Require(buttons.All(b => FaceMatches(b.Background,c => c.G > c.R && c.G > c.B) &&
+         b.Template.FindName("Label",b) is TextBlock t && t.IsVisible && t.Text == b.Content.ToString()) &&
+         buttons[0].Template.FindName("Ring",buttons[0]) == null,
+         $"Blades shows labelled actions without LEDs on {button.Content}");
+      }
+      if (index == 2)
+      {
+       Require(buttons.All(b => b.Background is SolidColorBrush &&
+         VisualTreeHelper.GetChild(b,0) is Grid { Background: SolidColorBrush { Color.A: 0 } } &&
+         b.Template.FindName("Glyph",b) is System.Windows.Shapes.Path glyph && (glyph.Effect != null) == (b == button) &&
+         b.Template.FindName("Label",b) is Viewbox caption && (caption.Opacity == 1) == (b == button)),
+         $"XMB glow and caption follow {button.Content} without painted button faces");
+      }
+      if (button != buttons[0]) Shot(details, Path.Combine(root,$"focus-{name}-{button.Content}.png"));
+     }
+     if (index == 2)
+     {
+      Invoke(window,"OpenManagement","root");
+      await window.Dispatcher.InvokeAsync(window.UpdateLayout, DispatcherPriority.ContextIdle);
+      var items = (ListBox)Element("ManagementItems");
+      Require(items.IsVisible && items.Items.Count > 0 && items.Items.Cast<object>().All(item =>
+        item.GetType().GetProperty("Icon")!.GetValue(item) is string), "Every XMB game management action has an icon");
+      Shot(window,Path.Combine(root,"management-xmb.png"));
+      Invoke(window,"CloseManagement");
+     }
+     InvokeEnum(window,"SetDetailFocus","Play");
+    }
+    var actions = Bounds("DetailActionCluster");
+    var title = Bounds("DetailsTitle");
+    var media = Bounds("GallerySlot");
+    var desc = Bounds("DescriptionOutline");
+    var frame = Bounds("GalleryFrame");
+    var info = Bounds("DetailInformation");
+    if (index == 3)
+    {
+     var card = Bounds("BladeGameCard");
+     Require(card.Contains(Bounds("DetailPoster")) && card.Contains(Bounds("DetailLogo")) &&
+             card.Contains(Bounds("DetailsSubtitle")) && card.Bottom < actions.Top && actions.Right < media.Left,
+             $"Blades separates artwork, credits, controls and gallery at {width}");
+     if (width == 1280)
+     {
+      var titleText=(TextBlock)Element("DetailsTitle");
+      var saved=titleText.Text;
+      titleText.Text=library.Games.OrderByDescending(g=>g.Name.Length).First().Name;
+      var white=(CheckBox)Element("BladesWhiteTextCheck");
+      var old=white.IsChecked;
+      white.IsChecked=true;
+      window.UpdateLayout();
+      Require(Bounds("DetailsTitle").Right<=media.Right && Bounds("DetailsTitle").Bottom<card.Top &&
+        ((TextBlock)Element("FullDescription")).Foreground==Brushes.White,
+        "Blades fits the longest title with white text");
+      Shot(details,Path.Combine(root,"long-blades.png"));
+      white.IsChecked=old;
+      titleText.Text=saved;
+      window.UpdateLayout();
+     }
+    }
+    Require(details.IsVisible && Bounds("DetailPlayButton").Width > 100 && title.Height > 0 && desc.Height > 0 &&
+      Element("MediaGallery").IsVisible && Element("GalleryFrame").IsVisible && GalleryInFront() &&
+      Bounds("MediaThumbnails").Right <= details.ActualWidth + 1 &&
+      (index is 0 or 3 or 4 or 5
+       ? Element("DetailActivity").IsVisible && Bounds("DetailActivity").Right < desc.Left &&
+         Bounds("DetailLastPlayed").Bottom <= Bounds("DetailActivity").Bottom + 1 && !Element("GameFacts").IsVisible
+       : Element("GameFacts").IsVisible && Bounds("GameFacts").Bottom <= actions.Top) &&
+      media.Right <= details.ActualWidth + 1 && media.Left >= info.Right - 1 &&
+      frame.Left >= media.Left - 1 && frame.Top >= media.Top - 1 && frame.Bottom <= media.Bottom + 1 &&
+      media.Width > 0 && !media.IntersectsWith(actions) && !title.IntersectsWith(actions) &&
+      !desc.IntersectsWith(actions) && Bounds("DetailArtwork").Bottom <= desc.Bottom + 1,
+      $"{name} content fits at {details.ActualWidth}x{details.ActualHeight}");
+   }
+   InvokeEnum(window,"SetDetailFocus","Play");
+   Action(window,"Next");
+   Action(window,"Next");
+   Require(Field(window,"detailFocus").ToString()=="Manage",name+" reaches Manage with two Right presses");
+   Action(window,"Next");
+   Require(Field(window,"detailFocus").ToString()=="Media",name+" reaches the gallery");
+   var inline = Bounds("GalleryFrame");
+   Invoke(window,"SetMediaExpanded",true,false);
+   window.UpdateLayout();
+   Require(Bounds("GalleryFrame").Width > inline.Width,name+" enlarges the gallery");
+   Invoke(window,"SetMediaExpanded",false,false);
+   await window.Dispatcher.InvokeAsync(window.UpdateLayout,DispatcherPriority.ContextIdle);
+   if (Bounds("GalleryFrame")!=inline) Console.Error.WriteLine($"Gallery changed from {inline} to {Bounds("GalleryFrame")}");
+   Require(Bounds("GalleryFrame")==inline && GalleryInFront(),name+" restores the inline gallery");
+   Action(window,"Down");
+   Require(Field(window,"detailFocus").ToString()=="Description",name+" reaches the description");
+   Action(window,"Up");
+   if (index == 5)
+   {
+    InvokeEnum(window,"SetDetailFocus","Play");
+    Invoke(window,"SetSwitchDark",true);
+    window.Width=1920;
+    await window.Dispatcher.InvokeAsync(window.UpdateLayout, DispatcherPriority.ContextIdle);
+    Require(((SolidColorBrush)details.Background).Color.R==0x25,"Switch dark mode updates the open details page");
+    Shot(details,Path.Combine(root,"page-switch-dark.png"));
+    foreach (var action in new[] { "Controller", "Manage" })
+    {
+     Action(window,"Next");
+     await window.Dispatcher.InvokeAsync(window.UpdateLayout, DispatcherPriority.ContextIdle);
+     Shot(details,Path.Combine(root,$"focus-switch-dark-{action}.png"));
+    }
+   }
+   if (name == "restored") continue;
+   var alternate = library.Games.FirstOrDefault(g => g.Name.Contains(
+       index == 0 ? "Dragon Quest XI" : "Wonder", StringComparison.OrdinalIgnoreCase))
+       ?? library.Games.OrderByDescending(g => g.Name.Length).First();
+   Invoke(window,"CloseDetails");
+   window.Width=1920;
+   window.GetType().GetField("toolGame",Flags)!.SetValue(window,alternate);
+   Invoke(window,"OpenGameDetails");
+   await Task.Delay(900);
+   await window.Dispatcher.InvokeAsync(window.UpdateLayout,DispatcherPriority.ContextIdle);
+   Shot(details,Path.Combine(root,$"variant-{name}.png"));
+   if (Element("GalleryFrame").IsVisible)
+       Require(Bounds("GalleryFrame").Top >= Bounds("GallerySlot").Top-1 &&
+           Bounds("GalleryFrame").Bottom <= Bounds("GallerySlot").Bottom+1,
+           name+" keeps the preview inside the media area even without a downloaded screenshot");
+   Require(!Bounds("DetailActionCluster").IntersectsWith(Bounds("DetailsTitle")) &&
+       Bounds("DetailsTitle").Right < details.ActualWidth, name+" fits "+alternate.Name);
+   Invoke(window,"ClearDetailsMedia");
+   Element("GalleryFrame").Visibility=Element("MediaGallery").Visibility=Visibility.Hidden;
+   ((TextBlock)Element("MediaStatus")).Text = "No screenshots or trailers available.";
+   Element("MediaStatus").Visibility=Visibility.Visible;
+   Invoke(window,"UpdateMediaArtwork");
+   window.UpdateLayout();
+   Require(Element("DetailMediaArtwork").IsVisible && Bounds("DetailMediaArtwork").Left >= Bounds("DetailInformation").Right - 1,
+       name+" provides a fallback when no media is listed");
+   Shot(details,Path.Combine(root,$"empty-{name}.png"));
+  }
  }
 
  static async Task CheckStandardAppearance(LauncherWindow window,Game game,string root,bool appearanceOnly)

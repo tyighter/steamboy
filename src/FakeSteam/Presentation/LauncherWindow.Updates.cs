@@ -1,6 +1,7 @@
 using System.ComponentModel;
 using System.Net.Http;
 using System.Text.Json;
+using System.Windows;
 using FakeSteam.Windows;
 
 namespace FakeSteam.Presentation;
@@ -35,14 +36,23 @@ public partial class LauncherWindow
     private void SetAvailableUpdate(ReleaseUpdate? update)
     {
         availableUpdate = update;
-        UpdateRecoveryButton.ToolTip = update is null ? null : $"SteamBoy {update.Version} available";
+        UpdateRecoveryButton.ToolTip = HomeUpdateFlag.ToolTip = DesktopLibrary.UpdateFlag.ToolTip =
+            update is null ? null : $"SteamBoy {update.Version} available";
         SettingsUpdateText.Text = update is null ? "" : $"Update available\nSteamBoy {update.Version}";
-        SettingsUpdateFlag.Visibility = update is null ? System.Windows.Visibility.Collapsed : System.Windows.Visibility.Visible;
+        SettingsUpdateFlag.Visibility = update is null ? Visibility.Collapsed : Visibility.Visible;
+        DesktopLibrary.UpdateFlag.Visibility = SettingsUpdateFlag.Visibility;
+        UpdateHomeFlag();
         if (update is null && settingsRailAction == SettingsRailAction.Update)
         {
             settingsRailAction = SettingsRailAction.Quit;
             if (settingsOpen) Render();
         }
+    }
+
+    private void UpdateHomeFlag()
+    {
+        HomeUpdateLayer.Visibility = availableUpdate is not null && !desktopMode && !settingsOpen && !detailsOpen
+            ? Visibility.Visible : Visibility.Collapsed;
     }
 
     private void OpenSteamBoyUpdates()

@@ -19,40 +19,52 @@ if ($InstallSmash -or $RemoveSmash) {
     $OnlyGame = 'smash'
 }
 $deps = $null
+$runtimePython = $null
+. (Join-Path $PSScriptRoot 'tools/AvatarMods/AvatarPython.ps1')
 $env:PYTHONDONTWRITEBYTECODE = '1'
 if ($OnlyGame -in 'sprites','firered') {
     if (!$GlbPath -or !$AvatarRuntime) { throw 'Select a saved model and avatar runtime.' }
     if ($OnlyGame -eq 'firered' -and !$GameDirectory) { throw 'Select the FullDex folder.' }
     $deps = Join-Path $AvatarRuntime 'avatar-tools/v1/sprites'
-    $python = Get-Command py.exe -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
-    $args311 = @('-3.11')
-    if (!$python) {
-        $python = Get-Command python.exe -CommandType Application | Select-Object -First 1
-        $args311 = @()
-    }
+    $runtimePython = Resolve-SteamBoyAvatarPython $AvatarRuntime
+    $python = $runtimePython.Exe
+    $args311 = $runtimePython.Arguments
     $lock = New-Object System.Threading.Mutex($false, 'Local\SteamBoy.AvatarMods.firered')
     $held = $false
     try {
         try { $held = $lock.WaitOne(120000) } catch [Threading.AbandonedMutexException] { $held = $true }
         if (!$held) { throw 'Timed out waiting for the avatar sprite exporter.' }
-        if ($Install) {
+        $packages = $null
+        if ($runtimePython.Managed) {
+            $deps = Get-SteamBoyAvatarPackageDirectory $AvatarRuntime
+            if (Test-Path -LiteralPath (Join-Path $deps 'complete') -PathType Leaf) { $packages = $deps }
+        } else {
+            foreach ($key in 'sprites','sm64','diamond','totk','smash') {
+                $candidate = Join-Path $AvatarRuntime "avatar-tools/v1/$key"
+                if (Test-Path -LiteralPath (Join-Path $candidate 'complete') -PathType Leaf) {
+                    $packages = $candidate
+                    break
+                }
+            }
+        }
+        if (!$Check -and ($Install -or (!$packages -and $runtimePython.Managed))) {
             Write-Output 'Preparing avatar tools.'
-            & $python.Source @args311 (Join-Path $PSScriptRoot 'tools/AvatarMods/prepare.py') sprites $AvatarRuntime $deps --install
+            $setup = @((Join-Path $PSScriptRoot 'tools/AvatarMods/prepare.py'), 'sprites', $AvatarRuntime, $deps, '--install')
+            if ($runtimePython.Managed) { $setup += '--bundled' }
+            & $python @args311 @setup
             if ($LASTEXITCODE) { throw 'Could not prepare the sprite exporter.' }
+            $packages = $deps
         }
-        foreach ($key in 'sprites','sm64','diamond','totk','smash') {
-            $candidate = Join-Path $AvatarRuntime "avatar-tools/v1/$key"
-            if (Test-Path -LiteralPath (Join-Path $candidate 'complete')) { $env:PYTHONPATH = $candidate; break }
-        }
+        if ($packages) { $env:PYTHONPATH = $packages }
         $arguments = @('-u', (Join-Path $PSScriptRoot 'tools/AvatarMods/GBA/export.py'), $GlbPath, $AvatarRuntime)
         if ($OnlyGame -eq 'firered') { $arguments += @('--fulldex', $GameDirectory) }
         if ($Force) { $arguments += '--force' }
         if ($Check) {
-            & $python.Source @args311 -c "import numpy,PIL"
+            & $python @args311 -c "import numpy,PIL"
         } else {
-            & $python.Source @args311 @arguments
+            & $python @args311 @arguments
         }
-        if ($LASTEXITCODE) { throw 'Avatar sprite export failed. Check Python 3.11, NumPy, Pillow and the game revision.' }
+        if ($LASTEXITCODE) { throw 'Avatar sprite export failed. See the SteamBoy log for details.' }
     } finally {
         if ($held) { $lock.ReleaseMutex() }
         $lock.Dispose()
@@ -62,9 +74,12 @@ if ($OnlyGame -in 'sprites','firered') {
 if ($GameDirectory) {
     if (!$OnlyGame -or !$AvatarRuntime) { throw 'Select a game and avatar runtime.' }
     $GameDirectory = (Resolve-Path -LiteralPath $GameDirectory).Path
-    $deps = Join-Path $AvatarRuntime "avatar-tools/v1/$OnlyGame"
+    if (!$Check) { $runtimePython = Resolve-SteamBoyAvatarPython $AvatarRuntime }
+    $managed = $runtimePython -and $runtimePython.Managed
+    $deps = if ($managed) { Get-SteamBoyAvatarPackageDirectory $AvatarRuntime }
+        else { Join-Path $AvatarRuntime "avatar-tools/v1/$OnlyGame" }
     # An existing local installation may already have the pre-portable Python kits.
-    if (!$Install -and !$Check -and !(Test-Path -LiteralPath (Join-Path $deps 'complete'))) {
+    if (!$managed -and !$Install -and !$Check -and !(Test-Path -LiteralPath (Join-Path $deps 'complete'))) {
         $legacyRoot = if ($OnlyGame -eq 'smash') { Split-Path -Parent (Split-Path -Parent $GameDirectory) } else { Split-Path -Parent $GameDirectory }
         $oldTotk = Join-Path $legacyRoot 'The Legend of Zelda - Tears of the Kingdom [2023]/tools/steamboy-mods/deps'
         $oldDiamond = Join-Path $legacyRoot "Pok$([char]0xE9)mon Diamond (Luminescent Platinum) [2006]/udpre/steamboy/deps"
@@ -80,18 +95,14 @@ if ($GameDirectory) {
         }
     }
     if (!$Check) {
-        $launcher = Get-Command py.exe -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
-        $arguments = @('-3.11')
-        if (!$launcher) {
-            $launcher = Get-Command python.exe -CommandType Application | Select-Object -First 1
-            $arguments = @()
-        }
+        $arguments = @($runtimePython.Arguments)
         $arguments += @('-u', (Join-Path $PSScriptRoot 'tools/AvatarMods/prepare.py'), $OnlyGame, $GameDirectory, $deps)
-        if ($Install) { $arguments += '--install' }
+        if ($Install -or $managed) { $arguments += '--install' }
+        if ($managed) { $arguments += '--bundled' }
         Write-Output 'Preparing avatar tools.'
-        & $launcher.Source @arguments
-        if ($LASTEXITCODE) { throw 'Avatar setup failed. Check Python 3.11, pip and the game files.' }
-        if ($env:STEAMBOY_EXISTING_PACKAGES) { $deps = $env:PYTHONPATH } else { $env:PYTHONPATH = $deps }
+        & $runtimePython.Exe @arguments
+        if ($LASTEXITCODE) { throw 'Avatar tools setup failed. Check the SteamBoy log for the missing package or game file.' }
+        if (!$managed -and $env:STEAMBOY_EXISTING_PACKAGES) { $deps = $env:PYTHONPATH } else { $env:PYTHONPATH = $deps }
     }
 }
 if ($OnlyGame -eq 'smash') {
@@ -117,13 +128,10 @@ if (!$GlbPath) {
 $GlbPath = (Resolve-Path -LiteralPath $GlbPath).Path
 $runtime = Split-Path -Parent $GlbPath
 $log = Join-Path $runtime 'avatar-mod-update.log'
-$python = Get-Command py.exe -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
-$pythonArgs = @('-3.11')
-if (!$python) {
-    $python = Get-Command python.exe -CommandType Application | Select-Object -First 1
-    $pythonArgs = @()
-}
-$version = & $python.Source @pythonArgs -c 'import sys; print(sys.version_info.major,sys.version_info.minor)'
+if (!$runtimePython) { $runtimePython = Resolve-SteamBoyAvatarPython $AvatarRuntime }
+$python = $runtimePython.Exe
+$pythonArgs = $runtimePython.Arguments
+$version = & $python @pythonArgs -c 'import sys; print(sys.version_info.major,sys.version_info.minor)'
 if ($LASTEXITCODE -ne 0 -or $version -ne '3 11') { throw 'Avatar mod builders need Python 3.11.' }
 
 $totk = Join-Path $GamesRoot 'The Legend of Zelda - Tears of the Kingdom [2023]'
@@ -245,7 +253,7 @@ function Update-Mods($target) {
                 $onError = $ErrorActionPreference
                 try {
                     $ErrorActionPreference = 'Continue'
-                    & $python.Source @pythonArgs -u $target.Script @inputs 2>&1 |
+                    & $python @pythonArgs -u $target.Script @inputs 2>&1 |
                         ForEach-Object { Write-UpdateLog ([string]$_) }
                     $result = $LASTEXITCODE
                 } finally { $ErrorActionPreference = $onError }

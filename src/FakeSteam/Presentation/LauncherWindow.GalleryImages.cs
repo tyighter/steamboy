@@ -8,6 +8,24 @@ public partial class LauncherWindow
 {
     private CancellationTokenSource? galleryImageRequest;
 
+    private void PrepareFallbackArt()
+    {
+        if (DetailFallbackArt.Source != null || detailGame is not { } game) return;
+        DetailFallbackArt.Source = theme?.BoxImage(theme.SteamArt(game, SteamArtworkSlot.Wide), 960)
+            ?? DetailBackdrop.Source ?? DetailPoster.Source;
+    }
+
+    private void UpdateMediaArtwork()
+    {
+        if (desktopMode || adventureEnabled || gallery.Count != 0 || MediaStatus.Visibility != Visibility.Visible) return;
+        PrepareFallbackArt();
+        DetailMediaArtwork.Visibility = Visibility.Visible;
+        SetDetail(MediaStatus, TextBlock.ForegroundProperty, System.Windows.Media.Brushes.White);
+        SetDetail(MediaStatus, VerticalAlignmentProperty, VerticalAlignment.Bottom);
+        SetDetail(MediaStatus, MarginProperty, new Thickness(36, 0, 20, 20));
+        SetDetail(MediaStatus, TextBlock.FontSizeProperty, 20d);
+    }
+
     private async Task LoadThumbnail(MediaItem item, Button button, Image target, CancellationToken token)
     {
         var bitmap = await ReadGalleryImage(item, thumbnail: true, token);
@@ -18,11 +36,15 @@ public partial class LauncherWindow
         }
         else if (item.IsTrailer)
         {
-            button.Content = new TextBlock
+            if (desktopMode || adventureEnabled)
             {
-                Text = "Play trailer", Margin = new Thickness(8, 0, 8, 0),
-                VerticalAlignment = VerticalAlignment.Center
-            };
+                button.Content = new TextBlock { Text = "Play trailer", Margin = new Thickness(8, 0, 8, 0),
+                    VerticalAlignment = VerticalAlignment.Center };
+                return;
+            }
+            // Keep the same size and play glyph when a remote preview is unavailable.
+            PrepareFallbackArt();
+            target.Source = DetailFallbackArt.Source;
         }
         else
         {
@@ -35,6 +57,7 @@ public partial class LauncherWindow
     {
         Cancel(ref galleryImageRequest);
         GalleryImage.Source = null;
+        GalleryFallback.Visibility = Visibility.Collapsed;
         if (item.IsTrailer) SizeMediaViewer(animate: false);
         if (detailsRequest is not { } details) return;
         var request = CancellationTokenSource.CreateLinkedTokenSource(details.Token);
@@ -48,6 +71,12 @@ public partial class LauncherWindow
                 var bitmap = await ReadGalleryImage(item, thumbnail: false, request.Token);
                 if (!ReferenceEquals(galleryImageRequest, request)) return;
                 GalleryImage.Source = bitmap;
+                if (bitmap is null && !desktopMode && !adventureEnabled)
+                {
+                    PrepareFallbackArt();
+                    GalleryFallbackText.Text = item.IsTrailer ? "Trailer preview unavailable" : "Screenshot unavailable";
+                    GalleryFallback.Visibility = Visibility.Visible;
+                }
                 SizeMediaViewer(animate: false);
                 if (!item.IsTrailer)
                     MediaCaption.Text = $"{galleryIndex + 1} / {gallery.Count}   " +

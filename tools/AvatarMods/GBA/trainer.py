@@ -34,7 +34,7 @@ class Artist(Battle,Base):
             p[11]=mix(p[10],[132,33,21],.55)
         # Compare the visor to the crown width so a short knitted peak
         # does not inherit the silhouette of a long baseball bill.
-        self.brim=self.short_peak=False
+        self.brim=self.short_peak=self.pompom=False
         lenses=self.colours.get('lenses',[])
         dark=sum(w for c,w in lenses if max(c)<55)
         self.shades=self.specs and dark > .32*sum(w for _,w in lenses)
@@ -49,8 +49,35 @@ class Artist(Battle,Base):
             row=np.median(rgb[face],axis=0)
             self.striped=bool(self.striped and any(np.mean(rgb[i][face[i]],axis=0).mean()>row.mean()+24
                                    for i in range(8,64) if face[i].sum()>25))
-            p[13]=mix(p[14],[75,17,33],.54)
-            p[15]=p[15] if self.striped else mix(p[14],[255,206,119],.45)
+            if row.max()<92 and np.ptp(row)<20:
+                # Keep charcoal fabric neutral, including its specular band.
+                p[14]=np.maximum(row,[32,32,40])
+                p[13]=mix(p[14],[8,8,16],.64)
+                if not self.striped:
+                    p[15]=mix(p[14],[199,211,222],.24)
+            else:
+                p[13]=mix(p[14],[75,17,33],.54)
+                p[15]=p[15] if self.striped else mix(p[14],[255,206,119],.45)
+            # A knit pom-pom is a small, raised, roughly spherical mesh.
+            # Use indexed triangles since the crown can share its vertex buffer.
+            if not self.brim and not self.short_peak:
+                for xyz,uv,tri,tex in model.parts['headwear']:
+                    pts=xyz[np.unique(tri)]
+                    if not len(pts):continue
+                    width,height,depth=np.ptp(pts,axis=0)
+                    if not (.16*np.ptp(hat[:,0])<width<.52*np.ptp(hat[:,0])
+                            and .65*width<height<1.5*width and .6*width<depth<1.6*width
+                            and pts[:,1].min()>hat[:,1].min()+.55*np.ptp(hat[:,1])
+                            and pts[:,1].max()>=hat[:,1].max()-.01):
+                        continue
+                    u,v=uv[tri].mean(1).T
+                    tuft=tex[(v*len(tex)).astype(int)%len(tex),(u*tex.shape[1]).astype(int)%tex.shape[1]]
+                    crown=rgb[8:30][face[8:30]]
+                    band=rgb[48:61][face[48:61]]
+                    if len(crown) and len(band):
+                        p[13],p[14],p[15]=[np.median(region,axis=0) for region in (tuft,crown,band)]
+                        self.pompom=True
+                        break
         else:
             p[15]=[208,50,44]
         self.longhair='hair' in model.parts and model.vertices('hair')[:,1].min()<1.15
@@ -69,10 +96,52 @@ class Artist(Battle,Base):
             p[3]=mix(p[3],np.minimum(255,dye*1.19+10),strength)
             if self.hair.flared:
                 p[2]=mix(p[2],dye*.53,.6)
+            if dye.max()<55 and np.ptp(dye)<20:
+                # Neutral shadows keep near-black crops distinct from brown hair.
+                p[2]=np.maximum(dye,[24,24,32])
+                p[13]=mix(p[2],[150,156,173],.13)
+                p[3]=mix(p[2],[180,188,204],.31)
         self.emblem=False
+        self.badge=None
         if self.brim:
             ids,rgb=model.projection(0)
             self.emblem=bool(np.sum((ids[18:49,56:72]==3)&(rgb[18:49,56:72].min(2)>190))>40)
+            if self.emblem:
+                # Resample the actual badge, including dimmer ink on black
+                # fabric, instead of stamping the same mark on every hat.
+                mark=(ids[15:44,45:84]==3) & (rgb[15:44,45:84].mean(2)>max(72,row.mean()+50))
+                y,x=np.where(mark)
+                if len(y):
+                    w=5 if np.ptp(x)>.85*np.ptp(y) else 3
+                    crop=mark[y.min():y.max()+1,x.min():x.max()+1]
+                    coverage=np.asarray(Image.fromarray(crop.astype('uint8')*255).resize(
+                        (w,4),Image.Resampling.BOX))
+                    self.badge=np.where(coverage>95,7,np.where(coverage>38,15,0))
+        # Never borrow a clothing colour for eyewear.
+        self.round_lenses=False
+        self.lens=1 if self.shades else 7
+        if self.specs and lenses and (self.goggles or not self.shades):
+            colour=lenses[0][0]
+            # Bright silver lenses can also obscure the eyes. Keep clear
+            # eyeglasses on the separate eye-visible path.
+            if self.goggles or (max(colour)<225 and np.ptp(colour)<30):
+                self.shades=True
+                xyz,_,tri,_=model.parts['lenses'][0]
+                lens=xyz[np.unique(tri)]
+                half=lens[lens[:,0]>0]
+                if len(half)>1:
+                    self.round_lenses=np.ptp(half[:,0])<=1.15*np.ptp(half[:,1])
+                if self.goggles and max(colour)<70:
+                    # Lift only the glass so dark frames still read separately.
+                    colour=mix(colour,[178,186,205],.23)
+                    self.round_lenses=True
+                if self.hat or self.frames==1:
+                    # A hat covers the hair highlight. Otherwise an ink
+                    # frame leaves the eyewear colour available.
+                    self.lens=3 if self.hat else 14
+                    p[self.lens]=colour
+                else:
+                    self.lens=1
         self.palette=[tint(c) for c in p]
 
     @lru_cache(maxsize=8)
@@ -131,12 +200,23 @@ class Artist(Battle,Base):
             d.line((5,12,10,12),4)
         if self.beard and not back:
             start=[3,5,8][angle//45]
-            d.line((start,10,start+2,12,10 if not angle else 12,12),2)
+            d.line((start,10,start+2,12,10 if not angle else 12,12),self.beard_ink)
             if angle==0:d.line((5,11,10,11),5)
             d.line((start+1,12,10 if not angle else 12,12),1)
-            if angle==0:d.line((12,10,10,12),2)
-            elif angle==45:d.line((7,11,9,12,12,12),2)
-        if self.short_peak:
+            if angle==0:d.line((12,10,10,12),self.beard_ink)
+            elif angle==45:d.line((7,11,9,12,12,12),self.beard_ink)
+        if self.pompom:
+            grid(im,2,0,"""
+            ....1dd1....
+            ....dddd....
+            ...177ee1...
+            ..177eeee1..
+            .17eeeeeee1.
+            1ffffffffff1
+            1ffffffffff1
+            .1111111111.
+            """)
+        elif self.short_peak:
             grid(im,2,0,"""
             ....dddd....
             ..ddeeeedd..
@@ -238,10 +318,13 @@ class Artist(Battle,Base):
                 d.line((cx,9,cx,10),1)
                 if angle==90:d.point((cx-2,8),4)
         if self.beard:
-            if angle==0:grid(im,3,11,'2255555522 .12222221.')
-            if angle==45:grid(im,6,11,'2225555 .122222')
-            if angle==90:grid(im,9,11,'2255 1222')
+            ink=str(self.beard_ink)
+            if angle==0:grid(im,3,11,'2255555522 .12222221.'.replace('2',ink))
+            if angle==45:grid(im,6,11,'2225555 .122222'.replace('2',ink))
+            if angle==90:grid(im,9,11,'2255 1222'.replace('2',ink))
         if angle==90:d.point((13,10),5)
+        if self.goggles:
+            self.hair.draw(im,'field',angle,flip)
         if self.specs and not back:
             # Four-pixel rims and an opaque highlight. No pupils under the lenses.
             rim = format(self.frames,'x')
@@ -250,15 +333,31 @@ class Artist(Battle,Base):
                 45:(4,'rrrrrr.rrrr ..r77rrr77r ..r77r6r77r ...rr.55rr.'),
                 90:(6,'rrrrrrrr ....r77r ....r77r .....rr.')
             }[angle]
+            if self.round_lenses and not self.goggles:
+                x,pattern={
+                    0:(2,'..rr....rr.. .r77rrrr77r. .r77r66r77r. ..rr.55.rr..'),
+                    45:(5,'..rr...rr. .r77rrr77r .r77r6r77r ..rr.55rr.'),
+                    90:(6,'....rrr. rrrr77r. ...r77r. ....rr..')
+                }[angle]
+            if self.round_lenses and self.goggles:
+                x,pattern={
+                    0:(3,'rrr6666rrr r77rrrr77r r77r66r77r .55.55.55.'),
+                    45:(6,'rrr66rrr r77rr77r .77r677. .55..55.'),
+                    90:(6,'....rrr. rrrr77r. ....77r. ....55..')
+                }[angle]
             if self.shades:
-                pattern=pattern.replace('77','11')
+                pattern=pattern.replace('77',format(self.lens,'x')*2)
             grid(im,x,8,pattern.replace('r',rim))
+            if self.goggles and self.round_lenses:
+                for cx in {0:(1,7),45:(1,5),90:(4,)}[angle]:
+                    d.point((x+cx,9),7)
             if self.frames!=1:
                 for i,c in enumerate(pattern.split()[-1]):
                     if c=='r':d.point((x+i,11),4)
         if self.emblem and angle in (0,45):
             grid(im,7 if not angle else 9,2,'77 .7')
-        self.hair.draw(im,'field',angle,flip)
+        if not self.goggles:
+            self.hair.draw(im,'field',angle,flip)
         return im
 
     def walk(self,angle,step=0,run=False):
@@ -364,11 +463,11 @@ class Artist(Battle,Base):
         P([(4,12),(23,10),(20,13),(18,15),(17,20),(15,23),
            (16,26),(12,25),(11,27),(9,25),(7,25),(8,24),(5,22),(6,22),(4,20)],1)
         P([(5,13),(21,11),(16,18),(14,23),(10,25),(6,21)],2)
-        L((6,16,7,20,9,22),3)
+        L((6,16,7,20,9,22),2 if self.lens==3 else 3)
         L((10,18,11,21),1)
         if self.beard:
             P([(15,17),(17,18),(18,21),(22,22),(25,21),(26,22),(24,22),
-               (22,23),(23,25),(19,26),(15,24)],2)
+               (22,23),(23,25),(19,26),(15,24)],self.beard_ink)
             L((16,23,19,25,22,25),1)
         else:
             L((17,14,16,19),2)
@@ -376,7 +475,16 @@ class Artist(Battle,Base):
         P([(12,17),(15,17),(17,19),(16,22),(14,22),(12,20)],4)
         L((13,19,13,18,15,18,16,19,16,21,15,21),5)
         L((14,18,15,18),6)
-        if self.short_peak:
+        if self.pompom:
+            d.ellipse((5,0,11,6),fill=13,outline=1)
+            P([(3,13),(5,8),(9,5),(14,3),(19,3),(23,5),(26,9),(26,12),(4,16)],1)
+            P([(4,13),(6,8),(10,5),(14,4),(19,4),(23,6),(25,9),(25,12)],14)
+            L((8,9,12,6,17,5,20,6),7,2)
+            P([(2,13),(9,10),(19,8),(26,8),(28,12),(18,14),(6,18),(3,17)],1)
+            P([(3,13),(10,10),(19,9),(26,9),(27,11),(17,13),(5,17)],15)
+            for x,y in ((6,13),(10,12),(14,11),(18,10),(22,10)):
+                L((x,y,x+1,y+2),1)
+        elif self.short_peak:
             P([(3,16),(3,10),(6,5),(10,2),(15,1),(21,3),(25,7),(26,10),
                (30,12),(24,12),(15,15),(7,17)],1)
             P([(4,15),(4,10),(7,5),(12,2),(16,2),(21,4),(25,9),
@@ -421,7 +529,7 @@ class Artist(Battle,Base):
                 L((4,8,16,6,23,7),15)
                 L((5,10,17,8,25,9),15)
             L((10,13,11,15),1,2)
-            d.point((11,14),9)
+            d.point((11,14),15)
         # A single face pass avoids accumulating outlines under the frames.
         if self.hat and not self.brim:
             grid(im,16,12,"""
@@ -429,7 +537,7 @@ class Artist(Battle,Base):
             ..111555551
             .2256666661
             22566666661
-            """)
+            """.replace('d','f' if self.pompom else 'd'))
         else:
             grid(im,17,13,"""
             ....5665
@@ -457,7 +565,7 @@ class Artist(Battle,Base):
             .2222226662
             ..122222221
             ...1122221
-            """)
+            """.replace("2",str(self.beard_ink)))
         else:
             grid(im,22,21,'....4 .4446')
             if self.longhair:
@@ -470,11 +578,11 @@ class Artist(Battle,Base):
             ..gggggg6666g
             .....g677117g
             .....g677116g
-            ......g6619sg
+            ......g6617sg
             .......ssss6
             """.replace('g',rim).replace('s','4' if self.frames==1 else rim))
             if self.shades:
-                grid(im,20,15,'gggggg 71111g 11111g g1111g'.replace('g',rim))
+                grid(im,20,15,'gggggg 7llllg lllllg gllllg'.replace('g',rim).replace('l',format(self.lens,'x')))
             if self.hat and not self.brim:
                 d.line((18,14,21,14),6)
                 d.line((19,13,24,13),5)
@@ -483,4 +591,8 @@ class Artist(Battle,Base):
         else:
             grid(im,20,14,'2222 6666 7111 7711 6716')
         self.hair.draw(im,'profile')
+        if self.goggles and self.round_lenses:
+            grid(im,14,14,'......1111. 1111117lll1 .....1llll1 .....1llll1 ......1111.'.replace('l',format(self.lens,'x')))
+        elif self.goggles:
+            grid(im,9,14,'............11111 1111111111117llll1 ...........1lllll1 ...........1lllll1 ............11111'.replace('l',format(self.lens,'x')))
         return im

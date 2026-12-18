@@ -42,13 +42,17 @@ class Artist:
         hat=dominant('headwear',hair)
         glasses=dominant('glasses',[32,22,28])
         self.hat='headwear' in model.parts
-        self.specs='glasses' in model.parts
+        self.goggles='lenses' in model.parts and 'glasses' not in model.parts
+        self.specs=self.goggles or 'glasses' in model.parts
         self.shod='shoes' in model.parts
         self.shorts='trousers' in model.parts and model.vertices('trousers')[:,1].min()>.24
         self.sleeve='shirt' in model.parts and abs(model.vertices('shirt')[:,0]).max()>.4
         ids,rgb=model.projection(0)
         jaw=rgb[90:101,45:83][ids[90:101,45:83]==1]
         self.beard=bool(len(jaw) and np.mean(np.linalg.norm(jaw-np.array(skin),axis=1)>95)>.28)
+        # Facial hair is painted on the head, independent of the hair mesh.
+        # Use the outline ink for dark stubble, even under light hair.
+        self.beard_ink=1 if self.beard and np.percentile(jaw.mean(1),25)<48 else 2
         self.trim=False
         accent=mix(shirt,[106,20,32],.46)
         if len(self.colours.get('shirt',[]))>1:

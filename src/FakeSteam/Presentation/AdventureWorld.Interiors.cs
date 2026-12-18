@@ -31,13 +31,24 @@ internal sealed partial class AdventureWorld
         var art=GetInteriorArt();var special=InteriorAssetFamily!="standard";
         var outline=Brush(ZeldaTown?"#473638":PokemonTown?"#54533A":"#49352E");
         Rect(dc,Tile,2*Tile,19*Tile,13*Tile,"#302D35");
-        dc.DrawRectangle(IndoorMaterial(art.Floor),null,new Rect(2*Tile,4*Tile,17*Tile,10*Tile));
-        dc.DrawRectangle(IndoorMaterial(art.Wall),null,new Rect(2*Tile,2*Tile,17*Tile,2*Tile));
+        if(special)
+        {
+            dc.DrawRectangle(IndoorMaterial(art.Floor),null,new Rect(2*Tile,4*Tile,17*Tile,10*Tile));
+            dc.DrawRectangle(IndoorMaterial(art.Wall),null,new Rect(2*Tile,2*Tile,17*Tile,2*Tile));
+            Rect(dc,2*Tile,4*Tile-3,17*Tile,4,"#70503B32");
+            var rug=IndoorFit(art.Rug,new Rect(8*Tile,8*Tile,5*Tile,3*Tile));
+            AdventurePixelArt.Draw(dc,art.Rug,rug);
+            if(ZeldaTown){dc.DrawRectangle(null,new Pen(outline,3),rug);var inset=rug;inset.Inflate(-5,-5);dc.DrawRectangle(null,new Pen(Brush("#C6A791"),2),inset);}
+        }
+        else
+        {
+            AdventurePixelArt.Draw(dc,AdventureSprites.Hall(townStyle),new Rect(2*Tile,2*Tile,17*Tile,12*Tile));
+            foreach(int x in new[]{2,17})
+                AdventurePixelArt.Draw(dc,AdventureSprites.Prop(townStyle,(int)Garden.Pot),new Rect(x*Tile,11*Tile,60,48));
+            foreach(int x in new[]{80,113})
+                dc.DrawEllipse(Glow(Color.FromArgb(105,255,202,87)),null,new Point(2*Tile+x*2.5,2*Tile+85),47,47);
+        }
         dc.DrawRectangle(null,new Pen(outline,4),new Rect(2*Tile,2*Tile,17*Tile,12*Tile));
-        Rect(dc,2*Tile,4*Tile-3,17*Tile,4,"#70503B32");
-        var rug=IndoorFit(art.Rug,new Rect(8*Tile,8*Tile,5*Tile,3*Tile));
-        AdventurePixelArt.Draw(dc,art.Rug,rug);
-        if(ZeldaTown){dc.DrawRectangle(null,new Pen(outline,3),rug);var inset=rug;inset.Inflate(-5,-5);dc.DrawRectangle(null,new Pen(Brush("#C6A791"),2),inset);}
         // Draw entire furniture pieces at their native aspect ratio, including all edge tiles.
         var table=IndoorFit(art.Table,new Rect(13.65*Tile,8*Tile,3.35*Tile,2.1*Tile));
         Rect(dc,table.X+3,table.Bottom-1,table.Width,5,"#4931262B");AdventurePixelArt.Draw(dc,art.Table,table);

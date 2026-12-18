@@ -11,7 +11,7 @@
     <UseWindowsForms>true</UseWindowsForms>
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <ApplicationIcon>../../assets/SteamBoy.ico</ApplicationIcon>
-    <Version>0.1.13</Version>
+    <Version>0.1.14</Version>
     <SkiaSharpVersion>4.155.2</SkiaSharpVersion>
     <PublishReadyToRun>true</PublishReadyToRun>
     <PublishSingleFile>false</PublishSingleFile>
@@ -30,6 +30,7 @@
     <EmbeddedResource Include="../../CHANGELOG.md" LogicalName="SteamBoy.Changelog.md" />
     <EmbeddedResource Include="Presentation/HorizonAvatarEditor.html" LogicalName="SteamBoy.HorizonAvatarEditor.html" />
     <EmbeddedResource Include="Presentation/AvatarCollectionTitles.json" LogicalName="SteamBoy.AvatarCollectionTitles.json" />
+    <EmbeddedResource Include="Presentation/AvatarCollectionGroups.json" LogicalName="SteamBoy.AvatarCollectionGroups.json" />
     <EmbeddedResource Include="Presentation/HorizonLiveAvatar.html" LogicalName="SteamBoy.HorizonLiveAvatar.html" />
     <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.3912.50"/>
     <PackageReference Include="ScreenRecorderLib" Version="7.0.1" GeneratePathProperty="true" ExcludeAssets="build"/>
